@@ -218,10 +218,23 @@ export function validateSettings(s) {
 // 출석 연속일수: 어제 또는 오늘 출석했다면 이어진 것이고, 하루라도 빠지면 0으로 봅니다. (한국 시간 기준)
 export function attendanceStreak(u,now){const day=dates(now).day;return u.attendance===day||u.attendance===dates(now-86400000).day?Math.max(1,u.attendStreak||0):0;}
 const minutesText=minutes=>{const total=Math.max(0,Math.floor(minutes)),h=Math.floor(total/60),m=total%60;return h?`${h}시간 ${m}분`:`${m}분`;};
+// 방송 요약(!방송요약) 집계: 방송이 새로 시작될 때부터 신청곡 수와 후원을 셉니다. 사람별 후원 합계는 최대 300명까지만 보관합니다.
+const newReport=since=>({since,requests:0,donations:0,spoons:0,donors:{},seen:[]});
+function tallyDonation(r,hash,amount,user,now){
+  if(!Number.isSafeInteger(amount)||amount<1)return;
+  r.report??=newReport(r.liveSession?.start||now);
+  const rep=r.report;if(rep.seen.includes(hash))return;
+  rep.seen.push(hash);if(rep.seen.length>200)rep.seen.shift();
+  rep.donations++;rep.spoons=Math.min(Number.MAX_SAFE_INTEGER,rep.spoons+amount);
+  const id=String(user?.id??'');if(!id)return;
+  if(!rep.donors[id]&&Object.keys(rep.donors).length>=300)return;
+  const d=rep.donors[id]??={name:String(user?.nickname||'청취자').slice(0,20),spoons:0};d.spoons+=amount;
+}
+const pollText=poll=>`🗳 ${poll.options.map((o,i)=>`${i+1}.${o.text} ${o.votes}표`).join(' · ')}`;
 const freshUser=(id,name,month)=>({id,name,month,exp:0,pt:0,tickets:0,attendance:'',daily:{day:'',fishExp:0,fishPt:0,oddPt:0,totalPt:0},bag:{},buffs:{},book:{},keeps:[],lastCommand:0});
 const n=x=>Number(x).toLocaleString('ko-KR');
 // 느낌표 뒤 첫 낱말이 이 목록에 있으면 진짜 명령어입니다. "!간호사"처럼 정답만 입력한 말과 구분하는 데 쓰며, 겹치면 명령어가 우선입니다.
-const KNOWN_COMMANDS=['채팅방','전국날씨','날씨','맛집','카페','채팅','대화','내정보','출석','낚시','홀','짝','홀짝','복권','랭킹','랭킹조회','애청랭킹','경험치랭킹','애청지수','애청온도','온도','라디오메이트','봇호출','랭크','랭크조회','랭킹등록','랭크등록','초이스','초이스조회','초이스안내','초이스등급','초이스기준','방송기록','신청곡','신청취소','신청곡취소','신청곡목록','현재곡','다음곡','이전곡','재생','멈춤','삭제','도감','아이템','가방','버프','킵','룰렛','가위바위보','주사위','숫자맞히기','퀴즈','정답','보이스카드','운세','방송시간','출석랭킹','스푼','도움말','공지','낚시정보'];
+const KNOWN_COMMANDS=['채팅방','전국날씨','날씨','맛집','카페','채팅','대화','내정보','출석','낚시','홀','짝','홀짝','복권','랭킹','랭킹조회','애청랭킹','경험치랭킹','애청지수','애청온도','온도','라디오메이트','봇호출','랭크','랭크조회','랭킹등록','랭크등록','초이스','초이스조회','초이스안내','초이스등급','초이스기준','방송기록','신청곡','신청취소','신청곡취소','신청곡목록','현재곡','다음곡','이전곡','재생','멈춤','삭제','도감','아이템','가방','버프','킵','룰렛','가위바위보','주사위','숫자맞히기','퀴즈','정답','보이스카드','운세','방송시간','출석랭킹','내순번','순번','투표','방송요약','스푼','도움말','공지','낚시정보'];
 // 느낌표로 시작하는 말 중에서 메뉴판을 봇이 알아듣는 명령 목록에 넣습니다.
 KNOWN_COMMANDS.push('메뉴판');
 // 아래 설정은 해당 기능이 생기기 전에 저장된 방에는 없습니다. Store.load가 없는 값을 기본값으로 채워서,
@@ -680,7 +693,8 @@ export class Engine {
       if(preparedLottery?.assistantMore?.length)reply.more=preparedLottery.assistantMore.map(part=>String(part).slice(0,200));
       return reply;
     }
-    if(cmd==='도움말')return answer(`시작 !내정보 (자동 생성) · !출석 | 신청곡 !신청곡 · !이전곡 · !현재곡 · !다음곡 · DJ !재생 !멈춤 !삭제 | 정보 !랭킹 · !킵 · !스푼 · !운세 · !방송시간 · !출석랭킹 · !보이스카드 | 게임 !복권${s.fishing?' · !낚시':''}${s.odd?' · !홀/!짝':''}${s.roulette?' · !룰렛':''}${s.rps?' · !가위바위보':''}${s.dice?' · !주사위':''}${s.numberGuess?' · !숫자맞히기':''}${s.quiz?' · !퀴즈 → 정답만 입력 · !포기':''}`);
+    if(cmd==='도움말'&&arg==='2')return answer('더보기 | 신청곡 !내순번(내 대기 순서) | 투표 !투표 번호 · !투표 결과 · DJ !투표 시작 보기1 | 보기2 · !투표 종료 | DJ !방송요약(신청·후원 집계)');
+    if(cmd==='도움말')return answer(`시작 !내정보 · !출석 | 신청곡 !신청곡 · !이전곡 · !현재곡 · !다음곡 · DJ !재생 !멈춤 !삭제 | 정보 !랭킹 · !킵 · !스푼 · !운세 · !방송시간 · !출석랭킹 · !보이스카드 | 게임 !복권${s.fishing?' · !낚시':''}${s.odd?' · !홀/!짝':''}${s.roulette?' · !룰렛':''}${s.rps?' · !가위바위보':''}${s.dice?' · !주사위':''}${s.numberGuess?' · !숫자맞히기':''}${s.quiz?' · !퀴즈 → 정답만 입력 · !포기':''} | !도움말 2`);
     if(cmd==='채팅방')return answer(r.chat?.enabled&&r.chat.token?`우리 방송 대화방 ♡ ${this.publicUrl}/chat/${r.chat.token} (스푼과 별도 채팅방)`:'DJ가 아직 앱 채팅방을 열지 않았습니다.');
     if(cmd==='보이스카드')return answer(r.voiceInboxUrl?`음성 보내기(링크를 눌러 녹음): ${r.voiceInboxUrl}\n휴대폰·PC에서 녹음·전송할 수 있습니다. 스푼 앱 내부 자동 녹음은 지원되지 않습니다.`:'DJ가 아직 음성메시지 접수를 열지 않았습니다.');
     if(cmd==='스푼')return answer(spoonChargeReply(s.spoonNotice,this.region));
@@ -707,6 +721,51 @@ export class Engine {
       return answer(r.previous?`이전곡: ${r.previous.title}${dj?' · 선택됨. !재생으로 재생하세요.':''}`:'이전에 재생한 곡이 없습니다.');
     }
     if(cmd==='운세'){if(arg)fail('사용법: !운세');return answer(fortuneReply(e.user.nickname,e.user.id,dates(now).day));}
+    if(cmd==='내순번'||cmd==='순번'){
+      if(arg)fail('사용법: !내순번');
+      const mine=r.songs.map((x,i)=>({x,i})).filter(o=>o.x.user===e.user.id),playing=r.current?.user===e.user.id;
+      if(!mine.length&&!playing)return answer('대기 중인 내 신청곡이 없어요. !신청곡 가수 - 제목 으로 신청해 보세요.');
+      const parts=[];if(playing)parts.push(`▶ 재생 중: ${[...r.current.title].slice(0,30).join('')}`);
+      for(const o of mine.slice(0,3))parts.push(`${o.i+1}번째(앞에 ${o.i}곡) ${[...o.x.title].slice(0,30).join('')}`);
+      return answer(`🎵 ${parts.join(' · ')}${mine.length>3?` 외 ${mine.length-3}곡`:''} / 전체 대기 ${r.songs.length}곡`);
+    }
+    if(cmd==='투표'){
+      const text=arg.trim(),poll=r.poll;
+      if(/^시작(\s|$)/u.test(text)){
+        if(!dj)fail('투표 시작은 DJ 전용입니다.');
+        const options=text.slice(2).split(text.includes('|')?'|':',').map(x=>x.trim()).filter(Boolean);
+        if(options.length<2||options.length>5||options.some(x=>[...x].length>30)||new Set(options).size!==options.length)fail('사용법: !투표 시작 보기1 | 보기2 | 보기3 (2~5개, 각 30자 이하, 중복 없음)');
+        r.poll={id:randomUUID(),status:'open',startedAt:now,expiresAt:now+30*60000,options:options.map(x=>({text:x,votes:0})),votes:{}};
+        return answer(`🗳 투표 시작! !투표 번호 로 참여하세요 (30분) · ${options.map((x,i)=>`${i+1}.${x}`).join(' · ')}`);
+      }
+      if(text==='종료'){
+        if(!dj)fail('투표 종료는 DJ 전용입니다.');
+        if(!poll||poll.status!=='open')fail('진행 중인 투표가 없습니다.');
+        poll.status='closed';poll.endedAt=now;const top=Math.max(...poll.options.map(o=>o.votes)),winners=poll.options.filter(o=>o.votes===top);
+        return answer(`${pollText(poll)}
+${top===0?'참여한 사람이 없어요.':winners.length>1?`동점: ${winners.map(o=>o.text).join(' · ')}`:`🏆 ${winners[0].text} 선택!`}`);
+      }
+      if(!text||text==='결과'){
+        if(!poll)fail('진행 중인 투표가 없습니다. DJ가 !투표 시작 보기1 | 보기2 로 열 수 있어요.');
+        return answer(`${poll.status==='open'&&poll.expiresAt>now?'진행 중':'마감'} ${pollText(poll)}`);
+      }
+      if(!/^[1-9]$/.test(text))fail('사용법: !투표 번호 · !투표 결과');
+      if(!poll||poll.status!=='open'||poll.expiresAt<=now)fail('진행 중인 투표가 없습니다.');
+      const index=Number(text)-1;if(index>=poll.options.length)fail(`보기는 1~${poll.options.length}번입니다.`);
+      const uid=String(e.user.id),before=poll.votes[uid];
+      if(before===index)return answer(`이미 ${index+1}번에 투표했어요.`);
+      if(before===undefined&&Object.keys(poll.votes).length>=5000)fail('투표 참여 인원이 가득 찼습니다.');
+      if(before!==undefined)poll.options[before].votes--;
+      poll.options[index].votes++;poll.votes[uid]=index;
+      return answer(`${index+1}번 ${poll.options[index].text} ${before===undefined?'투표 완료':'로 투표를 바꿨어요'}! (현재 ${poll.options[index].votes}표)`);
+    }
+    if(cmd==='방송요약'){
+      if(!dj)fail('방송 요약은 DJ 전용입니다.');if(arg)fail('사용법: !방송요약');
+      const rep=r.report;if(!rep)return answer('아직 집계된 방송이 없어요. 방송이 시작되면 신청곡·후원을 세기 시작합니다.');
+      const end=r.live&&!rep.end?now:(rep.end||r.liveSession?.last||now),played=(r.songHistory||[]).filter(x=>x.completedAt>=rep.since).length;
+      const top=Object.values(rep.donors).sort((a,b)=>b.spoons-a.spoons)[0];
+      return answer(`📋 ${r.live?'이번':'지난'} 방송 ${minutesText((end-rep.since)/60000)} | 신청 ${rep.requests}곡 · 재생 ${played}곡 | 후원 ${rep.donations}건 · ${n(rep.spoons)}스푼${top?` | 최고 후원 ${top.name} ${n(top.spoons)}스푼`:''}`);
+    }
     if(cmd==='방송시간'){if(arg)fail('사용법: !방송시간');return answer(this.broadcastTimeReply(r,now));}
     if(cmd==='출석랭킹'){
       const ranked=Object.values(r.users).map(v=>({v,streak:attendanceStreak(v,now)})).filter(x=>x.streak>0).sort((a,b)=>b.streak-a.streak||(b.v.attendBest||0)-(a.v.attendBest||0)||a.v.id.localeCompare(b.v.id));
@@ -885,7 +944,7 @@ export class Engine {
       if(r.songs.filter(x=>x.user===u.id).length>=s.requestMax)fail('1인당 대기열 한도에 도달했습니다.');
       if(!s.duplicateSongs&&[r.current,...r.songs].some(x=>x&&(x.title.toLowerCase()===song.title.toLowerCase()||song.videoId&&songVideoId(x)===song.videoId)))fail('이미 등록된 곡입니다.');
       if(song.videoId)rememberSongVideo(r,song,song.videoId);
-      r.streak=r.lastRequester===u.id?r.streak+1:1;r.lastRequester=u.id;touchQueue(r);r.songs.push({id:randomUUID(),user:u.id,name:u.name,...song});return answer(`신청 완료: ${song.title.slice(0,65)} · 대기 ${r.songs.length}번째. 열린 재생 기기의 자동재생 설정에 따라 순서대로 재생됩니다.${song.videoId?' https://youtu.be/'+song.videoId:''}`);
+      r.streak=r.lastRequester===u.id?r.streak+1:1;r.lastRequester=u.id;touchQueue(r);r.songs.push({id:randomUUID(),user:u.id,name:u.name,...song});if(r.report)r.report.requests++;return answer(`신청 완료: ${song.title.slice(0,65)} · 대기 ${r.songs.length}번째. 열린 재생 기기의 자동재생 설정에 따라 순서대로 재생됩니다.${song.videoId?' https://youtu.be/'+song.videoId:''}`);
     }
     return {text:null};
   }
@@ -962,6 +1021,7 @@ export class Engine {
     const reward=[this.donationLevelUp(roomId,event).text,this.donationDonorTickets(roomId,event).text].filter(Boolean).join('\n');
     if(reward)messages.push({key:'donation-reward:'+hash,text:reward});
     // 큰 후원이면 등록된 모든 청취자에게 복권을 지급합니다. (설정에서 켠 경우에만)
+    this.store.transaction(roomId,rr=>tallyDonation(rr,hash,Number(data.amount),data.user,this.now()));
     const bonus=this.donationTicketsToAll(roomId,event);
     if(bonus.text)messages.push({key:'donation-tickets:'+hash,text:bonus.text});
     // 이 후원으로 팀 대결의 승부가 났다면 결과 발표를 맨 끝에 붙입니다.
@@ -1061,14 +1121,15 @@ export class Engine {
   // 5분 이상 이어진 방송만 더하고(2분 안에 끊겼다 다시 연결되면 한 방송으로 봄), 방송을 시작한 날(한국 시간) 기준으로 1시간 이상 방송한 날을 1일로 셉니다.
   liveStart(r,now){
     const session=r.liveSession;
-    if(session&&(session.open||now-session.last<=120000)){session.open=true;session.touched=now;return;}
+    if(session&&(session.open||now-session.last<=120000)){session.open=true;session.touched=now;if(r.report)delete r.report.end;return;}
     this.liveFlush(r,now,true);
     r.liveSession={start:now,last:now,touched:now,open:true};
+    r.report=newReport(now); // 새 방송이 시작되면 !방송요약 집계를 처음부터 다시 합니다.
   }
   // 방송 연결이 끊기면 세션을 닫습니다. 확인 신호가 오래 끊겼다면(서버 중단 등) 마지막 확인 시각+3분까지만 인정합니다.
   liveEnd(r,now){
     const session=r.liveSession;if(!session?.open)return;
-    session.open=false;session.last=Math.min(now,session.touched+180000);
+    session.open=false;session.last=Math.min(now,session.touched+180000);if(r.report)r.report.end=session.last;
   }
   // 점검 때마다 호출: 진행 중인 방송에 '확인 신호'를 남기고, 닫힌 지 2분이 지난 세션을 집계에 더합니다.
   liveMaintain(r,now){

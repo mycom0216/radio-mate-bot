@@ -12,6 +12,8 @@ export function deleteListener(store,room,user){
     if(r.lastRequester===user)r.lastRequester=null;
     // 접속 기록·후원 대결·곡 기록에 남은 ID와 닉네임도 함께 지웁니다.
     if(r.seen)delete r.seen[user];
+    if(r.poll?.votes&&Object.hasOwn(r.poll.votes,user)){const index=r.poll.votes[user];if(r.poll.options[index])r.poll.options[index].votes=Math.max(0,r.poll.options[index].votes-1);delete r.poll.votes[user];}
+    if(r.report?.donors)delete r.report.donors[user];
     if(r.battle?.participants)delete r.battle.participants[user];
     if(Array.isArray(r.lastBattle?.ranking))r.lastBattle.ranking=r.lastBattle.ranking.filter(x=>x.user!==user&&x.id!==user);
     if(Array.isArray(r.songHistory))r.songHistory=r.songHistory.filter(x=>x.user!==user&&x.userId!==user&&x.id!==user);
