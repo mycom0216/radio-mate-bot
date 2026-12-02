@@ -21,7 +21,8 @@ export function fullBackup(dataDir,output,key,{allowOwnServer=false}={}){
     const files=[{name:'studio.sqlite',data:readFileSync(tmp).toString('base64')}];
     for(const row of db.prepare('SELECT id FROM voice_cards').all()){
       if(!/^[a-f0-9-]{36}$/.test(row.id))throw Error('잘못된 음성 파일 ID입니다.');
-      files.push({name:`voice/${row.id}`,data:readFileSync(join(dir,'voice',row.id)).toString('base64')});
+      let bytes;try{bytes=readFileSync(join(dir,'voice',row.id));}catch(e){if(e.code==='ENOENT')continue;throw e;} // 파일이 이미 지워진 음성 카드 때문에 전체 백업이 영구 실패하지 않도록 건너뜁니다.
+      files.push({name:`voice/${row.id}`,data:bytes.toString('base64')});
     }
     const raw=Buffer.from(JSON.stringify({version:1,created:Date.now(),files}));if(raw.length>512*1024*1024)throw Error('현재 백업 형식의 최대 크기(압축 전 512MB)를 초과했습니다.');const packed=gzipSync(raw);
     const iv=randomBytes(12),cipher=createCipheriv('aes-256-gcm',secret,iv);

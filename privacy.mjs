@@ -10,6 +10,12 @@ export function deleteListener(store,room,user){
     for(const key of ['current','previous'])if(r[key]?.user===user||r[key]?.userId===user)r[key]=null;
     r.special=r.special.filter(x=>x.user!==user);r.achievers=r.achievers.filter(x=>x.user!==user);
     if(r.lastRequester===user)r.lastRequester=null;
+    // 접속 기록·후원 대결·곡 기록에 남은 ID와 닉네임도 함께 지웁니다.
+    if(r.seen)delete r.seen[user];
+    if(r.battle?.participants)delete r.battle.participants[user];
+    if(Array.isArray(r.lastBattle?.ranking))r.lastBattle.ranking=r.lastBattle.ranking.filter(x=>x.user!==user&&x.id!==user);
+    if(Array.isArray(r.songHistory))r.songHistory=r.songHistory.filter(x=>x.user!==user&&x.userId!==user&&x.id!==user);
+    if(r.songSelection&&!r.songs.some(s=>s.id===r.songSelection.id)&&r.current?.id!==r.songSelection.id&&r.previous?.id!==r.songSelection.id)delete r.songSelection;
     store.db.prepare('DELETE FROM audit WHERE room=?').run(room);
     // Keep event IDs to prevent old reward events from being replayed after erasure.
     store.db.prepare("UPDATE events SET result='{}' WHERE room=?").run(room);

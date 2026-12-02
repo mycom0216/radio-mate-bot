@@ -283,7 +283,7 @@ const server=createServer(async(req,res)=>{
       }
       if(req.method==='GET'&&path==='/api/export'){
         const data={version:1,exportedAt:Date.now(),room:store.load(roomId),logs:store.logs(roomId),voice:voice.list(roomId).map(card=>({...card,data:voice.file(roomId,card.id).data.toString('base64')}))};
-        delete data.room.voiceInboxUrl;if(data.room.chat)delete data.room.chat.token;
+        delete data.room.voiceInboxUrl;if(data.room.chat)delete data.room.chat.token;delete data.room.botCall;
         res.writeHead(200,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','Content-Disposition':'attachment; filename="radiomate-room.json"'});res.end(JSON.stringify(data));return;
       }
       if(req.method==='GET'&&path==='/api/room'){store.transaction(roomId,r=>engine.reset(r));reply(res,200,safeRoom(roomId));return;}
@@ -406,9 +406,8 @@ const server=createServer(async(req,res)=>{
           store.transaction(roomId,r=>{people=engine.grantTicketsToAll(r,b.amount,user=>store.log(roomId,user.id,'manual-adjust',{kind:'tickets',amount:b.amount,reason:b.reason,all:true}));});
           reply(res,200,{ok:true,people});return;
         }
-        if(typeof b.target==='string'&&b.target.trim())b.user=engine.target(store.load(roomId),b.target);
         if(!Number.isSafeInteger(b.amount)||(b.amount===0&&b.kind!=='tickets')||Math.abs(b.amount)>100000000||!['pt','tickets'].includes(b.kind)||typeof b.reason!=='string'||!b.reason.trim())throw Error('지급 종류·금액·사유를 확인하세요.');
-        store.transaction(roomId,r=>{engine.reset(r);const u=r.users[b.user];if(!u)throw Error('청취자를 찾을 수 없습니다.');const next=u[b.kind]+b.amount;if(next<0)throw Error('보유량보다 많이 회수할 수 없습니다.');if(!Number.isSafeInteger(next))throw Error('변경 후 보유량이 정확히 처리 가능한 정수 범위를 초과합니다.');u[b.kind]=next;if(b.kind==='tickets'&&b.amount!==0)u.ticketRevision=(u.ticketRevision||0)+1;store.log(roomId,u.id,'manual-adjust',{kind:b.kind,amount:b.amount,reason:b.reason});});reply(res,200,{ok:true});return;
+        store.transaction(roomId,r=>{engine.reset(r);if(typeof b.target==='string'&&b.target.trim())b.user=engine.target(r,b.target); /* 닉네임 확인과 프로필 생성을 같은 트랜잭션에서 처리 */ const u=r.users[b.user];if(!u)throw Error('청취자를 찾을 수 없습니다.');const next=u[b.kind]+b.amount;if(next<0)throw Error('보유량보다 많이 회수할 수 없습니다.');if(!Number.isSafeInteger(next))throw Error('변경 후 보유량이 정확히 처리 가능한 정수 범위를 초과합니다.');u[b.kind]=next;if(b.kind==='tickets'&&b.amount!==0)u.ticketRevision=(u.ticketRevision||0)+1;store.log(roomId,u.id,'manual-adjust',{kind:b.kind,amount:b.amount,reason:b.reason});});reply(res,200,{ok:true});return;
       }
       if(path==='/api/keep'){
         store.transaction(roomId,r=>{
@@ -475,11 +474,18 @@ const timer=setInterval(()=>spoon.tick().catch(e=>console.error('scheduler:',e.m
 const cleanup=setInterval(()=>{sandbox?.expire();sandbox?.services.store.prune({eventsKeep:2000,backupsKeep:5,auditDays:1});androidAuth.prune();mobileLink.prune();spoon.captures.prune();const now=Date.now();for(const [k,s] of sessions)if(s.expires<now)sessions.delete(k);for(const [k,t]of oauth)if(t.expires<now)oauth.delete(k);for(const [k,a]of attempts)if(now-a.time>60000)attempts.delete(k);},60000);
 server.listen(Number(env.PORT||4310),env.HOST||'127.0.0.1',()=>console.log(`Spoon Studio: http://${env.HOST||'127.0.0.1'}:${server.address().port} (${production?'production':'local demo'})`));
 const maintenance=setInterval(runMaintenance,6*3600000);
-function runMaintenance(){try{expireVoice(store,voice,voiceRetention);store.db.prepare("DELETE FROM outbox WHERE created<? AND status!='pending'").run(Date.now()-7*86400000);store.prune();store.snapshot(join(DATA,'backups'));
-  const backupDir=join(DATA,'backups'),stamp=new Date(Date.now()+9*3600000).toISOString().slice(0,10),pending=join(backupDir,'.full-'+randomUUID()+'.rmbak');
-  try{fullBackup(DATA,pending,env.TOKEN_KEY,{allowOwnServer:true});renameSync(pending,join(backupDir,'full-'+stamp+'.rmbak'));}finally{rmSync(pending,{force:true});}
-  for(const file of readdirSync(backupDir).filter(x=>/^full-\d{4}-\d{2}-\d{2}\.rmbak$/.test(x)).sort().reverse().slice(7))rmSync(join(backupDir,file));
-}catch(e){console.error('maintenance:',e.message);}}
+function runMaintenance(){
+  // 한 단계가 실패해도 뒤 단계(정리·스냅샷·전체 백업)가 건너뛰어지지 않도록 단계마다 따로 실행합니다.
+  const step=(name,fn)=>{try{fn();}catch(e){console.error('maintenance('+name+'):',e.message);}};
+  step('voice',()=>expireVoice(store,voice,voiceRetention));
+  step('prune',()=>{store.db.prepare("DELETE FROM outbox WHERE created<? AND status!='pending'").run(Date.now()-7*86400000);store.prune();});
+  step('snapshot',()=>store.snapshot(join(DATA,'backups')));
+  step('full-backup',()=>{
+    const backupDir=join(DATA,'backups'),stamp=new Date(Date.now()+9*3600000).toISOString().slice(0,10),pending=join(backupDir,'.full-'+randomUUID()+'.rmbak');
+    try{fullBackup(DATA,pending,env.TOKEN_KEY,{allowOwnServer:true});renameSync(pending,join(backupDir,'full-'+stamp+'.rmbak'));}finally{rmSync(pending,{force:true});}
+    for(const file of readdirSync(backupDir).filter(x=>/^full-\d{4}-\d{2}-\d{2}\.rmbak$/.test(x)).sort().reverse().slice(7))rmSync(join(backupDir,file));
+  });
+}
 const initialMaintenance=setTimeout(runMaintenance,30000);initialMaintenance.unref();
 process.on('unhandledRejection',e=>console.error('unhandledRejection:',e?.message||e));
 process.on('uncaughtException',e=>{console.error('uncaughtException:',e?.message||e);shutdown(1);});

@@ -279,6 +279,8 @@ export class Store {
   }
   logs(id){return this.db.prepare('SELECT * FROM audit WHERE room=? ORDER BY seq DESC LIMIT 200').all(id).map(r=>({...r,data:JSON.parse(r.data)}));}
 }
+// 방송 주인(DJ)이 보낸 채팅은 isDj 필드가 없을 수 있어 delivery 이벤트의 사용자 ID가 방 ID와 같으면 DJ로 봅니다.
+function withDj(roomId,event){return event.isDj===true||!(event.delivery===true&&String(event.user?.id)===String(roomId))?event:{...event,isDj:true};}
 export class Engine {
   constructor(store,{now=()=>Date.now(),int=(a,b)=>randomInt(a,b+1),region='kr',identityKey=randomBytes(32).toString('hex')}={}){this.store=store;this.now=now;this.int=int;this.region=region;this.identityKey=identityKey;this.diningPrompts=new Map();this.conversation=new Conversation({int});this.aiNotes=new Map();this.bulk=new Map();}
   deleteSong(r,event,input,scope,now){
@@ -336,6 +338,7 @@ export class Engine {
   }
   weighted(list){const total=list.reduce((s,f)=>s+f.weight,0);let pick=this.int(0,999999)/1000000*total;for(const f of list){pick-=f.weight;if(pick<0)return f;}return list.at(-1);}
   async handleAsync(roomId,event){
+    event=withDj(roomId,event);
     const r=this.store.load(roomId),user=r?.users[event.user?.id],now=this.now();
     if(event.isDj===true&&/^!\s*재생\s*$/u.test(String(event.message||'').trim())&&this.searchSong){
       if(this.store.db.prepare('SELECT 1 FROM events WHERE room=? AND id=?').get(roomId,event.id))return {text:null,duplicate:true};
@@ -476,6 +479,7 @@ export class Engine {
     return {text:text.slice(0,200),...(more.length?{more:more.map(part=>part.slice(0,200))}:{})};
   }
   handle(roomId,event,preparedLottery=null){
+    event=withDj(roomId,event);
     const now=this.now();
     return this.store.transaction(roomId,r=>{
       this.reset(r);
@@ -708,7 +712,7 @@ export class Engine {
     if(cmd==='재생'||cmd==='멈춤'){
       if(!dj)fail('재생·멈춤은 DJ 전용 명령입니다.');
       if(arg)fail('사용법: !재생 또는 !멈춤');
-      if(cmd==='재생'&&(r.current||r.songs.length||r.songSelection))applySongAction(r,{action:'start'},now);
+      if(cmd==='재생'&&(r.current||r.songs.length||r.songSelection)){try{applySongAction(r,{action:'start'},now);}catch(e){delete r.songSelection;fail(e.message);}}
       r.playbackControl={id:randomUUID(),action:cmd==='재생'?'play':'pause',time:now};
       r.playbackState=cmd==='재생'?'requested':'paused';
       this.store.log(r.id,e.user.id,'playback-control',{action:r.playbackControl.action},now);
@@ -798,7 +802,7 @@ export class Engine {
       if(arg)fail('사용법: !룰렛');
       if(!s.roulette)fail('룰렛이 꺼져 있습니다. DJ가 보상과 확률을 설정한 뒤 켜 주세요.');
       const reward=this.weighted(s.rouletteRewards);const name=reward.name.trim().normalize('NFC');
-      if(reward.miss){u.keepHistory??=[];u.keepHistory.push({id:randomUUID(),text:name,kind:'miss',time:now,actor:u.id});}
+      if(reward.miss){u.keepHistory??=[];u.keepHistory.push({id:randomUUID(),text:name,kind:'miss',time:now,actor:u.id});{const misses=u.keepHistory.filter(k=>k.kind==='miss');if(misses.length>100){const drop=new Set(misses.slice(0,misses.length-100));u.keepHistory=u.keepHistory.filter(k=>!drop.has(k));}}}
       else u.keeps.push(name);
       this.store.log(r.id,u.id,'roulette',{name,miss:reward.miss},now);
       return answer(reward.miss?`${u.name}님 룰렛 결과: ${name} · 보유 킵에는 추가되지 않으며 사용내역에 기록했습니다.`:`${u.name}님 룰렛 당첨: ${name} · 킵에 자동 등록했습니다.`);
@@ -857,7 +861,7 @@ export class Engine {
       else{if(!/^[1-9]\d*$/.test(arg)||!Number.isSafeInteger(Number(arg)))fail('사용법: !신청취소 또는 !신청취소 대기열번호');index=Number(arg)-1;}
       const song=r.songs[index];if(!song)fail('취소할 대기 신청곡이 없습니다. 현재 재생 중인 곡은 취소할 수 없습니다.');
       if(song.user!==u.id)fail('본인이 신청한 대기곡만 취소할 수 있습니다.');
-      touchQueue(r);r.songs.splice(index,1);this.store.log(r.id,u.id,'song-cancel',{songId:song.id,title:song.title},now);return answer('신청 취소: '+song.title);
+      touchQueue(r);r.songs.splice(index,1);if(r.songSelection?.id===song.id)delete r.songSelection;this.store.log(r.id,u.id,'song-cancel',{songId:song.id,title:song.title},now);return answer('신청 취소: '+song.title);
     }
     if(cmd==='신청곡'){
 
