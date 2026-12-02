@@ -107,7 +107,7 @@ test('우산·시간별·일출·현재 날씨도 시·군·구에서 동작합�
  assert.match(sun,/^제주 서귀포시 오늘 일출 \d\d:\d\d · 일몰 \d\d:\d\d/);
  const now=await ask(svc,'!날씨 서울 강남구');
  assert.match(now,/^서울 강남구 날씨 · 2026-11-19 10:00 KST\n서울 강남구 1\.?\d*℃/);
- assert.match(now,/출처 기상청 · 시·군·구 대표 좌표$/);
+ assert.match(now,/출처 기상청 · 시·군·구 대표 좌표(\n📍 근처 .+)?$/); // 물어본 지역 근처 지점 줄이 붙을 수 있음
  for(const text of [umbrella,hourly,sun,now])assert.ok([...text].length<=200);
 });
 

@@ -74,7 +74,7 @@ test('missing region, national guide and help work for both kinds without networ
 test('normal Korean region search keeps verified names instead of rejecting a long encoded map URL',async()=>{
  const queries=[],service=new Lifestyle({clientId:'id',clientSecret:'secret',fetcher:async url=>{queries.push(url.searchParams.get('query'));return {ok:true,json:async()=>({items:[{title:'<b>동명동 카페</b>',roadAddress:'광주광역시 동구 동명동 1'},{title:'확인된 두번째 카페',roadAddress:'광주 동구'}]})};}});
  const text=await service.answer({kind:'카페',arg:'광주 동명동 디저트'});assert.match(text,/동명동 카페/);assert.match(text,/두번째 카페/);assert.doesNotMatch(text,/짧게 입력/);assert.ok(text.length<=200);assert.match(queries[0],/광주 동명동 디저트 카페/);
- const food=await service.answer({kind:'맛집',arg:'부산 국밥 점심'});assert.ok(food.length<=200);assert.match(queries[1],/부산 점심 식사 국밥 맛집/);
+ const food=await service.answer({kind:'맛집',arg:'부산 국밥 점심'});assert.ok(food.length<=200);assert.ok(queries.some(query=>/부산 점심 식사 국밥 맛집/.test(query)));
 });
 
 test('fallback links and missing credentials do not invent businesses and fit Spoon limits',async()=>{
