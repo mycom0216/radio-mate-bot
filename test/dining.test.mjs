@@ -43,3 +43,13 @@ test('different food categories have separate cache entries',async()=>{
  let calls=0;const service=new Lifestyle({clientId:'id',clientSecret:'secret',fetcher:async()=>{calls++;return {ok:true,json:async()=>({items:[]})};}});
  await service.places({region:'서울',foodType:'초밥'});await service.places({region:'서울',foodType:'한식'});assert.equal(calls,2);
 });
+test('전화번호는 형식이 맞을 때만 결과와 채팅 답변에 표시되고 링크·스크립트는 버린다',async()=>{
+ const rows=[{title:'<b>밥집</b>',roadAddress:'서울 마포구 월드컵로 1',category:'음식점',telephone:'02-123-4567'},{title:'둘째집',roadAddress:'서울 마포구 월드컵로 2',category:'음식점',telephone:'javascript:alert(1)'},{title:'셋째집',roadAddress:'서울 마포구 월드컵로 3',category:'음식점'}];
+ const service=new Lifestyle({clientId:'id',clientSecret:'secret',fetcher:async()=>({ok:true,json:async()=>({items:rows})})});
+ const result=await service.places({region:'서울 마포'});
+ assert.deepEqual(result.items.map(x=>x.telephone),['02-123-4567','','']);
+ assert.match(result.items[0].url,/^https:\/\/map\.naver\.com\/p\/search\//);
+ assert.match(result.note,/영업시간·전화번호/);
+ const chat=await service.answer({kind:'맛집',arg:'서울 마포'});
+ assert.match(chat,/☎02-123-4567/);assert.ok(chat.length<=200);assert.ok(!chat.includes('javascript'));
+});
