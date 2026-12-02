@@ -234,7 +234,7 @@ const pollText=poll=>`🗳 ${poll.options.map((o,i)=>`${i+1}.${o.text} ${o.votes
 const freshUser=(id,name,month)=>({id,name,month,exp:0,pt:0,tickets:0,attendance:'',daily:{day:'',fishExp:0,fishPt:0,oddPt:0,totalPt:0},bag:{},buffs:{},book:{},keeps:[],lastCommand:0});
 const n=x=>Number(x).toLocaleString('ko-KR');
 // 느낌표 뒤 첫 낱말이 이 목록에 있으면 진짜 명령어입니다. "!간호사"처럼 정답만 입력한 말과 구분하는 데 쓰며, 겹치면 명령어가 우선입니다.
-const KNOWN_COMMANDS=['채팅방','전국날씨','날씨','맛집','카페','채팅','대화','내정보','출석','낚시','홀','짝','홀짝','복권','랭킹','랭킹조회','애청랭킹','경험치랭킹','애청지수','애청온도','온도','라디오메이트','봇호출','랭크','랭크조회','랭킹등록','랭크등록','초이스','초이스조회','초이스안내','초이스등급','초이스기준','방송기록','신청곡','신청취소','신청곡취소','신청곡목록','현재곡','다음곡','이전곡','재생','멈춤','삭제','도감','아이템','가방','버프','킵','룰렛','가위바위보','주사위','숫자맞히기','퀴즈','정답','보이스카드','운세','방송시간','출석랭킹','내순번','순번','투표','방송요약','스푼','도움말','공지','낚시정보'];
+const KNOWN_COMMANDS=['채팅방','전국날씨','날씨','맛집','카페','채팅','대화','내정보','출석','낚시','홀','짝','홀짝','복권','랭킹','랭킹조회','애청랭킹','경험치랭킹','애청지수','애청온도','온도','라디오메이트','봇호출','랭크','랭크조회','랭킹등록','랭크등록','초이스','초이스조회','초이스안내','초이스등급','초이스기준','방송기록','신청곡','신청취소','신청곡취소','신청곡목록','현재곡','다음곡','이전곡','재생','멈춤','삭제','도감','아이템','가방','버프','킵','룰렛','가위바위보','묵찌빠','주사위','숫자맞히기','퀴즈','정답','보이스카드','운세','방송시간','출석랭킹','내순번','순번','투표','방송요약','스푼','도움말','공지','낚시정보'];
 // 느낌표로 시작하는 말 중에서 메뉴판을 봇이 알아듣는 명령 목록에 넣습니다.
 KNOWN_COMMANDS.push('메뉴판');
 // 아래 설정은 해당 기능이 생기기 전에 저장된 방에는 없습니다. Store.load가 없는 값을 기본값으로 채워서,
@@ -663,7 +663,7 @@ export class Engine {
       return answer(`${cmd} ${arg.toUpperCase()}${cmd==='게임'&&arg==='on'&&!s.quiz?' · 퀴즈는 문제를 등록한 후 켜 주세요.':''}${s.quiet?' · 조용 모드 중에는 게임 응답이 중지됩니다.':''}`);
     }
 
-    if(s.quiet&&['낚시','홀','짝','홀짝','복권','룰렛','가위바위보','주사위','숫자맞히기','퀴즈','정답'].includes(cmd))return {text:null,suppressed:'quiet'};
+    if(s.quiet&&['낚시','홀','짝','홀짝','복권','룰렛','가위바위보','묵찌빠','주사위','숫자맞히기','퀴즈','정답'].includes(cmd))return {text:null,suppressed:'quiet'};
     if(cmd==='낚시'&&!s.fishing||['홀','짝','홀짝'].includes(cmd)&&!s.odd)return {text:null,suppressed:'disabled'};
     // 스푼 채팅(delivery)은 응답 간격 안에 들어온 명령도 버리지 않고 대기열에서 차례로 보냅니다. (대기열이 가득 찼을 때만 건너뜀)
     if(!dj&&!preparedLottery?.followup&&(e.delivery?this.replyQueueFull(r.id):now-r.lastResponse<s.responseGap*1000))return {text:null,suppressed:'cooldown',retryAfterMs:Math.max(0,r.lastResponse+s.responseGap*1000-now)};
@@ -693,7 +693,7 @@ export class Engine {
       if(preparedLottery?.assistantMore?.length)reply.more=preparedLottery.assistantMore.map(part=>String(part).slice(0,200));
       return reply;
     }
-    if(cmd==='도움말'&&arg==='2')return answer('더보기 | 신청곡 !내순번(내 대기 순서) | 투표 !투표 번호 · !투표 결과 · DJ !투표 시작 보기1 | 보기2 · !투표 종료 | DJ !방송요약(신청·후원 집계)');
+    if(cmd==='도움말'&&arg==='2')return answer('더보기 | 신청곡 !내순번(내 대기 순서) | 투표 !투표 번호 · !투표 결과 · DJ !투표 시작 보기1 | 보기2 · !투표 종료 | DJ !방송요약(신청·후원 집계) | 게임 !묵찌빠 가위/바위/보 → 묵/찌/빠');
     if(cmd==='도움말')return answer(`시작 !내정보 · !출석 | 신청곡 !신청곡 · !이전곡 · !현재곡 · !다음곡 · DJ !재생 !멈춤 !삭제 | 정보 !랭킹 · !킵 · !스푼 · !운세 · !방송시간 · !출석랭킹 · !보이스카드 | 게임 !복권${s.fishing?' · !낚시':''}${s.odd?' · !홀/!짝':''}${s.roulette?' · !룰렛':''}${s.rps?' · !가위바위보':''}${s.dice?' · !주사위':''}${s.numberGuess?' · !숫자맞히기':''}${s.quiz?' · !퀴즈 → 정답만 입력 · !포기':''} | !도움말 2`);
     if(cmd==='채팅방')return answer(r.chat?.enabled&&r.chat.token?`우리 방송 대화방 ♡ ${this.publicUrl}/chat/${r.chat.token} (스푼과 별도 채팅방)`:'DJ가 아직 앱 채팅방을 열지 않았습니다.');
     if(cmd==='보이스카드')return answer(r.voiceInboxUrl?`음성 보내기(링크를 눌러 녹음): ${r.voiceInboxUrl}\n휴대폰·PC에서 녹음·전송할 수 있습니다. 스푼 앱 내부 자동 녹음은 지원되지 않습니다.`:'DJ가 아직 음성메시지 접수를 열지 않았습니다.');

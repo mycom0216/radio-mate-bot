@@ -58,10 +58,30 @@ export function autoChatCandidate(r,now,int){
   return {text:s.autoChatMessages[index],index,signature};
 }
 export function playMiniGame(engine,r,u,cmd,arg,now,fail){
-  const key=({'가위바위보':'rps','주사위':'dice','숫자맞히기':'numberGuess'})[cmd];if(!key)return null;
+  const key=({'가위바위보':'rps','묵찌빠':'rps','주사위':'dice','숫자맞히기':'numberGuess'})[cmd];if(!key)return null;
   if(!r.settings[key])fail(`${cmd} 게임이 꺼져 있습니다. !게임 on으로 켜거나 게임 설정에서 활성화하세요.`);
   let text,result;
-  if(key==='rps'){
+  if(cmd==='묵찌빠'){
+    // 묵찌빠: 먼저 가위바위보로 공격권을 정하고, 이어서 묵·찌·빠를 냅니다. 공격하는 쪽과 같은 것을 내면 공격 성공(승리),
+    // 다르면 묵>찌>빠>묵으로 이긴 쪽이 공격권을 가져갑니다. 10판 안에 끝나지 않으면 무승부이고 10분 동안 입력이 없으면 새로 시작합니다.
+    const rps=['가위','바위','보'],mjp=['묵','찌','빠'],beatsRps={'가위':'보','바위':'가위','보':'바위'},beatsMjp={'묵':'찌','찌':'빠','빠':'묵'};
+    let state=u.mjp&&now-u.mjp.at<600000?u.mjp:null;if(u.mjp&&!state)delete u.mjp;
+    if(!state){
+      if(!rps.includes(arg))fail('사용법: !묵찌빠 가위/바위/보 (이긴 쪽이 공격권) → 이어서 !묵찌빠 묵/찌/빠');
+      const bot=rps[engine.int(0,2)];
+      if(arg===bot){text=`${u.name}: ${arg} / 봇: ${bot} → 비겼어요. 다시 !묵찌빠 가위/바위/보`;result={phase:'rps',choice:arg,bot,outcome:'무승부'};}
+      else{const win=beatsRps[arg]===bot;u.mjp={attacker:win?'user':'bot',round:0,at:now};
+        text=`${u.name}: ${arg} / 봇: ${bot} → ${win?'승리! 공격권은 당신에게':'패배… 봇이 공격권을 가져갔어요'}. 이제 !묵찌빠 묵/찌/빠`;result={phase:'rps',choice:arg,bot,outcome:win?'승리':'패배'};}
+    }else{
+      if(!mjp.includes(arg))fail(`사용법: !묵찌빠 묵/찌/빠 (지금 ${state.attacker==='user'?'당신':'봇'}의 공격권)`);
+      const bot=mjp[engine.int(0,2)];state.round++;state.at=now;
+      if(arg===bot){const won=state.attacker==='user';delete u.mjp;
+        text=`${u.name}: ${arg} / 봇: ${bot} → 같아요! ${won?'공격 성공, 당신의 승리!':'봇의 공격 성공, 패배했어요'}`;result={phase:'mjp',choice:arg,bot,outcome:won?'승리':'패배',rounds:state.round};}
+      else{const userWins=beatsMjp[arg]===bot;state.attacker=userWins?'user':'bot';
+        if(state.round>=10){delete u.mjp;text=`${u.name}: ${arg} / 봇: ${bot} → 10판 동안 승부가 안 났어요. 무승부!`;result={phase:'mjp',choice:arg,bot,outcome:'무승부',rounds:state.round};}
+        else{text=`${u.name}: ${arg} / 봇: ${bot} → ${userWins?'당신이':'봇이'} 공격권! (${state.round}/10) 다음 !묵찌빠 묵/찌/빠`;result={phase:'mjp',choice:arg,bot,outcome:'진행',attacker:state.attacker,rounds:state.round};}}
+    }
+  }else if(key==='rps'){
     const choices=['가위','바위','보'];if(!choices.includes(arg))fail('사용법: !가위바위보 가위/바위/보');
     const bot=choices[engine.int(0,2)],outcome=arg===bot?'무승부':({'가위':'보','바위':'가위','보':'바위'})[arg]===bot?'승리':'패배';
     text=`${u.name}: ${arg} / 봇: ${bot} → ${outcome}`;result={choice:arg,bot,outcome};
