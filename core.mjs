@@ -215,10 +215,13 @@ export function validateSettings(s) {
   s.pending=defaults().pending;
   return s;
 }
+// 출석 연속일수: 어제 또는 오늘 출석했다면 이어진 것이고, 하루라도 빠지면 0으로 봅니다. (한국 시간 기준)
+export function attendanceStreak(u,now){const day=dates(now).day;return u.attendance===day||u.attendance===dates(now-86400000).day?Math.max(1,u.attendStreak||0):0;}
+const minutesText=minutes=>{const total=Math.max(0,Math.floor(minutes)),h=Math.floor(total/60),m=total%60;return h?`${h}시간 ${m}분`:`${m}분`;};
 const freshUser=(id,name,month)=>({id,name,month,exp:0,pt:0,tickets:0,attendance:'',daily:{day:'',fishExp:0,fishPt:0,oddPt:0,totalPt:0},bag:{},buffs:{},book:{},keeps:[],lastCommand:0});
 const n=x=>Number(x).toLocaleString('ko-KR');
 // 느낌표 뒤 첫 낱말이 이 목록에 있으면 진짜 명령어입니다. "!간호사"처럼 정답만 입력한 말과 구분하는 데 쓰며, 겹치면 명령어가 우선입니다.
-const KNOWN_COMMANDS=['채팅방','전국날씨','날씨','맛집','카페','채팅','대화','내정보','출석','낚시','홀','짝','홀짝','복권','랭킹','랭킹조회','애청랭킹','경험치랭킹','애청지수','애청온도','온도','라디오메이트','봇호출','랭크','랭크조회','랭킹등록','랭크등록','초이스','초이스조회','초이스안내','초이스등급','초이스기준','방송기록','신청곡','신청취소','신청곡취소','신청곡목록','현재곡','다음곡','이전곡','재생','멈춤','삭제','도감','아이템','가방','버프','킵','룰렛','가위바위보','주사위','숫자맞히기','퀴즈','정답','보이스카드','운세','스푼','도움말','공지','낚시정보'];
+const KNOWN_COMMANDS=['채팅방','전국날씨','날씨','맛집','카페','채팅','대화','내정보','출석','낚시','홀','짝','홀짝','복권','랭킹','랭킹조회','애청랭킹','경험치랭킹','애청지수','애청온도','온도','라디오메이트','봇호출','랭크','랭크조회','랭킹등록','랭크등록','초이스','초이스조회','초이스안내','초이스등급','초이스기준','방송기록','신청곡','신청취소','신청곡취소','신청곡목록','현재곡','다음곡','이전곡','재생','멈춤','삭제','도감','아이템','가방','버프','킵','룰렛','가위바위보','주사위','숫자맞히기','퀴즈','정답','보이스카드','운세','방송시간','출석랭킹','스푼','도움말','공지','낚시정보'];
 // 느낌표로 시작하는 말 중에서 메뉴판을 봇이 알아듣는 명령 목록에 넣습니다.
 KNOWN_COMMANDS.push('메뉴판');
 // 아래 설정은 해당 기능이 생기기 전에 저장된 방에는 없습니다. Store.load가 없는 값을 기본값으로 채워서,
@@ -677,7 +680,7 @@ export class Engine {
       if(preparedLottery?.assistantMore?.length)reply.more=preparedLottery.assistantMore.map(part=>String(part).slice(0,200));
       return reply;
     }
-    if(cmd==='도움말')return answer(`시작 !내정보 (자동 생성) · !출석 | 신청곡 !신청곡 · !이전곡 · !현재곡 · !다음곡 · DJ !재생 !멈춤 !삭제 | 정보 !랭킹 · !킵 · !스푼 · !운세 · !보이스카드 | 게임 !복권${s.fishing?' · !낚시':''}${s.odd?' · !홀/!짝':''}${s.roulette?' · !룰렛':''}${s.rps?' · !가위바위보':''}${s.dice?' · !주사위':''}${s.numberGuess?' · !숫자맞히기':''}${s.quiz?' · !퀴즈 → 정답만 입력 · !포기':''}`);
+    if(cmd==='도움말')return answer(`시작 !내정보 (자동 생성) · !출석 | 신청곡 !신청곡 · !이전곡 · !현재곡 · !다음곡 · DJ !재생 !멈춤 !삭제 | 정보 !랭킹 · !킵 · !스푼 · !운세 · !방송시간 · !출석랭킹 · !보이스카드 | 게임 !복권${s.fishing?' · !낚시':''}${s.odd?' · !홀/!짝':''}${s.roulette?' · !룰렛':''}${s.rps?' · !가위바위보':''}${s.dice?' · !주사위':''}${s.numberGuess?' · !숫자맞히기':''}${s.quiz?' · !퀴즈 → 정답만 입력 · !포기':''}`);
     if(cmd==='채팅방')return answer(r.chat?.enabled&&r.chat.token?`우리 방송 대화방 ♡ ${this.publicUrl}/chat/${r.chat.token} (스푼과 별도 채팅방)`:'DJ가 아직 앱 채팅방을 열지 않았습니다.');
     if(cmd==='보이스카드')return answer(r.voiceInboxUrl?`음성 보내기(링크를 눌러 녹음): ${r.voiceInboxUrl}\n휴대폰·PC에서 녹음·전송할 수 있습니다. 스푼 앱 내부 자동 녹음은 지원되지 않습니다.`:'DJ가 아직 음성메시지 접수를 열지 않았습니다.');
     if(cmd==='스푼')return answer(spoonChargeReply(s.spoonNotice,this.region));
@@ -704,6 +707,11 @@ export class Engine {
       return answer(r.previous?`이전곡: ${r.previous.title}${dj?' · 선택됨. !재생으로 재생하세요.':''}`:'이전에 재생한 곡이 없습니다.');
     }
     if(cmd==='운세'){if(arg)fail('사용법: !운세');return answer(fortuneReply(e.user.nickname,e.user.id,dates(now).day));}
+    if(cmd==='방송시간'){if(arg)fail('사용법: !방송시간');return answer(this.broadcastTimeReply(r,now));}
+    if(cmd==='출석랭킹'){
+      const ranked=Object.values(r.users).map(v=>({v,streak:attendanceStreak(v,now)})).filter(x=>x.streak>0).sort((a,b)=>b.streak-a.streak||(b.v.attendBest||0)-(a.v.attendBest||0)||a.v.id.localeCompare(b.v.id));
+      return answer(chatPage('출석 연속 순위',ranked.map((x,i)=>`${i+1}. ${[...x.v.name].slice(0,25).join('')} ${x.streak}일`),arg,cmd,'아직 출석 연속 기록이 없습니다. !출석으로 시작하세요.'));
+    }
     if(cmd==='현재곡')return answer(r.current?`현재곡: ${r.current.title}`:'현재곡이 없습니다.');
     if(cmd==='다음곡'){
       if(arg==='삭제'||arg.startsWith('삭제 '))return this.deleteSong(r,e,arg.slice(2).trim(),'queue',now);
@@ -736,11 +744,12 @@ export class Engine {
     const mini=playMiniGame(this,r,u,cmd,arg,now,fail);if(mini!==null)return answer(mini);
     const active=id=>u.buffPaused?.[id]===undefined&&(u.buffs[id]||0)>now;
     if(cmd==='애청지수')return answer(u.name+'님 라디오메이트 애청지수 '+affinityScore(u)+'점\n최근 집계 상승분 +'+(u.affinityLastNotifiedGain||0)+'점\n청취 '+Math.floor((u.listeningMs||0)/60000)+'분 · 채팅 기여 '+(u.chatAffinityPoints||0)+'점\n자체 지수이며 스푼 공식 애청온도와 별개입니다.');
-    if(cmd==='내정보')return answer(`${u.name} · Lv.${Math.floor(u.exp/s.levelStep)+1}\n${n(u.exp)} EXP / ${n(u.pt)} PT / 복권 ${n(u.tickets)}장\n${temperatureSummary(u)}\n자체 애청지수 ${affinityScore(u)}점 · 청취 ${Math.floor((u.listeningMs||0)/60000)}분 · 채팅 ${u.chatAffinityPoints||0}점\n다음 레벨까지 ${n(s.levelStep-u.exp%s.levelStep)} EXP`);
+    if(cmd==='내정보')return answer(`${u.name} · Lv.${Math.floor(u.exp/s.levelStep)+1}\n${n(u.exp)} EXP / ${n(u.pt)} PT / 복권 ${n(u.tickets)}장\n${temperatureSummary(u)}\n자체 애청지수 ${affinityScore(u)}점 · 청취 ${Math.floor((u.listeningMs||0)/60000)}분 · 채팅 ${u.chatAffinityPoints||0}점\n출석 연속 ${attendanceStreak(u,now)}일 (최고 ${u.attendBest||0}일)\n다음 레벨까지 ${n(s.levelStep-u.exp%s.levelStep)} EXP`);
     if(cmd==='출석'){
-      if(!s.attendance)fail('출석 기능이 꺼져 있습니다.');if(u.attendance===dates(now).day)fail('오늘은 이미 출석했습니다.');
+      if(!s.attendance)fail('출석 기능이 꺼져 있습니다.');if(u.attendance===dates(now).day)fail(`오늘은 이미 출석했습니다. (연속 ${attendanceStreak(u,now)}일)`);
       if(!Number.isSafeInteger(u.tickets+20))fail('복권 보유량이 정확히 처리 가능한 정수 범위를 초과합니다.');
-      u.attendance=dates(now).day;u.tickets+=20;u.ticketRevision=(u.ticketRevision||0)+1;this.store.log(r.id,u.id,'attendance',{tickets:20},now);return answer(`${u.name}님 출석! 복권 20장 지급`);
+      const streak=attendanceStreak(u,now)>0?Math.min(99999,Math.max(1,u.attendStreak||0)+1):1;u.attendStreak=streak;u.attendBest=Math.max(u.attendBest||0,streak);
+      u.attendance=dates(now).day;u.tickets+=20;u.ticketRevision=(u.ticketRevision||0)+1;this.store.log(r.id,u.id,'attendance',{tickets:20,streak},now);return answer(`${u.name}님 출석! 복권 20장 지급 · 연속 ${streak}일`);
     }
     if(cmd==='복권'){
       const auto=bits.length===1&&bits[0]==='자동';
@@ -1089,6 +1098,16 @@ export class Engine {
     if(session)this.addLiveMinutes(temp,session.start,session.open?now:session.last);
     const days=temp.liveStats[month]?.days||{},minutes=Object.values(days).reduce((sum,value)=>sum+value,0);
     return {days:Object.values(days).filter(value=>value>=60).length,minutes};
+  }
+  // !방송시간: 지금 방송 중인지, 이번 방송·오늘·이번 달 방송 시간을 알려 줍니다. 봇이 연결된 동안만 세는 참고용 값이며,
+  // 오늘 값은 오늘(한국 시간) 시작한 방송만 더합니다(5분 미만 방송은 집계에서 제외).
+  broadcastTimeReply(r,now){
+    const temp={liveStats:structuredClone(r.liveStats||{})},session=r.liveSession;
+    if(session)this.addLiveMinutes(temp,session.start,session.open?now:session.last);
+    const {day,month}=dates(now),today=temp.liveStats[month]?.days?.[day]||0,sum=this.liveSummary(r,now);
+    const on=r.live===true&&session?.open===true;
+    const head=on?`📻 방송 중 · 이번 방송 ${minutesText((now-session.start)/60000)}`:'📻 지금은 방송 중이 아니에요';
+    return `${head} | 오늘 ${minutesText(today)} | 이번 달 ${sum.days}일 · ${minutesText(sum.minutes)} (봇 연결 기준)`;
   }
   // !초이스안내: Choice DJ 3단계 티어의 선정 순위·정산 비율·환전 처리일을 한 메시지로 안내합니다. (혜택 목록은 웹 관리 화면에서 확인)
   choiceGuide(){
