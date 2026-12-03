@@ -540,3 +540,9 @@ ERD는 실제 SQLite 7개 테이블과 방송 JSON 내부 모델을 구분했습
 - `!맛집`·`!카페`는 입력한 동(또는 시·군·구)의 좌표를 기준으로 가까운 2개 동도 함께 검색하고, 네이버 장소 좌표가 있으면 거리 가까운 순으로 거리를 표시합니다.
 - 동 목록은 `weather-dongs.json`이며 `node tools/build-dong-catalog.mjs`로 기상청 날씨누리에서 다시 만들 수 있습니다(가끔 한 번, 서버 실행 중에는 호출하지 않음).
 
+
+### BJ별 봇 프로필 관리
+
+운영 · 백업 → 내 방송의 봇 프로필에서 이름과 사진을 설정합니다. 이름은 기존 자동대화의 부르는 말과 공유하며, 사진은 PNG·JPEG·WebP(5MB 이하)를 선택하면 가운데를 잘라 256px PNG로 저장합니다. 기본 사진 복원도 가능합니다. 프로필과 같은 화면의 운영 설정은 함께 저장되며, 동일 DJ의 PC·모바일에서 공유됩니다. 다른 DJ의 설정에는 적용되지 않습니다.
+
+적용 범위는 라디오메이트 AI 화면·테스트 대화의 봇 이름과 프로필 사진입니다. 스푼 앱에 표시되는 실제 봇 계정 프로필은 변경하지 않습니다. 공식 API에는 프로필 수정 엔드포인트가 없으며, 봇 계정은 앱을 등록한 스푼 계정입니다. [공식 엔드포인트 목록](https://developers.spooncast.net/docs/en/api-reference/endpoints) · [봇 계정 안내](https://developers.spooncast.net/docs/en/getting-started/app-registration/)

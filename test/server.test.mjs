@@ -22,6 +22,22 @@ test('HTTP login, CSRF, settings, DJ grant, backup ownership and logout',{timeou
     res=await fetch(address+'/api/demo',{method:'POST'});assert.equal(res.status,200);const cookie=res.headers.get('set-cookie').split(';')[0],{csrf}=await res.json();
     const headers={'Content-Type':'application/json',Cookie:cookie,'X-CSRF-Token':csrf};
     const request=(path,body,h=headers)=>fetch(address+path,{method:'POST',headers:h,body:JSON.stringify(body)});
+    // A profile shares the DJ session, CSRF protection and settings revision.
+    const profileRoom=await(await fetch(address+'/api/room',{headers})).json();
+    const avatar='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a4i8AAAAASUVORK5CYII=';
+    const profilePayload={settings:profileRoom.settings,expectedRevision:profileRoom.settingsRevision||0,botProfile:{name:'별이봇',avatar}};
+    res=await request('/api/settings',profilePayload,{'Content-Type':'application/json'});assert.equal(res.status,401);
+    res=await request('/api/settings',profilePayload,{'Content-Type':'application/json',Cookie:cookie});assert.equal(res.status,403);
+    res=await request('/api/settings',profilePayload);assert.equal(res.status,200);
+    let updatedProfile=await(await fetch(address+'/api/room',{headers})).json();assert.equal(updatedProfile.settings.chatName,'별이봇');assert.equal(updatedProfile.botAvatar,avatar);
+    res=await request('/api/settings',profilePayload);assert.equal(res.status,409);
+    profilePayload.expectedRevision=updatedProfile.settingsRevision;
+    profilePayload.botProfile.avatar='data:image/svg+xml,<svg onload="alert(1)"/>';
+    res=await request('/api/settings',profilePayload);assert.equal(res.status,400);
+    updatedProfile=await(await fetch(address+'/api/room',{headers})).json();assert.equal(updatedProfile.botAvatar,avatar);assert.equal(updatedProfile.settingsRevision,profilePayload.expectedRevision);
+    profilePayload.botProfile={name:'메이트',avatar:''};res=await request('/api/settings',profilePayload);assert.equal(res.status,200);
+    updatedProfile=await(await fetch(address+'/api/room',{headers})).json();assert.equal(updatedProfile.botAvatar,'');assert.equal(updatedProfile.settings.chatName,'메이트');
+    res=await fetch(address+'/bot-profile-ui.mjs');assert.equal(res.status,200);
     res=await fetch(address+'/api/ai',{headers});assert.equal(res.status,200);assert.equal((await res.json()).configured,false);
     res=await request('/api/ai-talk',{text:'안녕'});assert.equal(res.status,400);assert.match((await res.json()).error,/API 키/);
     res=await request('/api/ai-reset',{});assert.equal(res.status,200);
@@ -68,7 +84,7 @@ test('HTTP login, CSRF, settings, DJ grant, backup ownership and logout',{timeou
     res=await fetch(address+'/api/room',{headers});r=await res.json();assert.equal(r.users.a.pt,50000);assert.equal(r.users.a.daily.totalPt,0);
     res=await request('/api/backup',{});const backup=await res.json();assert.ok(backup.id);
     res=await request('/api/restore',{id:'not-a-backup'});assert.equal(res.status,400);
-    res=await request('/api/restore',{id:backup.id,expectedRevision:1});assert.equal(res.status,200);
+    res=await request('/api/restore',{id:backup.id,expectedRevision:r.settingsRevision});assert.equal(res.status,200);
     res=await fetch(address+'/api/room',{headers});r=await res.json();
     // Preview must use draft inputs without silently persisting any settings.
     const draft=structuredClone(r.settings);draft.playlistTitle='저장하지 않은 초안';draft.requests=false;

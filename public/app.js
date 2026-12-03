@@ -1,3 +1,4 @@
+import {botProfilePanel,profilePhoto} from './bot-profile-ui.mjs';
 import {mountCommunity} from './community.mjs';
 import {spoonChargeUrl} from './spoon-charge.mjs';
 import {affinityScore} from './affinity.mjs';
@@ -97,14 +98,14 @@ function render(){
  }
  if(page==='records')html=screenCapturePanel()+html;
  if(page==='settings')html=`<div class="grid two">${card('운영 설정',`${field('방송 표시 이름','roomName',room.name,'text')}${field('개인별 명령어 대기시간 (초)','cooldown')}${field('방송 전체 응답 최소 간격 (초)','responseGap')}${field('레벨당 필요 EXP (임시)','levelStep')}${toggle('attendance','출석 ON — 하루 복권 20장')}${toggle('pauseItems','아이템 시간 일시정지 — 게임 OFF·방송 종료·조용 모드')}<p class="small">이 설정을 켜면 관련 게임을 쓸 수 있는 동안만 효과 시간이 줄어듭니다. 기존 운영과의 호환을 위해 기본 OFF입니다.</p><label class="field" style="margin-top:15px">금칙어 — 한 줄에 하나<textarea id="banned" rows="3">${esc(s.bannedWords.join('\n'))}</textarea></label><p class="small">금칙어는 감지·기록하며 해당 명령은 처리하지 않습니다. 공식 봇 API에 채팅 삭제·강퇴 기능이 없어 스푼에서 직접 조치해야 합니다. 기록 메뉴에서 banned-word로 검색하세요.</p>${saveButton()}`)}${card('백업 · 복원',`<p class="small">물고기·상점·방송 설정만 복원합니다. 청취자의 잔액이나 EXP는 변경하지 않습니다.</p><button data-action="backup">지금 설정 백업</button><div style="margin-top:18px">${room.backups.map(b=>`<div class="line"><span class="small">${new Date(b.time).toLocaleString('ko-KR',{timeZone:'Asia/Seoul'})}</span><button data-restore="${esc(b.id)}">복원</button></div>`).join('')||empty('설정을 저장하면 자동 백업됩니다.')}</div>`)}</div><div class="card" style="margin-top:20px"><h2>스푼 연결 · 월간 순위</h2><p class="small">넥스트초이스 월 순위 API는 확인되지 않아 DJ가 직접 등록합니다. 지난달 순위는 이번 달에 표시하지 않습니다.</p><div class="fields">${field('이번 달 순위','monthlyRank',s.monthlyRank,'text')}${field('순위 기준 월','monthlyRankMonth',s.monthlyRankMonth||new Date(Date.now()+9*3600000).toISOString().slice(0,7),'month')}</div><div class="actions"><button data-action="save" class="primary">설정 저장</button><button data-action="reconnect">내 방송에 봇 호출</button><a href="/invite" target="_blank" rel="noopener">다른 DJ 호출 안내 ↗</a><a href="/oauth/start"><button>스푼 계정 연결 ↗</button></a></div></div>`;
- if(page==='settings')html+=operationsPanel(room,esc);
+ if(page==='settings')html=botProfilePanel(room,esc)+html+operationsPanel(room,esc);
  if(page==='settings')html=card('방송 운영 준비 점검',`<div id="diagnostics-panel">${diagnosticsHTML(diagnostics,esc)}</div>`)+html;
  if(page==='autoChat')html=extraUI.autoChat(room.settings);
  if(page==='voice')html=extraUI.voice(voiceInbox);
  if(page==='test')html=testWorkspace();
  if(page==='help')html=helpWorkspace();
  if(page==='chat'||page==='lifestyle'||page==='ai')html='<section id="community-panel"></section>';
- $('#content').innerHTML=html;decorateStats(page);if(page==='records')void loadCaptureFiles();if(page==='chat'||page==='lifestyle'||page==='ai')mountCommunity($('#community-panel'),{page,api});
+ $('#content').innerHTML=html;decorateStats(page);if(page==='records')void loadCaptureFiles();if(page==='chat'||page==='lifestyle'||page==='ai')mountCommunity($('#community-panel'),{page,api,botProfile:{name:room.settings.chatName,avatar:room.botAvatar}});
  $('#page-description').textContent=descriptions[page]||'';
  document.querySelector('nav [data-page="test"]').hidden=room.id!=='demo';
  document.querySelectorAll('nav button').forEach(b=>{if(b.dataset.page===page)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');});
@@ -122,7 +123,7 @@ function fishTable(){return table(['이름','등급','가중치','최소 cm','�
 function noticeTable(){return table(['사용','간격 (분)','문구 (200자 이내)',''],room.settings.announcements.map((a,i)=>`<tr data-notice-row="${i}"><td><input type="checkbox" data-notice="enabled" ${a.enabled?'checked':''} aria-label="안내 사용"></td><td><input data-notice="minutes" type="number" value="${a.minutes}" aria-label="간격"></td><td><input data-notice="text" value="${esc(a.text)}" maxlength="200" style="max-width:none;width:100%;min-width:240px" aria-label="안내 문구"></td><td><button data-delete-notice="${i}">삭제</button></td></tr>`));}
 function userSelect(users){return `<label class="field">청취자<select name="user">${users.map(u=>`<option value="${esc(u.id)}">${esc(u.name)} (${esc(u.id)})</option>`).join('')}</select></label>`;}
 function testPanel(){return card('명령어 테스트',`<div class="fields"><label class="field">고유 ID<input id="test-user" maxlength="100" value="${esc(testIdentity.user)}"></label><label class="field">닉네임<input id="test-name" maxlength="40" value="${esc(testIdentity.name)}"></label></div><label class="switch"><input id="test-dj" type="checkbox">DJ 권한으로 테스트</label><p class="small">!게임 on은 청취자도 사용할 수 있어요. !게임 off만 DJ 권한이 필요합니다.</p><div id="command-feedback" class="command-feedback" role="status"></div><div class="test-history-head"><span class="small">이 탭의 테스트 대화는 새로고침해도 유지돼요.</span><button type="button" data-action="clear-test">대화 비우기</button></div><div id="chat" class="test-chat"></div><form id="test-form" class="chat-form"><input name="message" placeholder="!내정보 생성" autocomplete="off" required aria-label="테스트 명령어"><button class="primary">전송</button></form>`);}
-function renderChats(){persistHistory();const c=$('#chat');if(c){c.innerHTML=chats.map(x=>`<div class="message-row ${x.bot?'bot-row':'user-row'}"><span class="chat-avatar" aria-hidden="true">${studioIcon(x.bot?'wave':'fans')}</span><p class="chat-msg ${x.bot?'bot':''}">${x.bot?esc(x.text).replace(/https:\/\/billing\.spooncast\.net\/payment\/spoon\?country=(?:kr|jp)(?![a-z])/g,url=>`<a href="${url}" target="_blank" rel="noopener noreferrer" class="charge-link">공식 스푼 충전창 열기 ↗</a>`):esc(x.text)}</p></div>`).join('');c.scrollTop=c.scrollHeight;}}
+function renderChats(){persistHistory();const c=$('#chat');if(c){c.innerHTML=chats.map(x=>`<div class="message-row ${x.bot?'bot-row':'user-row'}"><span class="chat-avatar" aria-hidden="true">${x.bot&&room.botAvatar?`<img src="${esc(room.botAvatar)}" alt="" width="28" height="28">`:studioIcon(x.bot?'wave':'fans')}</span><p class="chat-msg ${x.bot?'bot':''}">${x.bot?`<strong>${esc(room.settings.chatName)}</strong><br>`:''}${x.bot?esc(x.text).replace(/https:\/\/billing\.spooncast\.net\/payment\/spoon\?country=(?:kr|jp)(?![a-z])/g,url=>`<a href="${url}" target="_blank" rel="noopener noreferrer" class="charge-link">공식 스푼 충전창 열기 ↗</a>`):esc(x.text)}</p></div>`).join('');c.scrollTop=c.scrollHeight;}}
 // ── 후원 메뉴판 시작: 스푼 금액별 리액션 문구를 웹 화면에서 입력합니다 ──
 // 입력칸의 스푼 금액을 저장용 이름표(키)로 바꿉니다.
 // "010"처럼 앞에 0이 붙은 숫자는 "10"으로 맞추고, 숫자가 아니거나 비어 있으면 입력한 글자를 그대로 둡니다.
@@ -236,6 +237,22 @@ function collect(){
 }
 async function reload(){const nextRoom=await api('/api/room');if(page==='voice')voiceInbox=await api('/api/voice-inbox');room=nextRoom;restoreHistory(room.id);savedRoom=structuredClone(room);setDirty(false);if($('#settings-sync-alert'))$('#settings-sync-alert').hidden=true;render();void playback.sync(room).then(()=>requestAutoplay&&playback.receive(room));}
 function bindForms(){
+ const profileForm=$('#bot-profile-form');
+ if(profileForm){
+  let avatar=room.botAvatar||'',converting=false;
+  profileForm.elements.photo.onchange=async()=>{
+   if(converting)return;
+   const file=profileForm.elements.photo.files[0];if(!file)return;
+   converting=true;profileForm.querySelector('button').disabled=true;
+   try{const next=await profilePhoto(file);avatar=next;profileForm.elements.removePhoto.checked=false;$('#bot-profile-preview').src=next;setDirty(true);}catch(error){profileForm.elements.photo.value='';toast(error.message);}finally{converting=false;profileForm.querySelector('button').disabled=false;}
+  };
+  profileForm.oninput=()=>setDirty(true);
+  profileForm.elements.removePhoto.onchange=()=>{$('#bot-profile-preview').src=profileForm.elements.removePhoto.checked?'/radio-bloom-mini.webp':avatar||'/radio-bloom-mini.webp';};
+  profileForm.onsubmit=async event=>{event.preventDefault();if(busy||converting)return;const menuError=menuProblem();if(menuError){toast(menuError);return;}busy=true;profileForm.querySelector('button').disabled=true;
+   try{await run(async()=>{await api('/api/settings',{settings:collect(),name:$('[data-field="roomName"]')?.value||room.name,botProfile:{name:profileForm.elements.name.value,avatar:profileForm.elements.removePhoto.checked?'':avatar},expectedRevision:savedRoom.settingsRevision||0});await reload();toast('봇 프로필과 운영 설정을 저장했습니다. 스푼 계정 프로필은 변경되지 않습니다.');});}finally{busy=false;if(profileForm.isConnected)profileForm.querySelector('button').disabled=false;}
+  };
+ }
+
  $('#identity-form')?.addEventListener('submit',async event=>{event.preventDefault();const data=Object.fromEntries(new FormData(event.currentTarget));data.action=event.submitter?.value||'set';await run(async()=>{await api('/api/identity-alias',data);await reload();toast('계정 연결 정보를 저장했습니다.');});});
  $('#test-form')?.addEventListener('submit',async e=>{e.preventDefault();await sendTest(e.currentTarget.message.value);});
  for(const id of ['grant','keep'])$(`#${id}-form`)?.addEventListener('submit',async e=>{e.preventDefault();if(!mayLeave())return;const b=Object.fromEntries(new FormData(e.currentTarget));if(id==='grant'){
@@ -260,7 +277,7 @@ document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)r
  if(a==='reauth'){if(session.testing){await api('/api/demo',{});session=await api('/api/session');$('#session-alert').hidden=true;toast('다시 연결했습니다. 입력한 내용을 확인한 뒤 작업을 다시 실행해 주세요.');}else location.assign('/oauth/start');return;}
  if(a==='clear-test'){chats=[];renderChats();return;}
  if(a==='sync-settings'){if(busy)return;if(mayLeave())await reload();return;}
- if(a==='save'){if(busy)return;const menuError=menuProblem();if(menuError)throw Error(menuError);busy=true;b.disabled=true;try{await api('/api/settings',{settings:collect(),expectedRevision:savedRoom.settingsRevision||0,name:$('[data-field="roomName"]')?.value||room.name});await reload();toast('설정을 저장했습니다. PC·모바일에서 같은 DJ 설정을 사용합니다.');}finally{busy=false;if(b.isConnected)b.disabled=false;}return;}
+ if(a==='save'){if($('#bot-profile-form')){$('#bot-profile-form').requestSubmit();return;}if(busy)return;const menuError=menuProblem();if(menuError)throw Error(menuError);busy=true;b.disabled=true;try{await api('/api/settings',{settings:collect(),expectedRevision:savedRoom.settingsRevision||0,name:$('[data-field="roomName"]')?.value||room.name});await reload();toast('설정을 저장했습니다. PC·모바일에서 같은 DJ 설정을 사용합니다.');}finally{busy=false;if(b.isConnected)b.disabled=false;}return;}
  if(a==='discard'){if(confirm('저장하지 않은 변경사항을 취소할까요?')){room=structuredClone(savedRoom);setDirty(false);render();}return;}
  if(b.dataset.testCommand){$('#test-form').message.value=b.dataset.testCommand;$('#test-form').message.focus();return;}
  if(a==='test-like'){await sendTest('좋아요 이벤트',true);return;}
