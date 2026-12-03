@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "라디오메이트 실제 스푼 프로필 연결",
+  "version": "1.0.0",
+  "description": "운영자의 봇 계정 로그인으로 관리 화면의 이름·사진 변경 요청을 스푼에 적용합니다.",
+  "permissions": ["alarms", "storage", "scripting"],
+  "host_permissions": ["https://www.spooncast.net/*"],
+  "optional_host_permissions": ["https://*/*", "http://localhost/*", "http://127.0.0.1/*"],
+  "background": {"service_worker": "worker.mjs", "type": "module"},
+  "action": {"default_popup": "popup.html"}
+}

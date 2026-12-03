@@ -1,4 +1,4 @@
-import {botProfilePanel,profilePhoto} from './bot-profile-ui.mjs';
+import {botProfilePanel,profilePhoto,profileSyncText} from './bot-profile-ui.mjs';
 import {mountCommunity} from './community.mjs';
 import {spoonChargeUrl} from './spoon-charge.mjs';
 import {affinityScore} from './affinity.mjs';
@@ -249,7 +249,7 @@ function bindForms(){
   profileForm.oninput=()=>setDirty(true);
   profileForm.elements.removePhoto.onchange=()=>{$('#bot-profile-preview').src=profileForm.elements.removePhoto.checked?'/radio-bloom-mini.webp':avatar||'/radio-bloom-mini.webp';};
   profileForm.onsubmit=async event=>{event.preventDefault();if(busy||converting)return;const menuError=menuProblem();if(menuError){toast(menuError);return;}busy=true;profileForm.querySelector('button').disabled=true;
-   try{await run(async()=>{await api('/api/settings',{settings:collect(),name:$('[data-field="roomName"]')?.value||room.name,botProfile:{name:profileForm.elements.name.value,avatar:profileForm.elements.removePhoto.checked?'':avatar},expectedRevision:savedRoom.settingsRevision||0});await reload();toast('봇 프로필과 운영 설정을 저장했습니다. 스푼 계정 프로필은 변경되지 않습니다.');});}finally{busy=false;if(profileForm.isConnected)profileForm.querySelector('button').disabled=false;}
+   try{await run(async()=>{await api('/api/settings',{settings:collect(),name:$('[data-field="roomName"]')?.value||room.name,botProfile:{name:profileForm.elements.name.value,avatar:profileForm.elements.removePhoto.checked?'':avatar},syncSpoonProfile:profileForm.elements.syncSpoon.checked,expectedRevision:savedRoom.settingsRevision||0});await reload();toast(room.profileSync?.state==='pending'?'저장했습니다. 실제 스푼 반영 결과는 상태에서 확인해주세요.':'봇 프로필과 운영 설정을 저장했습니다.');});}finally{busy=false;if(profileForm.isConnected)profileForm.querySelector('button').disabled=false;}
   };
  }
 
@@ -465,7 +465,7 @@ let refreshing=false;
 async function refreshSharedRoom(){
  if(refreshing||!session?.loggedIn)return;
  refreshing=true;const version=navigationVersion;try{
-  const next=await api('/api/room');if($('#runtime-automation-status'))$('#runtime-automation-status').textContent=runtimeSummary(next);$('#connection').textContent=next.connection;
+  const next=await api('/api/room');if($('#profile-sync-status'))$('#profile-sync-status').textContent=profileSyncText(next.profileSync);const syncInput=$('#bot-profile-form')?.elements.syncSpoon;if(syncInput&&!dirty&&!busy)syncInput.disabled=!next.profileSync?.enabled||next.profileSync?.busy===true;if($('#runtime-automation-status'))$('#runtime-automation-status').textContent=runtimeSummary(next);$('#connection').textContent=next.connection;
   await playback.syncControl(next);
   if(requestAutoplay)await playback.receive(next);
   if(version!==navigationVersion)return;

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { spawn } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { apiBase, spoonRegion } from '../spoon.mjs';
@@ -58,6 +58,7 @@ test('OAuth login, SSE chat event and chat reply work end to end against a mock 
   });
   await new Promise(r => mock.listen(0, '127.0.0.1', r));
   const data = mkdtempSync(join(tmpdir(), 'spoon-e2e-'));
+  writeFileSync(join(data,'profile-bridge.json'),JSON.stringify({botId:'10220867',key:'cd'.repeat(32)}));
   const proc = spawn(process.execPath, ['server.mjs'], {
     cwd: new URL('..', import.meta.url),
     env: { ...process.env, HOST: '127.0.0.1', PORT: '0', DATA_DIR: data, NODE_ENV: 'development', PUBLIC_URL: 'http://localhost:4310', SPOON_REGION: 'jp', SPOON_CLIENT_ID: 'cid', SPOON_CLIENT_SECRET: 'secret', TOKEN_KEY: 'ab'.repeat(32), SPOON_API_BASE: `http://127.0.0.1:${mock.address().port}` },
@@ -207,6 +208,20 @@ test('OAuth login, SSE chat event and chat reply work end to end against a mock 
     res=await fetch(address+'/api/room',{headers:{Cookie:appSession.split(';')[0]}});assert.equal(res.status,200);assert.equal((await res.json()).id,room.id);
     assert.equal((await exchange(verifier)).status,400,'one-time code cannot be replayed');
     const headers={Cookie:session,'Content-Type':'application/json','X-CSRF-Token':(await (await fetch(address+'/api/session',{headers:{Cookie:session}})).json()).csrf};
+    const profileRoom=await(await fetch(address+'/api/room',{headers})).json();
+    assert.equal(profileRoom.profileSync.enabled,true);
+    const avatar='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a4i8AAAAASUVORK5CYII=';
+    const profilePayload={settings:profileRoom.settings,expectedRevision:profileRoom.settingsRevision||0,botProfile:{name:'별이봇',avatar},syncSpoonProfile:true};
+    res=await fetch(address+'/api/settings',{method:'POST',headers,body:JSON.stringify({...profilePayload,expectedRevision:-1})});assert.equal(res.status,409);
+    const claim=key=>fetch(address+'/api/profile-bridge/claim',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+key},body:'{}'});
+    assert.equal((await claim('bad')).status,401);
+    res=await claim('cd'.repeat(32));assert.equal((await res.json()).job,null,'stale revision must not enqueue');
+    res=await fetch(address+'/api/settings',{method:'POST',headers,body:JSON.stringify(profilePayload)});assert.equal(res.status,200);
+    res=await claim('cd'.repeat(32));const {job}=await res.json();assert.equal(job.botId,'10220867');assert.equal(job.profile.name,'별이봇');assert.equal(job.profile.avatar,avatar);
+    res=await claim('cd'.repeat(32));assert.equal((await res.json()).job,null,'a claimed job cannot execute twice');
+    res=await fetch(address+'/api/profile-bridge/result',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+'cd'.repeat(32)},body:JSON.stringify({id:job.id,ok:true})});assert.equal(res.status,200);
+    res=await fetch(address+'/api/profile-sync-status',{headers});const sync=await res.json();assert.equal(sync.state,'succeeded');assert.equal(sync.key,undefined);assert.equal(sync.profile,undefined);
+    res=await fetch(address+'/extensions/profile-bridge.zip');assert.equal(res.status,200);assert.match(res.headers.get('content-type'),/zip/);
     res=await fetch(address+'/api/account-delete',{method:'POST',headers,body:JSON.stringify({confirm:'wrong'})});assert.equal(res.status,400);
     res=await fetch(address+'/api/account-delete',{method:'POST',headers,body:JSON.stringify({confirm:'방송 데이터 영구 삭제'})});assert.equal(res.status,200);assert.equal((await res.json()).revoked,true);assert.match(seen.revoked[0],/token=RT/);
     res=await fetch(address+'/api/room',{headers:{Cookie:session}});assert.equal(res.status,401);

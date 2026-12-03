@@ -1,3 +1,5 @@
+import {ProfileBridge} from './profile-bridge.mjs';
+import {profileExtensionZip} from './profile-extension-zip.mjs';
 import {validateBotProfile} from './bot-profile.mjs';
 import {setAutomation} from './automation.mjs';
 import {AIChat} from './ai-chat.mjs';
@@ -51,6 +53,8 @@ const lockHandle=openSync(lockFile,'wx',0o600);writeFileSync(lockHandle,String(p
 process.on('exit',()=>{try{if(readFileSync(lockFile,'utf8')===String(process.pid))unlinkSync(lockFile);}catch{}});
 const voiceRetention=Number(env.VOICE_RETENTION_DAYS||0);if(!Number.isSafeInteger(voiceRetention)||voiceRetention<0||voiceRetention>3650)throw Error('VOICE_RETENTION_DAYS는 0~3650 정수여야 합니다.');
 const store=new Store(join(DATA,'studio.sqlite')),engine=new Engine(store,{region:spoonRegion(env),identityKey:env.TOKEN_KEY}),spoon=new Spoon(store,engine,env);
+const profileBridgeConfig=join(DATA,'profile-bridge.json');
+const profileBridge=new ProfileBridge(store,existsSync(profileBridgeConfig)?JSON.parse(readFileSync(profileBridgeConfig,'utf8')):null);
 // 후원 순간 캡처를 서버에 보관할 폴더와 한도(환경변수로 조절): 기본 data/captures · 방마다 최근 30일 · 1000장 · 3GB
 spoon.captures.configure({dir:join(DATA,'captures'),maxFiles:Math.max(50,Math.min(100000,Number(env.CAPTURE_MAX_FILES)||1000)),retentionDays:Math.max(1,Math.min(3650,Number(env.CAPTURE_RETENTION_DAYS)||30)),maxBytes:Math.max(50*1024**2,(Number(env.CAPTURE_MAX_GB)||3)*1024**3)});
 const botCall=new BotCall(store,spoon);
@@ -88,13 +92,23 @@ function checkSettingsRevision(room,expected){
   if(!Number.isSafeInteger(expected)||expected!==(room.settingsRevision||0))throw Object.assign(Error('다른 탭이나 채팅에서 설정이 변경되었습니다. 입력 내용을 확인하고 새로고침한 뒤 다시 수정해 주세요.'),{status:409});
 }
 function automationRuntime(){try{const data=JSON.parse(readFileSync(join(STATE_DIR,'automation-status.json'),'utf8'));return {enabled:data.enabled===true,localHealthy:data.localHealthy===true,tunnelHealthy:data.tunnelHealthy===true,gatewayHealthy:data.gatewayHealthy===true,checkedAt:Number(data.checkedAt)||0,lastError:data.lastError?'복구 또는 연결 확인 중':null};}catch{return {enabled:false};}}
-function safeRoom(room){const {store,spoon,engine:roomEngine}=servicesFor(room);const r=store.load(room);return {...r,choiceProgress:roomEngine.liveSummary(r,Date.now()),captureStatus:isDemo(room)?null:spoon.captures.diagnostics(room),systemAutomation:isDemo(room)?{enabled:false}:automationRuntime(),id:isDemo(room)?'demo':r.id,connection:isDemo(room)?'테스트 모드 · 실제 방송 미연결':spoon.status.get(room)||'미연결',logs:store.logs(room),outbox:spoon.outbox.list(room),backups:store.db.prepare('SELECT id,time FROM backups WHERE room=? ORDER BY time DESC LIMIT 20').all(room)};}
+function safeRoom(room){const {store,spoon,engine:roomEngine}=servicesFor(room);const r=store.load(room);return {...r,profileSync:isDemo(room)?{enabled:false,online:false,state:'disabled'}:profileBridge.status(room),choiceProgress:roomEngine.liveSummary(r,Date.now()),captureStatus:isDemo(room)?null:spoon.captures.diagnostics(room),systemAutomation:isDemo(room)?{enabled:false}:automationRuntime(),id:isDemo(room)?'demo':r.id,connection:isDemo(room)?'테스트 모드 · 실제 방송 미연결':spoon.status.get(room)||'미연결',logs:store.logs(room),outbox:spoon.outbox.list(room),backups:store.db.prepare('SELECT id,time FROM backups WHERE room=? ORDER BY time DESC LIMIT 20').all(room)};}
 const server=createServer(async(req,res)=>{
   res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','strict-origin-when-cross-origin');res.setHeader('X-Frame-Options','DENY');
   res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self' https://www.youtube.com https://s.ytimg.com; frame-src https://www.youtube.com https://www.youtube-nocookie.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
   try{
     req.clientIp=clientIp(req);
     const url=new URL(req.url,env.PUBLIC_URL),path=url.pathname;
+    if(path.startsWith('/api/profile-bridge/')){
+      if(req.method!=='POST')throw Object.assign(Error('POST 요청이 필요합니다.'),{status:405});
+      profileBridge.authorize(req.headers.authorization);
+      if(path==='/api/profile-bridge/claim'){await readJSON(req,{limit:1000});reply(res,200,{job:profileBridge.claim()});return;}
+      if(path==='/api/profile-bridge/result'){profileBridge.finish(await readJSON(req,{limit:2000}));reply(res,200,{ok:true});return;}
+      throw Object.assign(Error('지원하지 않는 요청입니다.'),{status:404});
+    }
+    if(path==='/extensions/profile-bridge.zip'&&req.method==='GET'){
+      const data=profileExtensionZip(ROOT);res.writeHead(200,{'Content-Type':'application/zip','Content-Disposition':'attachment; filename="radiomate-profile-bridge.zip"','Cache-Control':'no-store'});res.end(data);return;
+    }
     if(path==='/api/screen-capture/events'){
       if(req.method!=='GET')throw Object.assign(Error('허용되지 않은 요청입니다.'),{status:405});
       const bearer=/^Bearer ([A-Za-z0-9_-]{43})$/.exec(req.headers.authorization||''),room=bearer&&spoon.captures.resolve(bearer[1]);
@@ -287,6 +301,7 @@ const server=createServer(async(req,res)=>{
         delete data.room.voiceInboxUrl;if(data.room.chat)delete data.room.chat.token;delete data.room.botCall;
         res.writeHead(200,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','Content-Disposition':'attachment; filename="radiomate-room.json"'});res.end(JSON.stringify(data));return;
       }
+      if(req.method==='GET'&&path==='/api/profile-sync-status'){reply(res,200,isDemo(roomId)?{enabled:false,state:'disabled'}:profileBridge.status(roomId));return;}
       if(req.method==='GET'&&path==='/api/room'){store.transaction(roomId,r=>engine.reset(r));reply(res,200,safeRoom(roomId));return;}
       if(req.method==='GET'&&path==='/api/voice-inbox'){
         const link=voice.link(roomId);reply(res,200,{preview:!!sandbox?.has(roomId),enabled:link.enabled,url:voice.url(roomId,env.PUBLIC_URL),cards:voice.list(roomId)});return;
@@ -325,7 +340,7 @@ const server=createServer(async(req,res)=>{
       if(path==='/api/voice-action'){voice.action(roomId,b.id,b.action);store.log(roomId,'dj','voice-action',{id:b.id,action:b.action});reply(res,200,{ok:true});return;}
       if(path==='/api/outbox-retry'){if(b.confirm!=='중복 가능성 확인')throw Error('재전송 전 확인이 필요합니다.');spoon.outbox.retry(roomId,b.id);reply(res,200,{ok:true});return;}
       if(path==='/api/outbox-cancel'){spoon.outbox.cancel(roomId,b.id);reply(res,200,{ok:true});return;}
-      if(path==='/api/disconnect'){mobileLink.revoke(roomId);const result=await spoon.disconnect(roomId);reply(res,200,{ok:true,...result});return;}
+      if(path==='/api/disconnect'){mobileLink.revoke(roomId);profileBridge.forget(roomId);const result=await spoon.disconnect(roomId);reply(res,200,{ok:true,...result});return;}
       if(path==='/api/listener-delete'){
         if(b.confirm!=='청취자 삭제')throw Error('삭제 확인 문구가 일치하지 않습니다.');
         deleteListener(store,roomId,b.user);reply(res,200,{ok:true});return;
@@ -333,13 +348,13 @@ const server=createServer(async(req,res)=>{
       if(path==='/api/account-delete'){
         if(b.confirm!=='방송 데이터 영구 삭제')throw Error('삭제 확인 문구가 일치하지 않습니다.');
         if(isDemo(roomId))throw Error('테스트 방송은 계정 삭제 대상이 아닙니다.');
-        mobileLink.revoke(roomId);const result=await spoon.disconnect(roomId);spoon.captures.remove(roomId,null);deleteRoom(store,voice,roomId); // 서버에 보관된 후원 캡처도 함께 삭제
+        mobileLink.revoke(roomId);profileBridge.forget(roomId);const result=await spoon.disconnect(roomId);spoon.captures.remove(roomId,null);deleteRoom(store,voice,roomId); // 서버에 보관된 후원 캡처도 함께 삭제
         for(const [key,value] of sessions)if(value.room===roomId)sessions.delete(key);
         res.setHeader('Set-Cookie','studio=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0');reply(res,200,{ok:true,...result});return;
       }
       if(path==='/api/logout'){sessions.delete(sessionKey(req));if(sandbox?.has(roomId))sandbox.remove(roomId);res.setHeader('Set-Cookie','studio=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0');reply(res,200,{ok:true});return;}
       if(path==='/api/settings'){
-        const profile=b.botProfile===undefined?null:validateBotProfile(b.botProfile);const settings=validateSettings(profile?{...b.settings,chatName:profile.name}:b.settings);store.transaction(roomId,r=>{checkSettingsRevision(r,b.expectedRevision);store.backup(roomId);const old=r.settings;engine.syncBuffs(r);r.settings=settings;if(profile)r.botAvatar=profile.avatar;stampDjRank(old,settings);engine.syncBuffs(r);r.settingsRevision=(r.settingsRevision||0)+1;if(JSON.stringify([old.autoChatEnabled,old.autoChatMode,old.autoChatMinutes,old.autoChatMessages])!==JSON.stringify([settings.autoChatEnabled,settings.autoChatMode,settings.autoChatMinutes,settings.autoChatMessages]))delete r.autoChat;if(b.name)r.name=String(b.name).slice(0,50);store.log(roomId,'dj','settings-update',{});});reply(res,200,{ok:true});return;
+        const profile=b.botProfile===undefined?null:validateBotProfile(b.botProfile);const settings=validateSettings(profile?{...b.settings,chatName:profile.name}:b.settings);store.transaction(roomId,r=>{checkSettingsRevision(r,b.expectedRevision);if(b.syncSpoonProfile===true){if(isDemo(roomId)||!profile)throw Error('실제 연결된 DJ의 프로필 저장에서만 사용할 수 있습니다.');const avatar=profile.avatar||'data:image/png;base64,'+readFileSync(join(ROOT,'public','radio-mini.png')).toString('base64');profileBridge.enqueue(roomId,{name:profile.name,avatar});}store.backup(roomId);const old=r.settings;engine.syncBuffs(r);r.settings=settings;if(profile)r.botAvatar=profile.avatar;stampDjRank(old,settings);engine.syncBuffs(r);r.settingsRevision=(r.settingsRevision||0)+1;if(JSON.stringify([old.autoChatEnabled,old.autoChatMode,old.autoChatMinutes,old.autoChatMessages])!==JSON.stringify([settings.autoChatEnabled,settings.autoChatMode,settings.autoChatMinutes,settings.autoChatMessages]))delete r.autoChat;if(b.name)r.name=String(b.name).slice(0,50);store.log(roomId,'dj','settings-update',{});});reply(res,200,{ok:true});return;
       }
       if(path==='/api/test-like'){
         if(!isDemo(roomId))throw Error('로컬 테스트 모드에서만 사용할 수 있습니다.');
