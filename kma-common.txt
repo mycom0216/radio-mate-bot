@@ -1,0 +1,214 @@
+var gOptions = {
+	unit: {
+		WS: getWeatherUnitOption("WS", "M")  // K: km/h, M: m/s
+	}
+};
+function getWeatherUnitOption(name, defValue) {
+	var config = store.get("W_AC");
+	if(config && config.unit) {
+		return config.unit.ws == "m/s"?"M":"K";
+	} else {
+		return defValue;
+	}
+}
+
+function getWindSpeedUnit() {
+	if(gOptions.unit.WS == 'K') {
+		return 'km/h';
+	} else {
+		return 'm/s';
+	}
+}
+function getWindSpeed(msValue, showUnit, prefix, suffix, roundCount) {
+	if(!msValue || isNaN(msValue)) return "";
+	if(prefix == null) prefix = "";
+	if(suffix == null) suffix = "";
+	if(roundCount != null && roundCount > 0) {
+		var multi = 10;
+		for(var i = 1 ; i < roundCount ; i++) {
+			multi *= 10;
+		}
+		if(gOptions.unit.WS == 'K') {
+			if(showUnit) {
+				return prefix + Math.round(parseFloat(msValue) * multi * 3.6)/multi + 'km/h' + suffix;
+			} else {
+				return prefix + Math.round(parseFloat(msValue) * multi * 3.6)/multi + suffix;
+			}
+		} else {
+			if(showUnit) {
+				return prefix + Math.round(parseFloat(msValue) * multi)/multi + 'm/s' + suffix;
+			} else {
+				return prefix + Math.round(parseFloat(msValue) * multi)/multi + suffix;
+			}
+		}
+	} else {
+		if(gOptions.unit.WS == 'K') {
+			if(showUnit) {
+				return prefix + Math.round(parseFloat(msValue) * 3.6) + 'km/h' + suffix;
+			} else {
+				return prefix + Math.round(parseFloat(msValue) * 3.6) + suffix;
+			}
+		} else {
+			if(showUnit) {
+				return prefix + Math.round(parseFloat(msValue)) + 'm/s' + suffix;
+			} else {
+				return prefix + Math.round(parseFloat(msValue)) + suffix;
+			}
+		}
+	}
+}
+function writeWindSpeedUnit() {
+	if(gOptions.unit.WS == 'K') {
+		document.write('km/h');
+	} else {
+		document.write('m/s');
+	}
+}
+function writeWindSpeed(msValue, showUnit, prefix, suffix, roundCount, prefix2, suffix2) {
+	if(!msValue || isNaN(msValue)) return "";
+	if(prefix == null) prefix = "";
+	if(suffix == null) suffix = "";
+	if(prefix2 == null) prefix2 = "";
+	if(suffix2 == null) suffix2 = "";
+	if(roundCount != null && roundCount > 0) {
+		var multi = 10;
+		for(var i = 1 ; i < roundCount ; i++) {
+			multi *= 10;
+		}
+		if(prefix2.length > 0 && suffix2.length > 0) {
+			if(gOptions.unit.WS == 'K') {
+				if(showUnit) {
+					document.write(prefix + Math.round(parseFloat(msValue) * multi * 3.6)/multi + 'km/h' + suffix + prefix2 +  Math.round(parseFloat(msValue) * multi * 3.6)/multi + 'km/h' + suffix2);
+				} else {
+					document.write(prefix + Math.round(parseFloat(msValue) * multi * 3.6)/multi + suffix + prefix2 + Math.round(parseFloat(msValue) * multi * 3.6)/multi + suffix2);
+				}
+			} else {
+				if(showUnit) {
+					document.write(prefix + Math.round(parseFloat(msValue) * multi)/multi + 'm/s' + suffix + prefix2 + Math.round(parseFloat(msValue) * multi)/multi + 'm/s' + suffix2);
+				} else {
+					document.write(prefix + Math.round(parseFloat(msValue) * multi)/multi + suffix + prefix2 + Math.round(parseFloat(msValue) * multi)/multi + suffix2);
+				}
+			}
+		}
+		else {
+			if(gOptions.unit.WS == 'K') {
+				if(showUnit) {
+					document.write(prefix + Math.round(parseFloat(msValue) * multi * 3.6)/multi + 'km/h' + suffix);
+				} else {
+					document.write(prefix + Math.round(parseFloat(msValue) * multi * 3.6)/multi + suffix);
+				}
+			} else {
+				if(showUnit) {
+					document.write(prefix + Math.round(parseFloat(msValue) * multi)/multi + 'm/s' + suffix);
+				} else {
+					document.write(prefix + Math.round(parseFloat(msValue) * multi)/multi + suffix);
+				}
+			}
+		}
+		
+	} else {
+		if(prefix2.length > 0 && suffix2.length > 0) {
+			if(gOptions.unit.WS == 'K') {
+				if(showUnit) {
+					document.write(prefix + Math.round(parseFloat(msValue) * 3.6) + 'km/h' + suffix + prefix2 + Math.round(parseFloat(msValue) * 3.6) + 'km/h' + suffix2);
+				} else {
+					document.write(prefix + Math.round(parseFloat(msValue) * 3.6) + suffix + prefix2 + Math.round(parseFloat(msValue) * 3.6) + suffix2);
+				}
+			} else {
+				if(showUnit) {
+					document.write(prefix + Math.round(parseFloat(msValue)) + 'm/s' + suffix + prefix2 + Math.round(parseFloat(msValue)) + 'm/s' + suffix2);
+				} else {
+					document.write(prefix + Math.round(parseFloat(msValue)) + suffix + prefix2 + Math.round(parseFloat(msValue)) + suffix2);
+				}
+			}
+		}
+		else {
+			if(gOptions.unit.WS == 'K') {
+				if(showUnit) {
+					document.write(prefix + Math.round(parseFloat(msValue) * 3.6) + 'km/h' + suffix);
+				} else {
+					document.write(prefix + Math.round(parseFloat(msValue) * 3.6) + suffix);
+				}
+			} else {
+				if(showUnit) {
+					document.write(prefix + Math.round(parseFloat(msValue)) + 'm/s' + suffix);
+				} else {
+					document.write(prefix + Math.round(parseFloat(msValue)) + suffix);
+				}
+			}
+		}
+	}
+}
+function menuOver() {
+	if(this.src.substring(this.src.length-7) != "_on.gif")
+		this.src = this.src.replace(".gif", "_on.gif");
+}
+function menuClick() {
+	if(this.id.indexOf("menu-image") > -1) {
+		var submenu = document.getElementById("menu" + this.id.substring(10));
+		var uls = submenu.getElementsByTagName("ul");
+		if(uls.length>0){
+			if(uls[0].style.display == "none")
+				uls[0].style.display = "block";
+			else
+				uls[0].style.display = "none";
+		}
+	}
+}
+function menuOut() {
+	this.src = this.src.replace("_on.gif", ".gif");
+}
+function cacheToggleImage(src) {
+	var d = document;
+	if(d.images) {
+		if(!d.mmCache) document.mmCache = new Array();
+		
+		if(src.substring(src.length-7) != "_on.gif") {
+			img1 = new Image();
+			img1.src = src;
+			d.mmCache[d.mmCache.length] = img1;
+			src = src.replace(".gif", "_on.gif");
+			img2 = new Image();
+			img2.src = src;
+			d.mmCache[d.mmCache.length] = img2;
+		} else {
+			img1 = new Image();
+			img1.src = src;
+			d.mmCache[d.mmCache.length] = img1;
+			src = src.replace("_on.gif", ".gif");
+			img2 = new Image();
+			img2.src = src;
+			d.mmCache[d.mmCache.length] = img2;
+		}
+		
+	}
+}
+function initImgEffect(elementId,selectedTab) {
+	
+	var menuImgs = document.getElementById(elementId).getElementsByTagName("img");
+	if(menuImgs && menuImgs.length > 0) {
+		var imgLen = menuImgs.length;
+
+		for (var i=0; i < imgLen; i++) {
+			cacheToggleImage(menuImgs.item(i).src);
+			menuImgs.item(i).onmouseover = menuOver;
+			menuImgs.item(i).onmouseout = menuOut;
+			if (i == selectedTab) {
+				menuImgs.item(i).onmouseover();
+				menuImgs.item(i).onmouseover = null;
+				menuImgs.item(i).onmouseout = null;
+			}
+		}
+	}
+	var menus = document.getElementById(elementId).getElementsByTagName("a");
+	if(menus && menus.length > 0) {
+		var menuLen = menus.length;
+
+		for (var i=0; i < menuLen; i++) {
+			if (i == selectedTab) {
+				menus.item(i).className = menus.item(i).className + " active";
+			}
+		}
+	}
+
+} 

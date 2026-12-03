@@ -1,0 +1,1012 @@
+diff --git a/README.md b/README.md
+index 59e4f74..39a2b68 100644
+--- a/README.md
++++ b/README.md
+@@ -4,9 +4,9 @@
+ 
+ **기록 · 보상 관리 → 후원 순간 실제 방송 화면 캡처**에서 확장 ZIP과 12시간 연결 정보를 발급합니다. PC 브라우저 확장 관리 화면에서 ZIP의 압축을 푼 폴더를 로드하고, 해당 DJ의 스푼 방송 탭에서 확장 아이콘 → 연결 정보 붙여넣기 → 대상 DJ 확인 → 연결 → 테스트 캡처 순서로 사용합니다. [설치·운영 안내](extensions/donation-capture/README.md)를 참고하세요. **캡처 기준(기본 300스푼)**: 후원 한 건이 기준 스푼 이상일 때만 확장이 방송 화면을 캡처하며, 그보다 작은 후원은 캡처 대상으로 기록하지 않습니다. 같은 카드의 `캡처할 후원 기준`에서 바꾸고 저장합니다(이전에는 금액과 상관없이 모든 후원을 캡처했습니다).
+ 
+-실제 `donation` 이벤트 수신 시 확장이 보이는 방송 탭을 즉시·1·2·3·4초에 최대 5장 연속 PNG로 저장해 후원 모션 전후 화면을 담습니다. 모션 요소 자동 인식이나 GIF·동영상 녹화가 아닌 연속 스크린샷입니다. 같은 조회에서 받은 동시 후원은 화면 5장을 공유하고 파일명에는 마지막 후원이 표시됩니다. 기존 설치자는 새 ZIP으로 폴더 교체 → 확장 새로고침 → 방송 탭 재연결이 필요합니다(버전 1.1.2). 파일은 PC 다운로드 폴더의 `RadioMate-Captures/날짜/`에 저장되고 이미지는 서버로 업로드하지 않습니다. 합성 후원 이미지나 결제 영수증을 만드는 기능이 아닙니다. 청취자의 충전·카드 결제를 조회하지 않으며 DJ에게 전달된 스푼 후원을 감지합니다. 다른 탭·다른 방송·최소화·10초가 지난 이벤트는 캡처하지 않습니다. 감지 지연과 브라우저 캡처 제한 때문에 모든 스티커 애니메이션의 특정 순간을 보장하지 않습니다. 모바일 스푼 앱의 화면 자동 캡처는 지원하지 않습니다.
++실제 `donation` 이벤트 수신 시 확장이 보이는 방송 탭을 즉시·1·2·3·4초에 최대 5장 연속 PNG로 저장해 후원 모션 전후 화면을 담습니다. 모션 요소 자동 인식이나 GIF·동영상 녹화가 아닌 연속 스크린샷입니다. 같은 조회에서 받은 동시 후원은 화면 5장을 공유하고 파일명에는 마지막 후원이 표시됩니다. 기존 설치자는 새 ZIP으로 폴더 교체 → 확장 새로고침 → 방송 탭 재연결이 필요합니다(버전 1.2.0). 확장이 찍은 화면은 **두 곳에 저장**합니다: ① 그 PC의 다운로드 폴더 `RadioMate-Captures/날짜/`(팝업에서 끌 수 있음), ② **라디오메이트 서버**(팝업의 「서버에 보관」, 기본 켜짐). 서버에 올린 PNG는 서버가 돌아가는 PC의 `data/captures/` 폴더에 보관되며, DJ 관리 화면 **기록 · 보상 관리 → 서버에 보관된 후원 캡처**에서 태블릿·폰을 포함한 어떤 기기의 브라우저로도 보고 **저장**(기기에 내려받기)·**후원 한 건 5장 ZIP**·삭제를 할 수 있습니다. **태블릿·폰의 스푼 앱 화면은 직접 캡처할 수 없으므로**, 방송을 PC 브라우저로 보는 곳(DJ 본인 PC나 다른 PC)에 확장을 설치하고 연결해야 하며, 그 화면이 서버로 올라가 DJ의 태블릿에서 내려받는 방식입니다. 합성 후원 이미지나 결제 영수증을 만드는 기능이 아닙니다. 청취자의 충전·카드 결제를 조회하지 않으며 DJ에게 전달된 스푼 후원을 감지합니다. 다른 탭·다른 방송·최소화·10초가 지난 이벤트는 캡처하지 않습니다. 감지 지연과 브라우저 캡처 제한 때문에 모든 스티커 애니메이션의 특정 순간을 보장하지 않습니다. 모바일 스푼 앱의 화면 자동 캡처는 지원하지 않습니다.
+ 
+-서버 연결 정보는 해당 DJ의 후원 트리거 조회 전용이며 로그인·설정 변경 권한은 없습니다. 재발급·연결 해제 시 이전 정보가 무효화됩니다. 중복 후원 트리거는 제거하고, 큐에는 최근 2분·최대 100건을 보관합니다(정리는 최대 1분 지연). 청취자 삭제 시 큐의 해당 청취자 정보도 지웁니다. 이미 저장한 PNG는 PC에서 직접 관리해야 합니다. 자동 검증은 후원 SSE 전달, 권한 분리, 중복·만료·탭 전환 방지와 브라우저 PNG 전달 경로를 다룹니다. 실제 확장 설치 후 후원 순간의 PNG 저장은 별도 검증이 필요합니다.
++서버 연결 정보는 해당 DJ의 후원 트리거 조회 전용이며 로그인·설정 변경 권한은 없습니다. 재발급·연결 해제 시 이전 정보가 무효화됩니다. 중복 후원 트리거는 제거하고, 큐에는 최근 2분·최대 100건을 보관합니다(정리는 최대 1분 지연). 청취자 삭제 시 큐의 해당 청취자 정보도 지웁니다. 서버에 올라간 PNG는 방마다 최근 30일·1000장·3GB까지 보관하고 넘치면 오래된 것부터 지웁니다(환경변수 `CAPTURE_RETENTION_DAYS`·`CAPTURE_MAX_FILES`·`CAPTURE_MAX_GB`로 조절, 서버 백업에는 포함되지 않음). 업로드는 확장의 캡처 연결 토큰으로만 받고(로그인 쿠키로는 불가), PNG 서명·크기를 검사하며 방마다 분당 30장·한 장 8MB까지만 받고, 파일은 로그인한 해당 DJ에게만 보입니다. 이미 PC에 저장한 PNG는 그 PC에서 직접 관리해야 합니다. 자동 검증은 후원 SSE 전달, 권한 분리, 중복·만료·탭 전환 방지와 브라우저 PNG 전달 경로를 다룹니다. 실제 확장 설치 후 후원 순간의 PNG 저장은 별도 검증이 필요합니다.
+ 
+ 실제 브라우저 검증(2026-11-22): Windows Edge에 캡처 확장 1.1.2를 설치해 비로그인·로그인된 스푼 방송 화면에서 각각 수동 PNG 5장 저장을 확인했습니다. 파일 서명·921×920 크기·약 1초 저장 간격과 마지막 이미지의 실제 화면을 검사했습니다. 로그인된 방송에서도 저장됐지만, 확장에 DJ 연결 정보가 없고 등록된 두 DJ는 방송 시작 대기 상태였으므로 실제 후원 모션 자동 캡처 완료를 의미하지 않습니다. 청취 계정의 스푼 웹 로그인과 방송 DJ의 최초 라디오메이트 연동은 별개입니다. [검증 수치와 제한](test/evidence/donation-capture-edge.json)을 참고하세요. 테스트 이미지는 업로드하지 않습니다.
+ 
+diff --git a/extensions/donation-capture/README.md b/extensions/donation-capture/README.md
+index 90b67a9..ca3d561 100644
+--- a/extensions/donation-capture/README.md
++++ b/extensions/donation-capture/README.md
+@@ -14,7 +14,7 @@ PC Chrome·Edge에서 선택한 **스푼 방송 탭의 현재 보이는 영역**
+ 
+ 이미 설치한 경우 새 ZIP의 파일로 기존 확장 폴더를 교체한 뒤 확장 관리 화면에서 새로고침하고 방송 탭을 새로고침·재연결하세요. 버전은 `1.1.2`입니다.
+ 
+-연결 전에도 실제 스푼 방송 탭에서 확장을 열어 **5장 연속 테스트**를 누르면 수동 PNG 저장을 확인할 수 있습니다. 이 테스트는 DJ 로그인·연결 정보·서버 호출 없이 해당 탭만 촬영하며, 자동 후원 감지 연결을 만들지 않습니다.
++**저장 방식**은 팝업에서 고릅니다: 「이 PC 다운로드 폴더에 저장」과 「라디오메이트 서버에 보관」(둘 중 하나는 켜 두어야 하며 기본은 둘 다 켬). 서버 업로드 결과(성공·실패 장수와 이유)는 팝업에 표시되고, 업로드가 실패해도 이 PC 저장은 그대로 진행됩니다. 연결 전에도 실제 스푼 방송 탭에서 확장을 열어 **5장 연속 테스트**를 누르면 수동 PNG 저장을 확인할 수 있습니다. 이 테스트는 DJ 로그인·연결 정보·서버 호출 없이 해당 탭만 촬영하며, 자동 후원 감지 연결을 만들지 않습니다.
+ 
+ ## 동작 범위
+ 
+@@ -23,8 +23,8 @@ PC Chrome·Edge에서 선택한 **스푼 방송 탭의 현재 보이는 영역**
+ - 감지에는 네트워크·약 1초 폴링 지연이 있습니다. 후원 감지 직후부터 약 4초 동안 1초 간격으로 실제 화면 5장을 저장해 모션 전후를 담습니다. 동영상·GIF 녹화나 모션 요소 인식이 아니므로 모션이 늦게 나타나거나 표시 설정이 꺼져 있으면 포함되지 않을 수 있습니다. 같은 조회에서 수신한 여러 후원은 화면 5장을 공유하며 파일명에는 마지막 후원의 DJ·청취자·수량이 표시됩니다. 스티커 애니메이션의 특정 프레임이나 후원 팝업이 반드시 보이는 것을 보장하지 않습니다. 서버·브라우저가 꺼진 동안의 과거 순간을 복원하지 않습니다.
+ - 페이지 새로고침·브라우저 재시작 후 확장 팝업에서 다시 연결하세요. 신규 연결은 그 시점 이후 이벤트부터 감지합니다. 후속 후원은 앞선 연속 캡처가 끝난 뒤 감지하며 브라우저 제한에 맞춰 간격을 두고 처리합니다. 탭 변경·연결 중지 시 남은 프레임을 중단하며 늦어진 이벤트는 건너뜁니다.
+ - 연결 정보는 해당 DJ의 후원 트리거 조회만 허용하고 DJ 로그인이나 설정 변경 권한을 주지 않습니다. 12시간 후 만료되며 재발급·서버 연결 해제·스푼 연결 해제 시 이전 연결이 무효화됩니다.
+-- 확장은 서버에서 트리거만 받아오며 **PNG를 서버 또는 다른 서비스로 업로드하지 않습니다**. 연결 정보는 이 확장의 로컬 저장소에만 보관합니다. 로컬 중지는 팝업의 중지, 서버 발급 해제는 DJ 화면의 서버 연결 해제를 사용하세요.
+-- PNG에는 보이는 채팅·닉네임·방송 이미지가 포함될 수 있습니다. 저장 파일은 PC에서 직접 보관·삭제합니다. 서버의 청취자 삭제는 PC에 이미 내려받은 PNG를 삭제하지 않습니다. 서버의 트리거 대기열은 최근 2분·최대 100건입니다(정리는 최대 1분 지연).
++- 확장은 서버에서 후원 알림(트리거)을 받아오고, **찍은 PNG는 이 PC의 다운로드 폴더에 저장하며(끌 수 있음) 라디오메이트 서버에도 올립니다(팝업의 「서버에 보관」, 기본 켜짐, 1.2.0 이상)**. 서버 외의 다른 서비스로는 보내지 않습니다. 업로드는 DJ가 발급한 연결 정보(토큰)가 있을 때만 하며, 연결 없이 하는 5장 연속 테스트는 서버로 올리지 않습니다. 연결 정보는 이 확장의 로컬 저장소에만 보관합니다. 로컬 중지는 팝업의 중지, 서버 발급 해제는 DJ 화면의 서버 연결 해제를 사용하세요.
++- PNG에는 보이는 채팅·닉네임·방송 이미지가 포함될 수 있습니다. 이 PC에 저장한 파일은 PC에서 직접 보관·삭제하세요. 서버에 올라간 사본은 DJ 관리 화면 **서버에 보관된 후원 캡처**에서 보고 내려받고(태블릿·폰 포함) 삭제할 수 있으며, 방마다 최근 30일·1000장·3GB까지만 보관하고 오래된 것부터 지웁니다. 서버의 청취자 삭제는 이미 저장된 PNG를 삭제하지 않습니다. 서버의 트리거 대기열은 최근 2분·최대 100건입니다(정리는 최대 1분 지연).
+ 
+ ## 검증 범위
+ 
+diff --git a/extensions/donation-capture/manifest.json b/extensions/donation-capture/manifest.json
+index 3e61b8a..d8b5803 100644
+--- a/extensions/donation-capture/manifest.json
++++ b/extensions/donation-capture/manifest.json
+@@ -1,9 +1,9 @@
+ {
+  "manifest_version":3,
+  "name":"RadioMate 후원 순간 캡처",
+- "version":"1.1.2",
++ "version":"1.2.0",
+  "minimum_chrome_version":"116",
+- "description":"연결한 스푼 방송 탭의 실제 보이는 화면을 후원 이벤트 수신 시 PC에 PNG로 저장합니다.",
++ "description":"연결한 스푼 방송 탭의 실제 보이는 화면을 후원 이벤트 수신 시 PNG로 찍어 이 PC에 저장하고 라디오메이트 서버에도 보관합니다.",
+  "permissions":["activeTab","scripting","downloads","storage"],
+  "host_permissions":["https://radiomate-mycom0216.gallanttamarind4.chatgpt.site/*"],
+  "background":{"service_worker":"worker.mjs","type":"module"},
+diff --git a/extensions/donation-capture/policy.mjs b/extensions/donation-capture/policy.mjs
+index 247dbf9..61cd36d 100644
+--- a/extensions/donation-capture/policy.mjs
++++ b/extensions/donation-capture/policy.mjs
+@@ -15,8 +15,13 @@ export async function captureEvent(event,binding,io,now=Date.now){
+  // Re-check after capture; never save a screenshot if navigation raced the request.
+  const after=await io.tab(binding.tabId);if(captureDecision(event,binding,after,await io.window(binding.windowId),now())||io.epoch?.(binding)!==epoch||(io.allowed&&!await io.allowed()))return {kind:'skipped',reason:'캡처 도중 탭 상태나 연결이 바뀌어 이미지를 저장하지 않았습니다.'};
+  if(typeof image!=='string'||!image.startsWith('data:image/png;base64,'))throw Error('브라우저가 PNG 화면을 반환하지 않았습니다.');
+- const filename=captureFilename(event,binding.dj),downloadId=await io.download({url:image,filename,saveAs:false,conflictAction:'uniquify'});
+- return {kind:'download-started',downloadId,filename};
++ const filename=captureFilename(event,binding.dj);
++ // 이 PC에 저장(io.local이 false가 아닐 때)하고, 서버 업로드(io.upload)가 있으면 기다리지 않고 시작합니다.
++ // (업로드가 오래 걸려도 1초 간격 연속 촬영이 늦어지지 않도록, 업로드 결과는 result.upload(Promise)로 따로 돌려줍니다)
++ let downloadId;if(io.local!==false)downloadId=await io.download({url:image,filename,saveAs:false,conflictAction:'uniquify'});
++ const result=downloadId===undefined?{kind:'captured',filename}:{kind:'download-started',downloadId,filename};
++ if(io.upload)result.upload=io.upload({image,event,binding,filename});
++ return result;
+ }
+ 
+ // Capture several real frames: donation SSE can arrive before the web animation renders.
+@@ -36,7 +41,7 @@ export async function captureMotion(events,binding,io,{now=Date.now,sleep=ms=>ne
+   // latest event; report records the number of triggers covered by that frame.
+   let result;try{result=await captureEvent({...current.at(-1),frame:index+1},binding,{...io,allowed:active},now);}catch(error){result={kind:'failed',reason:error.message};}
+   result={...result,frame:index+1,triggerCount:current.length};results.push(result);await onResult(result);
+-  if(result.kind!=='download-started')break;
++  if(!['download-started','captured'].includes(result.kind))break;
+  }
+  return results;
+ }
+diff --git a/extensions/donation-capture/popup.html b/extensions/donation-capture/popup.html
+index fb30fa2..2912159 100644
+--- a/extensions/donation-capture/popup.html
++++ b/extensions/donation-capture/popup.html
+@@ -1 +1 @@
+-<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>후원 순간 캡처</title><link rel="stylesheet" href="popup.css"><script src="popup.mjs" type="module"></script></head><body><h1>후원 순간 캡처</h1><p>PC 스푼 방송 탭을 열고 DJ 관리 화면의 연결 정보를 붙여넣으세요. 이미지는 이 PC의 다운로드 폴더에만 저장됩니다. 연결 전에도 실제 스푼 방송 탭에서 ‘5장 연속 테스트’를 눌러 저장을 확인할 수 있습니다. 자동 후원 감지는 DJ 연결이 필요합니다.</p><label for="config">DJ 캡처 연결 정보</label><textarea id="config" rows="4" autocomplete="off" spellcheck="false"></textarea><label><input id="confirmed" type="checkbox">현재 탭이 연결 정보의 DJ 방송임을 확인했습니다.</label><p id="target"></p><div><button id="connect">현재 방송 탭 연결</button><button id="test">5장 연속 테스트</button><button id="stop">중지</button></div><p id="status" role="status"></p><small>후원 감지 후 약 4초 동안 즉시·1·2·3·4초에 최대 5장 PNG로 저장합니다. 방송 탭을 활성 상태로 유지하세요. 다른 탭·최소화·10초 지난 후원은 잘못된 화면을 저장하지 않고 건너뜁니다. 페이지를 새로고침하거나 브라우저를 재시작하면 다시 연결하세요. 모바일 스푼 앱 화면은 지원하지 않습니다.</small></body></html>
++<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>후원 순간 캡처</title><link rel="stylesheet" href="popup.css"><script src="popup.mjs" type="module"></script></head><body><h1>후원 순간 캡처</h1><p>PC 스푼 방송 탭을 열고 DJ 관리 화면의 연결 정보를 붙여넣으세요. 이미지는 이 PC의 다운로드 폴더에 저장하고, 서버 업로드를 켜 두면 라디오메이트 서버에도 보관해 DJ가 관리 화면(태블릿·폰 포함)에서 내려받을 수 있습니다. 연결 전에도 실제 스푼 방송 탭에서 ‘5장 연속 테스트’를 눌러 저장을 확인할 수 있습니다. 자동 후원 감지는 DJ 연결이 필요합니다.</p><label for="config">DJ 캡처 연결 정보</label><textarea id="config" rows="4" autocomplete="off" spellcheck="false"></textarea><label><input id="confirmed" type="checkbox">현재 탭이 연결 정보의 DJ 방송임을 확인했습니다.</label><p id="target"></p><fieldset><legend>저장 방식</legend><label><input id="opt-local" type="checkbox" checked>이 PC 다운로드 폴더에 저장</label><label><input id="opt-upload" type="checkbox" checked>라디오메이트 서버에 보관 (DJ 연결 필요)</label></fieldset><div><button id="connect">현재 방송 탭 연결</button><button id="test">5장 연속 테스트</button><button id="stop">중지</button></div><p id="status" role="status"></p><p id="upload-status" role="status"></p><small>후원 감지 후 약 4초 동안 즉시·1·2·3·4초에 최대 5장 PNG로 저장합니다. 방송 탭을 활성 상태로 유지하세요. 다른 탭·최소화·10초 지난 후원은 잘못된 화면을 저장하지 않고 건너뜁니다. 페이지를 새로고침하거나 브라우저를 재시작하면 다시 연결하세요. 모바일 스푼 앱 화면은 지원하지 않습니다. 서버에는 PNG와 후원자 닉네임·스푼 수가 올라가며, 서버를 운영하는 PC의 data/captures 폴더에 보관됩니다.</small></body></html>
+diff --git a/extensions/donation-capture/popup.mjs b/extensions/donation-capture/popup.mjs
+index 9cc13e7..e74d195 100644
+--- a/extensions/donation-capture/popup.mjs
++++ b/extensions/donation-capture/popup.mjs
+@@ -1,6 +1,11 @@
+ const $=selector=>document.querySelector(selector),status=$('#status');
+ async function request(message){const result=await chrome.runtime.sendMessage(message);if(!result?.ok)throw Error(result?.error||'확장 기능 응답을 확인해주세요.');return result;}
+-async function refresh(){try{const {binding,report}=await request({type:'state'});$('#target').textContent=binding?'대상 DJ: '+binding.dj+' · '+binding.url:'아직 연결된 방송 탭이 없습니다.';status.textContent=report?.text||'연결 대기';}catch(error){status.textContent=error.message;}}
++let editing=0;
++async function refresh(){try{const {binding,report,options,uploadReport}=await request({type:'state'});$('#target').textContent=binding?'대상 DJ: '+binding.dj+' · '+binding.url:'아직 연결된 방송 탭이 없습니다.';status.textContent=report?.text||'연결 대기';
++ // 사용자가 방금 바꾼 체크 상태는 잠깐 덮어쓰지 않습니다.
++ if(Date.now()>editing){$('#opt-local').checked=options.local;$('#opt-upload').checked=options.upload;}
++ $('#upload-status').textContent=uploadReport?'서버 업로드: 성공 '+uploadReport.ok+'장'+(uploadReport.fail?' · 실패 '+uploadReport.fail+'장':'')+' · '+uploadReport.last:(options.upload?'서버 업로드: 대기':'서버 업로드: 꺼짐');}catch(error){status.textContent=error.message;}}
++for(const id of ['opt-local','opt-upload'])$('#'+id).onchange=async()=>{editing=Date.now()+3000;try{await request({type:'options',local:$('#opt-local').checked,upload:$('#opt-upload').checked});}catch(error){status.textContent=error.message;}await refresh();};
+ $('#connect').onclick=async event=>{const button=event.currentTarget;button.disabled=true;try{await request({type:'connect',config:JSON.parse($('#config').value),confirmed:$('#confirmed').checked});$('#config').value='';await refresh();}catch(error){status.textContent=error.message;}finally{button.disabled=false;}};
+ for(const type of ['test','stop'])$('#'+type).onclick=async()=>{try{await request({type});await refresh();}catch(error){status.textContent=error.message;}};
+ void refresh();setInterval(refresh,1500);
+diff --git a/extensions/donation-capture/worker.mjs b/extensions/donation-capture/worker.mjs
+index 0ab96f1..80f92f5 100644
+--- a/extensions/donation-capture/worker.mjs
++++ b/extensions/donation-capture/worker.mjs
+@@ -6,7 +6,36 @@ chrome.tabs.onUpdated.addListener((tabId,change)=>{if(change.url||change.status=
+ chrome.tabs.onRemoved.addListener(tabId=>tabEpoch.set(tabId,(tabEpoch.get(tabId)||0)+1));
+ void chrome.storage.local.setAccessLevel({accessLevel:'TRUSTED_CONTEXTS'});
+ const io={epoch:binding=>(tabEpoch.get(binding.tabId)||0)+':'+(windowEpoch.get(binding.windowId)||0),tab:id=>chrome.tabs.get(id),window:id=>chrome.windows.get(id),capture:async id=>{const wait=Math.max(0,550-(Date.now()-lastCapture));if(wait)await new Promise(resolve=>setTimeout(resolve,wait));lastCapture=Date.now();return chrome.tabs.captureVisibleTab(id,{format:'png'});},download:options=>chrome.downloads.download(options)};
+-const read=async()=>await chrome.storage.local.get(['binding','report']);
++const read=async()=>await chrome.storage.local.get(['binding','report','options','uploadReport']);
++// 저장 방식: local=이 PC 다운로드 폴더에 저장, upload=라디오메이트 서버에 보관(DJ가 태블릿·폰에서도 내려받을 수 있음). 기본은 둘 다 켬.
++const optionsOf=stored=>({local:true,upload:true,...(stored||{})});
++// 서버 업로드: 한 장씩 차례로 보내고(연속 촬영을 막지 않도록 촬영과 따로), 네트워크 오류면 한 번 더 시도합니다.
++let uploadChain=Promise.resolve();
++async function uploadFrame({image,event,binding}){
++ const send=async()=>{
++  const blob=await (await fetch(image)).blob();let last='서버에 연결하지 못했습니다.';
++  for(let attempt=0;attempt<2;attempt++){
++   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),20000);
++   try{
++    const response=await fetch(ORIGIN+'/api/screen-capture/upload',{method:'POST',headers:{Authorization:'Bearer '+binding.token,'Content-Type':'image/png','X-Capture-Event':String(event.id),'X-Capture-Frame':String(event.frame),'X-Capture-Amount':String(event.amount),'X-Capture-Time':String(event.time),'X-Capture-Nick':encodeURIComponent(event.nickname||'')},body:blob,credentials:'omit',cache:'no-store',signal:controller.signal});
++    if(response.ok)return {ok:true};
++    last=response.status===401?'연결이 만료·해제되어 서버에 올리지 못했습니다.':response.status===413?'이미지가 서버 허용 크기를 넘었습니다.':response.status===429?'업로드가 너무 많아 잠시 건너뜁니다.':response.status===503?'서버에 캡처 보관 폴더가 설정되어 있지 않습니다.':'서버 응답 오류 '+response.status;
++    if([400,401,413,415,429,503].includes(response.status))return {ok:false,error:last};
++   }catch(error){last=error.name==='AbortError'?'서버 업로드 시간이 초과되었습니다.':'서버에 연결하지 못했습니다.';}finally{clearTimeout(timer);}
++  }
++  return {ok:false,error:last};
++ };
++ const run=uploadChain.then(send,send);uploadChain=run.then(()=>{},()=>{});return run;
++}
++// 업로드 결과를 집계해 팝업에 보여 줍니다. (성공·실패 장수와 마지막 안내)
++let uploadStats=Promise.resolve();
++function trackUpload(promise){
++ uploadStats=uploadStats.then(async()=>{
++  const result=await promise.catch(error=>({ok:false,error:error.message})),{uploadReport}=await read(),base=uploadReport||{ok:0,fail:0};
++  await chrome.storage.local.set({uploadReport:{ok:base.ok+(result.ok?1:0),fail:base.fail+(result.ok?0:1),last:result.ok?'서버에 보관했습니다.':result.error,at:Date.now()}});
++ }).catch(()=>{});
++}
++const ioFor=(binding,options)=>({...io,local:options.local,upload:options.upload&&binding.token?uploadFrame:undefined});
+ async function settleDownload(id){try{const [download]=await chrome.downloads.search({id}),{report}=await read();if(report?.downloadId!==id)return;if(download?.state==='complete')await chrome.storage.local.set({report:{...report,text:'PNG 저장 완료: '+report.filename}});else if(download?.state==='interrupted')await chrome.storage.local.set({report:{...report,text:'PNG 저장 실패: '+(download.error||'다운로드 중단')}});}catch{}}
+ async function relay(binding){const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),8000);try{const response=await fetch(ORIGIN+'/api/screen-capture/events?after='+binding.cursor,{headers:{Authorization:'Bearer '+binding.token},credentials:'omit',cache:'no-store',signal:controller.signal});if(!response.ok)throw Object.assign(Error(response.status===401?'연결이 만료·해제되었습니다. DJ 관리 화면에서 새 연결 정보를 발급해주세요.':'서버 응답 오류 '+response.status),{status:response.status});return await response.json();}finally{clearTimeout(timer);}}
+ function installTicks(){
+@@ -18,6 +47,7 @@ async function attach(config){
+  if(config?.origin!==ORIGIN||!/^[A-Za-z0-9_-]{43}$/.test(config.token||''))throw Error('DJ 화면에서 복사한 연결 정보 전체를 붙여넣으세요.');
+  const [tab]=await chrome.tabs.query({active:true,currentWindow:true});if(!tab?.id||!liveUrl(tab.url))throw Error('먼저 PC 스푼 웹의 해당 DJ 방송 탭을 열어주세요.');
+  const initial=await relay({token:config.token,cursor:0}),binding={instanceId:crypto.randomUUID(),origin:ORIGIN,token:config.token,tabId:tab.id,windowId:tab.windowId,spoonUrl:tab.url,dj:initial.dj,cursor:initial.cursor,expiresAt:initial.expiresAt};
++ await chrome.storage.local.remove('uploadReport');
+  await chrome.storage.local.set({binding,report:{text:'연결됨 · 이제부터 수신하는 후원을 감지합니다. 방송 탭을 보이는 상태로 유지하세요.'}});
+  try{await chrome.scripting.executeScript({target:{tabId:tab.id},func:installTicks});}catch(error){await chrome.storage.local.remove('binding');throw error;}
+  return {dj:binding.dj,url:binding.spoonUrl};
+@@ -32,9 +62,11 @@ async function tick(sender){
+   binding.cursor=Math.max(binding.cursor,data.cursor);await chrome.storage.local.set({binding});
+   if(data.events.length){
+    const wait=Math.max(0,550-(Date.now()-lastCapture));if(wait)await new Promise(resolve=>setTimeout(resolve,wait));
+-   await captureMotion(data.events,binding,io,{active,onResult:async result=>{
++   const options=optionsOf((await read()).options);
++   await captureMotion(data.events,binding,ioFor(binding,options),{active,onResult:async result=>{
+     if(!await active())return;
+-    await chrome.storage.local.set({report:{...result,text:result.reason||`후원 모션 연속 캡처 ${result.frame}/5 · PNG 저장 요청${result.triggerCount>1?' · 동시 후원 '+result.triggerCount+'건':''}`,at:Date.now()}});
++    if(result.upload)trackUpload(result.upload);
++    await chrome.storage.local.set({report:{kind:result.kind,reason:result.reason,frame:result.frame,downloadId:result.downloadId,filename:result.filename,triggerCount:result.triggerCount,text:result.reason||`후원 모션 연속 캡처 ${result.frame}/5 · ${result.downloadId!==undefined?'PNG 저장 요청':'캡처 완료'}${result.upload?' · 서버 업로드':''}${result.triggerCount>1?' · 동시 후원 '+result.triggerCount+'건':''}`,at:Date.now()}});
+     if(result.downloadId!==undefined)await settleDownload(result.downloadId);
+    }});
+   }
+@@ -47,7 +79,8 @@ chrome.runtime.onMessage.addListener((message,sender,respond)=>{
+  (async()=>{
+   if(message.type==='capture-tick')return tick(sender);
+   if(!popup)throw Error('허용되지 않은 요청입니다.');
+-  if(message.type==='state'){const {binding,report}=await read();return {binding:binding?{dj:binding.dj,url:binding.spoonUrl,expiresAt:binding.expiresAt}:null,report};}
++  if(message.type==='state'){const {binding,report,options,uploadReport}=await read();return {binding:binding?{dj:binding.dj,url:binding.spoonUrl,expiresAt:binding.expiresAt}:null,report,options:optionsOf(options),uploadReport:uploadReport||null};}
++  if(message.type==='options'){if(typeof message.local!=='boolean'||typeof message.upload!=='boolean')throw Error('저장 방식 설정이 올바르지 않습니다.');if(!message.local&&!message.upload)throw Error('이 PC 저장과 서버 업로드 중 하나는 켜 두어야 합니다.');await chrome.storage.local.set({options:{local:message.local,upload:message.upload}});return {};}
+   if(message.type==='connect'){if(!message.confirmed)throw Error('대상 DJ 방송 탭인지 확인해주세요.');return attach(message.config);}
+   if(message.type==='stop'){manualTestEpoch++;await chrome.storage.local.remove('binding');await chrome.storage.local.set({report:{text:'이 PC의 자동 캡처를 중지했습니다.'}});return {};}
+   if(message.type==='test'){
+@@ -60,12 +93,14 @@ chrome.runtime.onMessage.addListener((message,sender,respond)=>{
+      binding={tabId:tab.id,windowId:tab.windowId,spoonUrl:tab.url,dj:'수동테스트'};
+     }
+     const active=async()=>epoch===manualTestEpoch&&(linked?(await read()).binding?.instanceId===binding.instanceId:!(await read()).binding);
+-    const results=await captureMotion([{id:'TEST-'+Date.now(),time:Date.now(),nickname:'캡처테스트',amount:0}],binding,io,{active,onResult:async result=>{
++    const options=optionsOf((await read()).options);
++    const results=await captureMotion([{id:'TEST-'+Date.now(),time:Date.now(),nickname:'캡처테스트',amount:0}],binding,ioFor(binding,options),{active,onResult:async result=>{
+      if(!await active())return;
+-     await chrome.storage.local.set({report:{...result,text:result.reason||('테스트 연속 캡처 '+result.frame+'/5 · PNG 저장 요청')}});
++     if(result.upload)trackUpload(result.upload);
++     await chrome.storage.local.set({report:{kind:result.kind,reason:result.reason,frame:result.frame,downloadId:result.downloadId,filename:result.filename,text:result.reason||('테스트 연속 캡처 '+result.frame+'/5 · '+(result.downloadId!==undefined?'PNG 저장 요청':'캡처 완료')+(result.upload?' · 서버 업로드':''))}});
+      if(result.downloadId!==undefined)await settleDownload(result.downloadId);
+     }});
+-    return {frames:results.filter(result=>result.kind==='download-started').length};
++    return {frames:results.filter(result=>['download-started','captured'].includes(result.kind)).length};
+    }finally{busy=false;}
+   }
+   throw Error('요청을 확인해주세요.');
+diff --git a/http-utils.mjs b/http-utils.mjs
+index e547c00..b36eef9 100644
+--- a/http-utils.mjs
++++ b/http-utils.mjs
+@@ -7,6 +7,20 @@ export function publicOrigin(value,{production=false}={}){
+   return url.origin;
+ }
+ 
++// 이미지처럼 JSON이 아닌 원본 바이트 본문을 읽습니다. limit(바이트)을 넘으면 413으로 거절합니다.
++export async function readBytes(req,{limit=8*1024*1024}={}){
++  const declared=Number(req.headers?.['content-length']);
++  if(Number.isFinite(declared)&&declared>limit)throw invalid('요청이 너무 큽니다.',413);
++  const chunks=[];let size=0;
++  const iterator=req.iterator?req.iterator({destroyOnReturn:false}):req;
++  for await(const chunk of iterator){
++    const bytes=Buffer.isBuffer(chunk)?chunk:Buffer.from(chunk);
++    size+=bytes.length;if(size>limit)throw invalid('요청이 너무 큽니다.',413);
++    chunks.push(bytes);
++  }
++  return Buffer.concat(chunks,size);
++}
++
+ export async function readJSON(req,{limit=256000}={}){
+   const declared=Number(req.headers?.['content-length']);
+   if(Number.isFinite(declared)&&declared>limit)throw invalid('요청이 너무 큽니다.',413);
+diff --git a/public/app.js b/public/app.js
+index 836f476..91db564 100644
+--- a/public/app.js
++++ b/public/app.js
+@@ -27,7 +27,18 @@ function card(title,body,extra=''){return `<section class="card"><div class="sec
+ function toggle(key,label,value=room.settings[key]){return `<label class="switch"><input type="checkbox" data-setting="${key}" ${value?'checked':''}>${label}</label>`;}
+ function field(label,key,value=room.settings[key],type='number',hint=''){return `<label class="field">${label}<input data-field="${key}" type="${type}" value="${esc(value)}">${hint?`<span class="small">${hint}</span>`:''}</label>`;}
+ function empty(t){return `<div class="empty">${t}</div>`;}
+-function screenCapturePanel(){const config=room.screenCapture,enabled=config&&config.expiresAt>Date.now();return card('후원 순간 실제 방송 화면 캡처',`<p>기준 스푼(기본 300스푼) 이상 후원 이벤트를 수신하면 PC Chrome·Edge 확장 기능이 선택한 스푼 방송 탭의 보이는 영역을 즉시부터 1초 간격으로 최대 5장 연속 PNG로 저장해 후원 모션 전후 화면을 담습니다. 결제 영수증이나 생성 이미지가 아닌 실제 화면입니다.</p><p class="small">1. <a href="/extensions/donation-capture.zip" download>캡처 확장 ZIP 다운로드</a> 후 압축을 풀고 브라우저 확장 관리 화면에서 개발자 모드 → 압축해제된 확장 로드로 설치하세요.<br>2. 아래에서 연결 정보를 발급·복사한 뒤, PC 스푼 방송 탭에서 확장 아이콘을 누르고 붙여넣으세요.<br>3. 대상 DJ 방송인지 확인하고 연결 → 5장 연속 테스트 캡처를 누른 뒤 방송 탭을 활성 상태로 유지하세요.</p><p>대상 DJ: <strong>${esc(room.name)}</strong> · ${enabled?'후원 감지 연결 발급됨 · '+new Date(config.expiresAt).toLocaleString('ko-KR')+'까지':'연결 정보 미발급 또는 만료'}</p>${field('캡처할 후원 기준 (스푼 이상, 한 번에)','screenCaptureMin')}<p class="small">후원 한 건이 이 스푼 이상일 때만 캡처합니다. 기본 300스푼이며, 더 작은 후원은 캡처하지 않습니다. 값을 바꾼 뒤 아래 저장을 눌러 주세요.</p>${saveButton()}<div class="actions"><button data-action="capture-issue" ${room.id==='demo'?'disabled':''}>캡처 연결 정보 발급</button><button data-action="capture-revoke" ${room.id==='demo'?'disabled':''}>서버 연결 해제</button></div><label class="field">확장 기능에 붙여넣을 연결 정보<textarea id="capture-setup" rows="4" readonly placeholder="연결 정보를 발급하면 표시됩니다. 다른 사람에게 공유하지 마세요."></textarea></label><button data-action="capture-copy">연결 정보 복사</button><p class="small">12시간 유효하며 발급할 때 이전 연결은 해제됩니다. 다운로드/RadioMate-Captures에 저장되며 서버로 이미지를 업로드하지 않습니다. 다른 탭·최소화·10초 지난 후원은 건너뜁니다. 브라우저·탭을 닫으면 캡처가 중지됩니다. 후원 모션을 인식하는 방식이 아닌 약 4초간 연속 화면 저장입니다. 모션이 늦거나 꺼져 있으면 포함되지 않을 수 있습니다. 기존 확장은 ZIP을 다시 받아 교체하고 확장 관리 화면에서 새로고침 후 방송 탭에 재연결하세요(버전 1.1.2). 모바일 스푼 앱의 자동 화면 캡처는 지원하지 않습니다. 충전·결제 정보는 수집하지 않고 DJ에게 전달된 후원을 감지합니다.</p>`);}
++function screenCapturePanel(){const config=room.screenCapture,enabled=config&&config.expiresAt>Date.now();return card('후원 순간 실제 방송 화면 캡처',`<p>기준 스푼(기본 300스푼) 이상 후원 이벤트를 수신하면 PC Chrome·Edge 확장 기능이 선택한 스푼 방송 탭의 보이는 영역을 즉시부터 1초 간격으로 최대 5장 연속 PNG로 저장해 후원 모션 전후 화면을 담습니다. 결제 영수증이나 생성 이미지가 아닌 실제 화면입니다.</p><p class="small">1. <a href="/extensions/donation-capture.zip" download>캡처 확장 ZIP 다운로드</a> 후 압축을 풀고 브라우저 확장 관리 화면에서 개발자 모드 → 압축해제된 확장 로드로 설치하세요.<br>2. 아래에서 연결 정보를 발급·복사한 뒤, PC 스푼 방송 탭에서 확장 아이콘을 누르고 붙여넣으세요.<br>3. 대상 DJ 방송인지 확인하고 연결 → 5장 연속 테스트 캡처를 누른 뒤 방송 탭을 활성 상태로 유지하세요.</p><p>대상 DJ: <strong>${esc(room.name)}</strong> · ${enabled?'후원 감지 연결 발급됨 · '+new Date(config.expiresAt).toLocaleString('ko-KR')+'까지':'연결 정보 미발급 또는 만료'}</p>${field('캡처할 후원 기준 (스푼 이상, 한 번에)','screenCaptureMin')}<p class="small">후원 한 건이 이 스푼 이상일 때만 캡처합니다. 기본 300스푼이며, 더 작은 후원은 캡처하지 않습니다. 값을 바꾼 뒤 아래 저장을 눌러 주세요.</p>${saveButton()}<div class="actions"><button data-action="capture-issue" ${room.id==='demo'?'disabled':''}>캡처 연결 정보 발급</button><button data-action="capture-revoke" ${room.id==='demo'?'disabled':''}>서버 연결 해제</button></div><label class="field">확장 기능에 붙여넣을 연결 정보<textarea id="capture-setup" rows="4" readonly placeholder="연결 정보를 발급하면 표시됩니다. 다른 사람에게 공유하지 마세요."></textarea></label><button data-action="capture-copy">연결 정보 복사</button><p class="small">12시간 유효하며 발급할 때 이전 연결은 해제됩니다. 확장 기능이 찍은 PNG는 그 PC의 다운로드/RadioMate-Captures에 저장하고, 서버 업로드가 켜져 있으면 이 서버에도 보관합니다(확장 버전 1.2.0 이상). 서버에 보관된 캡처는 아래에서 태블릿·폰을 포함한 어떤 기기에서든 내려받을 수 있습니다. 다른 탭·최소화·10초 지난 후원은 건너뜁니다. 브라우저·탭을 닫으면 캡처가 중지됩니다. 후원 모션을 인식하는 방식이 아닌 약 4초간 연속 화면 저장입니다. 모션이 늦거나 꺼져 있으면 포함되지 않을 수 있습니다. 기존 확장은 ZIP을 다시 받아 교체하고 확장 관리 화면에서 새로고침 후 방송 탭에 재연결하세요(버전 1.2.0). 모바일 스푼 앱의 자동 화면 캡처는 지원하지 않습니다(태블릿·폰의 스푼 앱 화면은 직접 찍을 수 없고, 방송을 PC 브라우저로 보고 있는 곳에 확장 기능을 설치해야 합니다). 충전·결제 정보는 수집하지 않고 DJ에게 전달된 후원을 감지합니다.</p>`)+card('서버에 보관된 후원 캡처',`<p class="small">확장 기능이 올린 캡처를 이 서버가 돌아가는 PC에 보관합니다(방마다 최근 30일·1000장). 사진 아래 <b>저장</b>을 누르면 지금 보고 있는 기기(태블릿·폰은 갤러리/다운로드)에 내려받습니다. 후원 한 건의 5장은 <b>ZIP</b>으로 한 번에 받을 수 있어요.</p><div class="actions"><button data-action="capture-files-refresh">목록 새로고침</button><button data-action="capture-files-clear">서버 캡처 모두 지우기</button></div><div id="capture-files" class="capture-files" aria-live="polite"><p class="small">불러오는 중…</p></div>`);}
++// 서버에 보관된 캡처 목록을 후원 한 건씩 묶어 보여 줍니다. 이미지는 로그인 쿠키로만 열리는 주소를 쓰고, 저장 버튼은 download 속성으로 기기에 내려받습니다.
++function captureFilesHtml(data){
++  const files=data?.files||[];if(!files.length)return '<p class="small">아직 서버에 보관된 캡처가 없습니다. 확장 기능을 연결하고 기준 스푼 이상 후원이 오면 여기에 나타납니다.</p>';
++  const groups=new Map();for(const file of files){if(!groups.has(file.eventId))groups.set(file.eventId,[]);groups.get(file.eventId).push(file);}
++  for(const frames of groups.values())frames.sort((x,y)=>x.frame-y.frame); // 한 후원의 장은 번호 순서로
++  const mb=bytes=>(bytes/1048576).toFixed(1)+'MB',time=ms=>new Date(ms).toLocaleString('ko-KR',{hour12:false});
++  const usage=data.usage?`<p class="small">보관 중 ${num(data.usage.count)}장 · ${mb(data.usage.bytes)}</p>`:'';
++  return usage+[...groups.entries()].map(([eventId,frames])=>{const first=frames[0];return `<article class="capture-event"><h3>${esc(first.nickname)} · ${num(first.amount)}스푼${first.amount===0?' (테스트)':''}</h3><p class="small">${esc(time(first.time))} · ${frames.length}장</p><div class="capture-grid">${frames.map(file=>`<figure><a href="/api/screen-capture/files/${file.id}" target="_blank" rel="noopener"><img src="/api/screen-capture/files/${file.id}" alt="${esc(first.nickname)} ${num(first.amount)}스푼 후원 ${file.frame}번째 화면" loading="lazy" width="160"></a><figcaption>${file.frame}번째 · ${mb(file.size)}<br><a class="button" href="/api/screen-capture/files/${file.id}?download=1" download>저장</a> <button data-action="capture-file-delete" data-id="${file.id}">삭제</button></figcaption></figure>`).join('')}</div><div class="actions"><a class="button" href="/api/screen-capture/zip/${encodeURIComponent(eventId)}" download>${frames.length}장 ZIP으로 저장</a></div></article>`;}).join('');
++}
++async function loadCaptureFiles(){const box=$('#capture-files');if(!box||room.id==='demo')return;try{const data=await requestJSON('/api/screen-capture/files',undefined,{csrf:session?.csrf||'',timeoutMs:15000});if($('#capture-files'))$('#capture-files').innerHTML=captureFilesHtml(data);}catch(error){if($('#capture-files'))$('#capture-files').innerHTML='<p class="small">캡처 목록을 불러오지 못했습니다: '+esc(error.message)+'</p>';}}
++
+ function saveButton(){return '<div class="actions"><button class="primary" data-action="save">설정 저장</button><span class="small">저장 전 기존 설정은 자동 백업됩니다.</span></div>';}
+ function table(headers,rows){return `<div class="table-wrap"><table><thead><tr>${headers.map(h=>`<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div>`;}
+ function render(){
+@@ -74,7 +85,7 @@ function render(){
+  if(page==='test')html=testWorkspace();
+  if(page==='help')html=helpWorkspace();
+  if(page==='chat'||page==='lifestyle'||page==='ai')html='<section id="community-panel"></section>';
+- $('#content').innerHTML=html;decorateStats(page);if(page==='chat'||page==='lifestyle'||page==='ai')mountCommunity($('#community-panel'),{page,api});
++ $('#content').innerHTML=html;decorateStats(page);if(page==='records')void loadCaptureFiles();if(page==='chat'||page==='lifestyle'||page==='ai')mountCommunity($('#community-panel'),{page,api});
+  $('#page-description').textContent=descriptions[page]||'';
+  document.querySelector('nav [data-page="test"]').hidden=room.id!=='demo';
+  document.querySelectorAll('nav button').forEach(b=>{if(b.dataset.page===page)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');});
+@@ -284,7 +295,10 @@ document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)r
+  if(a==='account-delete'){if(!mayLeave())return;const phrase=prompt('현재 방송의 계정·청취자·음성·설정을 삭제합니다. 백업은 보관 기간까지 남을 수 있습니다. 계속하려면 방송 데이터 영구 삭제 를 입력하세요.');if(phrase!=='방송 데이터 영구 삭제')return;const result=await api('/api/account-delete',{confirm:phrase});if(!result.revoked)alert('로컬 데이터는 삭제되었습니다. 스푼 계정에서도 앱 동의를 해제하세요.');location.assign('/');return;}
+  if(a==='capture-issue'){if(busy)return;busy=true;b.disabled=true;try{const setup=await api('/api/screen-capture',{action:'issue'});await reload();$('#capture-setup').value=JSON.stringify(setup);toast('현재 DJ의 후원 감지 연결을 발급했습니다. PC 스푼 방송 탭의 확장 기능에 붙여넣으세요.');}finally{busy=false;if(b.isConnected)b.disabled=false;}return;}
+  if(a==='capture-copy'){const value=$('#capture-setup')?.value;if(!value){toast('먼저 캡처 연결 정보를 발급해주세요.');return;}try{await navigator.clipboard.writeText(value);toast('캡처 연결 정보를 복사했습니다.');}catch{$('#capture-setup').focus();$('#capture-setup').select();toast('선택된 연결 정보를 직접 복사해주세요.');}return;}
+- if(a==='capture-revoke'){await api('/api/screen-capture',{action:'revoke'});await reload();toast('후원 감지 연결을 해제했습니다. 이 PC에 저장한 PNG 파일은 직접 관리해주세요.');return;}
++ if(a==='capture-files-refresh'){await loadCaptureFiles();toast('서버 캡처 목록을 새로 불러왔습니다.');return;}
++  if(a==='capture-file-delete'){if(!confirm('이 캡처 1장을 서버에서 지울까요? 이미 내려받은 파일은 지워지지 않습니다.'))return;const out=await api('/api/screen-capture/files/delete',{ids:[b.dataset.id]});await loadCaptureFiles();toast(out.removed+'장을 서버에서 지웠습니다.');return;}
++  if(a==='capture-files-clear'){if(!confirm('서버에 보관된 후원 캡처를 모두 지울까요? 이미 내려받은 파일은 지워지지 않고, 되돌릴 수 없습니다.'))return;const out=await api('/api/screen-capture/files/delete',{all:true});await loadCaptureFiles();toast(out.removed+'장을 서버에서 지웠습니다.');return;}
++  if(a==='capture-revoke'){await api('/api/screen-capture',{action:'revoke'});await reload();toast('후원 감지 연결을 해제했습니다. 이미 저장한 PNG(이 PC·서버)는 그대로이니 필요 없으면 직접 지워주세요.');return;}
+  if(a==='backup'){
+ await api('/api/backup',{});await reload();toast('백업했습니다.');}
+  if(b.dataset.restore&&confirm('이 시점의 방송 설정으로 복원할까요? 현재 설정도 백업됩니다.')){await api('/api/restore',{id:b.dataset.restore,expectedRevision:savedRoom.settingsRevision||0});await reload();toast('복원했습니다.');}
+diff --git a/public/privacy.html b/public/privacy.html
+index 9613dde..11d8a12 100644
+--- a/public/privacy.html
++++ b/public/privacy.html
+@@ -1 +1 @@
+-<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>개인정보 · Radio Mate</title><style>body{font:16px/1.8 system-ui,sans-serif;background:#fff7fa;color:#584252;margin:0}main{max-width:780px;margin:auto;padding:32px 22px}h1,h2{color:#943f69}a{color:#943f69}</style></head><body><main><a href="/">← 라디오 메이트</a><h1>개인정보와 데이터 보관 안내</h1><p>이 서비스는 방송의 신청곡·게임·음성 접수를 관리합니다. 운영자와 삭제 요청 창구는 접속한 방송의 DJ에게 문의하세요.</p><h2>수집·이용</h2><p>스푼이 제공한 앱 범위 청취자 ID·닉네임, 명령과 보상·출석·신청곡 기록을 기능 제공과 중복 지급 방지에 사용합니다. 청취 자동 보상이 켜져 있으면 현재 청취자 목록과 연속 확인 시각으로 청취 시간을 추정하여 내부 애청지수·복권 지급량을 저장합니다. 매시간 첫 채팅 참여 점수도 순위에 반영합니다. DJ가 별도로 연결한 이메일은 서버 비밀키로 만든 해시만 저장하고 원문은 보관하지 않으며, 계정 ID 별칭은 해당 DJ 방송에서만 사용합니다. 로그인은 기존 12시간 만료를 유지하며 세션 내용을 암호화 저장해 서버 재시작에도 유지합니다. 음성 접수는 입력한 닉네임·제목·음성 파일을 수집합니다. 음성은 해당 DJ만 조회할 수 있습니다. 접수 IP는 전송 횟수 제한을 위해 메모리에 잠시 보관합니다.</p><p>스푼 연결 토큰은 서버에서 암호화 저장합니다. 비밀번호를 수집하지 않습니다. 음성 입력 확장 프로그램은 브라우저 음성인식 서비스를 사용할 수 있으므로 해당 서비스의 개인정보 정책도 확인하세요. YouTube 플레이어와 공개 접속에 사용하는 HTTPS 제공자에게 연결 정보가 전달될 수 있습니다.</p><h2>앱 채팅 · AI · 검색</h2><p>앱 채팅방의 표시 이름과 메시지는 해당 방송 참여자와 DJ에게 공개됩니다. 스푼 계정 인증과 별개이며 최근 100개, 7일 동안 표시합니다. 전송 제한을 위한 IP 기반 해시는 메시지와 함께 저장하며 원문 IP는 저장하지 않습니다. DJ는 채팅 삭제·링크 갱신·입장 중지가 가능합니다. 자유로운 AI 대화는 질문과 최근 6쌍의 대화를 OpenAI에 전송하며 응답 저장 옵션은 끕니다. 서비스 제공자의 별도 데이터 보관 정책이 적용될 수 있습니다. AI 문맥은 서버 메모리에 마지막 성공 응답부터 30분간 보관하며 서버 재시작·초기화 시 사라집니다. 스푼으로 보내는 AI 답변은 전송 기록에 최대 7일간 남습니다. 날씨에는 Open-Meteo, 장소 검색에는 네이버에 검색 지역·종류가 전송됩니다. 인증키는 서버에서만 사용합니다.</p><h2>공개 테스트 공간</h2><p>공개 테스트가 켜진 서버에서는 방문자별로 분리된 메모리 DB를 사용합니다. 테스트 데이터는 1시간 후, 로그아웃 또는 서버 재시작 시 삭제되며 실제 방송 DB·백업·스푼 토큰과 공유하지 않습니다. 테스트 화면에는 개인정보를 입력하지 마세요. 실제 음성 접수는 공개 테스트에서 지원하지 않습니다.</p><h2>후원 순간 캡처 확장</h2><p>DJ가 연결한 PC 확장은 해당 DJ의 후원 이벤트(닉네임·스푼 수량·시각)를 받아 선택한 스푼 방송 탭의 보이는 영역을 PNG로 저장합니다. 서버에는 최근 2분·최대 100건의 트리거를 두며 최대 1분 간격으로 정리합니다. PNG는 PC 다운로드 폴더에만 저장되고 서버로 업로드하지 않습니다. 화면에 표시된 채팅·닉네임·방송 이미지가 포함될 수 있습니다. 서버에서 청취자 데이터를 삭제하면 트리거도 지우지만 PC에 이미 저장된 PNG는 PC 소유자가 직접 삭제해야 합니다. 충전·카드·계좌 결제 정보는 수집하지 않습니다.</p><h2>보관 기간</h2><ul><li>프로필·잔액·도감·신청곡: 청취자 데이터 또는 방송 계정 삭제까지</li><li>활동 기록: 최대 90일, 정리 작업 주기에 따라 최대 6시간 지연</li><li>중복 처리 방지: 최근 20만 이벤트 ID</li><li>전송 메시지 기록: 완료·취소·실패·만료 후 생성일 기준 7일, 대기 메시지는 10분 후 만료</li><li>음성 파일: {{VOICE_DAYS}}. 기간을 설정한 경우 6시간 주기로 정리</li><li>자동 DB·암호화 전체 백업: 최근 7개 날짜 사본. 별도 다운로드한 백업은 내려받은 운영자가 관리</li></ul><h2>열람·삭제·연결 해제</h2><p>DJ는 운영·백업 화면에서 내 방송 데이터를 내려받고 청취자 데이터 또는 방송 계정을 삭제할 수 있습니다. 청취자는 DJ에게 열람·삭제를 요청하세요. ID로 식별할 수 없는 음성은 수신함에서 별도 삭제합니다. 삭제는 현재 DB·연결 토큰을 대상으로 하며 기존 백업은 순환 기한까지 남을 수 있습니다. 백업 복원 시 이전 삭제 요청을 다시 적용해야 합니다.</p><p>스푼 연결 해제를 누르면 로컬 연결 정보가 삭제되며 스푼 토큰 폐기를 요청합니다. 원격 폐기 실패 안내가 표시되면 스푼 계정 설정에서도 앱 동의를 해제하세요. 데이터 내려받기 파일은 음성을 포함하므로 안전한 곳에 보관하세요.</p></main></body></html>
++<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>개인정보 · Radio Mate</title><style>body{font:16px/1.8 system-ui,sans-serif;background:#fff7fa;color:#584252;margin:0}main{max-width:780px;margin:auto;padding:32px 22px}h1,h2{color:#943f69}a{color:#943f69}</style></head><body><main><a href="/">← 라디오 메이트</a><h1>개인정보와 데이터 보관 안내</h1><p>이 서비스는 방송의 신청곡·게임·음성 접수를 관리합니다. 운영자와 삭제 요청 창구는 접속한 방송의 DJ에게 문의하세요.</p><h2>수집·이용</h2><p>스푼이 제공한 앱 범위 청취자 ID·닉네임, 명령과 보상·출석·신청곡 기록을 기능 제공과 중복 지급 방지에 사용합니다. 청취 자동 보상이 켜져 있으면 현재 청취자 목록과 연속 확인 시각으로 청취 시간을 추정하여 내부 애청지수·복권 지급량을 저장합니다. 매시간 첫 채팅 참여 점수도 순위에 반영합니다. DJ가 별도로 연결한 이메일은 서버 비밀키로 만든 해시만 저장하고 원문은 보관하지 않으며, 계정 ID 별칭은 해당 DJ 방송에서만 사용합니다. 로그인은 기존 12시간 만료를 유지하며 세션 내용을 암호화 저장해 서버 재시작에도 유지합니다. 음성 접수는 입력한 닉네임·제목·음성 파일을 수집합니다. 음성은 해당 DJ만 조회할 수 있습니다. 접수 IP는 전송 횟수 제한을 위해 메모리에 잠시 보관합니다.</p><p>스푼 연결 토큰은 서버에서 암호화 저장합니다. 비밀번호를 수집하지 않습니다. 음성 입력 확장 프로그램은 브라우저 음성인식 서비스를 사용할 수 있으므로 해당 서비스의 개인정보 정책도 확인하세요. YouTube 플레이어와 공개 접속에 사용하는 HTTPS 제공자에게 연결 정보가 전달될 수 있습니다.</p><h2>앱 채팅 · AI · 검색</h2><p>앱 채팅방의 표시 이름과 메시지는 해당 방송 참여자와 DJ에게 공개됩니다. 스푼 계정 인증과 별개이며 최근 100개, 7일 동안 표시합니다. 전송 제한을 위한 IP 기반 해시는 메시지와 함께 저장하며 원문 IP는 저장하지 않습니다. DJ는 채팅 삭제·링크 갱신·입장 중지가 가능합니다. 자유로운 AI 대화는 질문과 최근 6쌍의 대화를 OpenAI에 전송하며 응답 저장 옵션은 끕니다. 서비스 제공자의 별도 데이터 보관 정책이 적용될 수 있습니다. AI 문맥은 서버 메모리에 마지막 성공 응답부터 30분간 보관하며 서버 재시작·초기화 시 사라집니다. 스푼으로 보내는 AI 답변은 전송 기록에 최대 7일간 남습니다. 날씨에는 Open-Meteo, 장소 검색에는 네이버에 검색 지역·종류가 전송됩니다. 인증키는 서버에서만 사용합니다.</p><h2>공개 테스트 공간</h2><p>공개 테스트가 켜진 서버에서는 방문자별로 분리된 메모리 DB를 사용합니다. 테스트 데이터는 1시간 후, 로그아웃 또는 서버 재시작 시 삭제되며 실제 방송 DB·백업·스푼 토큰과 공유하지 않습니다. 테스트 화면에는 개인정보를 입력하지 마세요. 실제 음성 접수는 공개 테스트에서 지원하지 않습니다.</p><h2>후원 순간 캡처 확장</h2><p>DJ가 연결한 PC 확장은 해당 DJ의 후원 이벤트(닉네임·스푼 수량·시각)를 받아 선택한 스푼 방송 탭의 보이는 영역을 PNG로 저장합니다. 서버에는 최근 2분·최대 100건의 트리거를 두며 최대 1분 간격으로 정리합니다. 찍은 PNG는 확장이 설치된 PC의 다운로드 폴더에 저장되고, 확장의 「서버에 보관」을 켜 두면(기본, 버전 1.2.0 이상) 이 서버가 돌아가는 기기의 저장 폴더에도 보관되어 해당 DJ가 관리 화면에서 내려받을 수 있습니다. 서버에 올라간 PNG(청취자 닉네임·스푼 수량·시각 포함)는 해당 DJ에게만 보이며 방마다 최근 30일·1000장까지만 보관하고, DJ가 언제든 지울 수 있습니다. 화면에 표시된 채팅·닉네임·방송 이미지가 포함될 수 있습니다. 서버에서 청취자 데이터를 삭제하면 트리거도 지우지만 이미 PC에 저장되었거나 서버에 보관된 PNG는 PC 소유자와 DJ가 직접 삭제해야 합니다. 충전·카드·계좌 결제 정보는 수집하지 않습니다.</p><h2>보관 기간</h2><ul><li>프로필·잔액·도감·신청곡: 청취자 데이터 또는 방송 계정 삭제까지</li><li>활동 기록: 최대 90일, 정리 작업 주기에 따라 최대 6시간 지연</li><li>중복 처리 방지: 최근 20만 이벤트 ID</li><li>전송 메시지 기록: 완료·취소·실패·만료 후 생성일 기준 7일, 대기 메시지는 10분 후 만료</li><li>음성 파일: {{VOICE_DAYS}}. 기간을 설정한 경우 6시간 주기로 정리</li><li>후원 순간 캡처 PNG(서버 보관): 방마다 최근 30일·1000장·3GB, DJ가 언제든 삭제. 방송 계정을 삭제하면 함께 삭제</li><li>자동 DB·암호화 전체 백업: 최근 7개 날짜 사본. 별도 다운로드한 백업은 내려받은 운영자가 관리</li></ul><h2>열람·삭제·연결 해제</h2><p>DJ는 운영·백업 화면에서 내 방송 데이터를 내려받고 청취자 데이터 또는 방송 계정을 삭제할 수 있습니다. 청취자는 DJ에게 열람·삭제를 요청하세요. ID로 식별할 수 없는 음성은 수신함에서 별도 삭제합니다. 삭제는 현재 DB·연결 토큰을 대상으로 하며 기존 백업은 순환 기한까지 남을 수 있습니다. 백업 복원 시 이전 삭제 요청을 다시 적용해야 합니다.</p><p>스푼 연결 해제를 누르면 로컬 연결 정보가 삭제되며 스푼 토큰 폐기를 요청합니다. 원격 폐기 실패 안내가 표시되면 스푼 계정 설정에서도 앱 동의를 해제하세요. 데이터 내려받기 파일은 음성을 포함하므로 안전한 곳에 보관하세요.</p></main></body></html>
+diff --git a/public/style.css b/public/style.css
+index 5054646..4cf3d97 100644
+--- a/public/style.css
++++ b/public/style.css
+@@ -1,2 +1,12 @@
+ :root{color-scheme:dark;--bg:#10181f;--panel:#18232c;--line:#2a3741;--ink:#f0f2ee;--muted:#91a0a9;--lime:#d4f288;--orange:#f2a77e;--side:#121c24}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.65 'Segoe UI','Malgun Gothic',sans-serif}button,input,select,textarea{font:inherit}button,a{ -webkit-tap-highlight-color:transparent}button{cursor:pointer;border:1px solid var(--line);border-radius:9px;background:#24323d;color:var(--ink);padding:10px 16px;transition:.15s}button:hover{border-color:var(--lime);filter:brightness(1.08)}button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible{outline:2px solid var(--lime);outline-offset:3px}button:disabled{opacity:.4;cursor:not-allowed}a{color:inherit;text-decoration:none}[hidden]{display:none!important}h1,h2,h3,p{margin-top:0}h1{font-size:28px;font-weight:600;letter-spacing:-1px;margin:8px 0 0}h2{font-size:20px;font-weight:600;letter-spacing:-.5px}h3{font-size:15px}.muted,.small{color:var(--muted)}.small{font-size:12px}.eyebrow{font-size:10px;letter-spacing:2px;color:var(--muted);font-weight:650}.brand{display:flex;align-items:center;gap:3px;font-size:22px;letter-spacing:-1px;font-weight:600}.brand-icon{display:inline-grid;place-items:center;width:35px;height:35px;background:var(--lime);color:#142016;border-radius:11px;margin-right:8px;font-size:25px;font-weight:800}.primary{background:var(--lime);border-color:var(--lime);color:#1b2918;font-weight:650}.secondary{background:transparent}.danger{color:#ffc1b6}.text-button{background:transparent;border:0;color:var(--muted);padding-left:0}.badge{border:1px solid var(--line);background:#1b2a30;border-radius:30px;padding:6px 12px;font-size:11px;color:var(--lime)}.dot{display:inline-block;width:7px;height:7px;background:var(--lime);border-radius:50%;margin-right:7px}aside{position:fixed;inset:0 auto 0 0;width:240px;padding:32px 22px;background:var(--side);border-right:1px solid var(--line);display:flex;flex-direction:column}.nav-label{margin:48px 0 18px 12px}nav{display:grid;gap:7px}nav button{text-align:left;background:transparent;border:0;color:var(--muted);display:flex;gap:13px;padding:12px;font-size:16px}nav button span{font-size:13px}nav button.active{background:#28362e;color:var(--lime)}.aside-bottom{margin-top:auto;padding:20px 8px 0;font-size:12px;border-top:1px solid var(--line)}.aside-bottom small{display:block;color:var(--muted);font-size:10px;margin-top:6px}.aside-bottom button{display:block;font-size:11px}main{margin-left:240px;padding:32px 38px;max-width:1800px}header{display:flex;justify-content:space-between;align-items:center;gap:15px;margin-bottom:28px}.header-actions{display:flex;align-items:center;gap:12px}.banner{display:flex;gap:14px;border:1px solid #495436;background:#252e23;padding:12px 16px;border-radius:10px;font-size:11px;color:var(--lime);margin-bottom:22px}.banner span{color:#b8c6b5}.hero{display:flex;justify-content:space-between;align-items:center;background:linear-gradient(115deg,#273a36,#1b3035);border:1px solid #3c5149;border-radius:16px;padding:28px 30px;margin-bottom:24px;gap:24px}.hero h2{font-size:25px;margin:8px 0}.hero p{margin:0;color:#a9bfb5}.hero-art{font-size:70px;color:var(--lime);width:120px;text-align:center;line-height:1}.grid{display:grid;gap:20px}.stats{grid-template-columns:repeat(4,1fr);margin-bottom:24px}.card{border:1px solid var(--line);background:var(--panel);border-radius:13px;padding:22px;min-width:0}.stat-value{font-size:30px;font-weight:600;letter-spacing:-1px;margin:8px 0 2px}.stat-note{font-size:11px;color:var(--muted)}.two{grid-template-columns:1.1fr 1fr}.three{grid-template-columns:repeat(3,1fr)}.section-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:18px;gap:12px}.section-head h2,.section-head h3{margin:0}.section-head button{padding:5px 10px;font-size:12px}.line{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--line);padding:13px 0;gap:14px}.line:last-child{border-bottom:0}.line strong{font-weight:500}.pill{font-size:10px;border-radius:4px;padding:3px 7px;background:#304039;color:var(--lime)}.pill.off{background:#313942;color:var(--muted)}.switch{display:flex;align-items:center;gap:9px;font-size:12px;color:var(--muted);white-space:nowrap}.switch input{appearance:none;width:34px;height:20px;background:#3d4a53;border-radius:20px;position:relative;margin:0;cursor:pointer}.switch input:before{content:'';position:absolute;width:14px;height:14px;left:3px;top:3px;border-radius:50%;background:#b6bfc5;transition:.15s}.switch input:checked{background:var(--lime)}.switch input:checked:before{left:17px;background:#203020}.fields{display:grid;grid-template-columns:repeat(2,1fr);gap:16px}.field{display:flex;flex-direction:column;gap:6px;font-size:12px;color:var(--muted);margin-bottom:14px}.field input,.field textarea,.field select,input,textarea,select{background:#111c24;color:var(--ink);border:1px solid var(--line);border-radius:7px;padding:10px 11px;min-width:0}textarea{resize:vertical;width:100%}.full{grid-column:1/-1}.actions{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:16px}.table-wrap{overflow:auto}table{width:100%;border-collapse:collapse;text-align:left;font-size:12px;white-space:nowrap}th{color:var(--muted);font-size:10px;letter-spacing:.5px;font-weight:500}td,th{padding:13px 10px;border-bottom:1px solid var(--line)}td input,td select{padding:6px;max-width:90px}td input.name-input{max-width:140px}td button{font-size:11px;padding:5px 8px}.empty{padding:30px 12px;text-align:center;color:var(--muted);font-size:12px}.list{margin:0;padding-left:20px;color:var(--muted);font-size:12px}.list li{margin:8px 0}.test-chat{background:#101b23;min-height:170px;max-height:280px;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:13px}.chat-msg{margin:0 0 12px;white-space:pre-wrap;word-break:break-word;font-size:12px}.chat-msg.bot{color:var(--lime)}.chat-form{display:flex;gap:8px;margin-top:12px}.chat-form input{flex:1}.progress{height:5px;background:#2c3b45;border-radius:5px;overflow:hidden;margin-top:10px}.progress span{display:block;height:100%;background:var(--lime)}.item-icon{width:48px;height:48px;border:1px solid #4e5d40;background:#2a382a;color:var(--lime);border-radius:13px;display:grid;place-items:center;font-size:23px;margin-bottom:20px}.item-price{font-size:25px;margin:14px 0}.note{padding:12px;border-left:2px solid var(--orange);background:#302923;color:#dac3b3;font-size:12px;margin:18px 0}.mono{font-family:Consolas,monospace}footer{font-size:10px;color:#748690;letter-spacing:.3px;margin-top:32px;padding-top:18px;border-top:1px solid var(--line)}#toast{position:fixed;bottom:24px;right:24px;max-width:min(500px,90vw);border:1px solid #617449;background:#243629;padding:14px 22px;z-index:20;border-radius:10px;box-shadow:0 10px 50px #0005}.landing{max-width:1180px;margin:auto;padding:45px 40px;display:grid;grid-template-columns:1.2fr 1fr;gap:60px}.landing>.brand{grid-column:1/-1}.landing-copy{padding-top:65px}.landing h1{font-size:44px;line-height:1.4;margin:22px 0;letter-spacing:-2px}.landing h1 span{color:var(--lime)}.landing p{color:var(--muted);margin-bottom:28px}.landing-copy button{margin-right:10px;margin-bottom:12px}.landing-card{margin-top:35px;background:#24352f;border:1px solid #41533f;padding:34px;border-radius:22px;transform:rotate(-2deg)}.landing-card h2{font-size:30px;line-height:1.5;margin-top:20px}.sample{background:#172922;border:1px solid #3c5143;margin-top:16px;padding:17px;border-radius:12px}.sample span{color:var(--lime);font-size:12px}.stack{display:grid;gap:20px}.inline{display:flex;gap:10px;flex-wrap:wrap}.inline input{flex:1}.count{color:var(--lime)}
+ @media(min-width:1500px){main{padding:38px 60px}}@media(max-width:1100px){aside{width:200px;padding:25px 14px}main{margin-left:200px;padding:25px}.brand{font-size:19px}.stats{grid-template-columns:repeat(2,1fr)}.three{grid-template-columns:1fr}.two{grid-template-columns:1fr}.header-actions{flex-direction:column;align-items:flex-end}.hero-art{display:none}}@media(max-width:700px){aside{position:static;width:auto;padding:18px 16px;border-right:0;border-bottom:1px solid var(--line)}.nav-label,.aside-bottom{display:none}nav{display:flex;overflow:auto;gap:6px;margin-top:18px;padding-bottom:4px}nav button{white-space:nowrap;padding:9px 12px;font-size:13px}nav button span{font-size:12px}main{margin:0;padding:22px 16px}header{align-items:flex-start}h1{font-size:24px}.eyebrow{font-size:8px}.header-actions .secondary{display:none}.badge{font-size:9px;max-width:140px}.banner{display:block}.banner span{display:block;margin-top:4px}.hero{padding:22px}.hero h2{font-size:22px}.hero p{font-size:12px}.stats{gap:10px}.card{padding:17px}.stat-value{font-size:25px}.fields{grid-template-columns:1fr}.landing{display:block;padding:25px}.landing-copy{padding-top:45px}.landing h1{font-size:34px}.landing-card{margin-top:40px}.section-head{flex-wrap:wrap}}
++
++/* 서버에 보관된 후원 캡처 갤러리: 태블릿·폰에서도 누르기 쉽게 버튼을 크게 둡니다. */
++.capture-files{display:grid;gap:16px;margin-top:12px}
++.capture-event{border:1px solid rgba(0,0,0,.12);border-radius:14px;padding:12px 14px}
++.capture-event h3{margin:0 0 2px;font-size:1rem}
++.capture-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px;margin:10px 0}
++.capture-grid figure{margin:0}
++.capture-grid img{width:100%;height:auto;border-radius:10px;border:1px solid rgba(0,0,0,.15);background:#222}
++.capture-grid figcaption{font-size:.85rem;line-height:1.9}
++.capture-event a.button,.capture-event button{min-height:40px;padding:8px 14px;border-radius:10px;text-decoration:none;display:inline-block}
+diff --git a/screen-capture.mjs b/screen-capture.mjs
+index b85ea5d..c40723d 100644
+--- a/screen-capture.mjs
++++ b/screen-capture.mjs
+@@ -1,9 +1,34 @@
+ import {randomBytes,createHash,timingSafeEqual} from 'node:crypto';
++import {mkdirSync,writeFileSync,renameSync,readFileSync,rmSync,existsSync} from 'node:fs';
++import {join,resolve,sep} from 'node:path';
++import {buildZip} from './zip-store.mjs';
+ const hash=value=>createHash('sha256').update(value).digest('hex');
+ 
+-// The server relays donation triggers only. Screenshots never enter this server.
++// 서버는 후원 알림(트리거)을 확장 기능에 전달하고, 확장 기능이 올려 보낸 PNG 화면을 이 서버가 돌아가는 PC의 data/captures 폴더에 보관합니다.
++// DJ는 관리 화면에서 보관된 캡처를 보고(태블릿·폰 브라우저 포함) 기기에 내려받습니다. 파일 이름은 서버가 만든 영문·숫자뿐이라 경로를 속일 수 없고,
++// 파일은 그 DJ 방(room)에만 속하며 로그인한 해당 DJ에게만 보여 줍니다.
++const PNG_SIGNATURE=Buffer.from([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a]),PNG_END=Buffer.from([0,0,0,0,0x49,0x45,0x4e,0x44,0xae,0x42,0x60,0x82]);
++const fail=(message,status=400)=>Object.assign(Error(message),{status});
++// PNG 한 장이 정말 PNG인지(서명·IHDR 크기·IEND 끝)와 화면 크기가 상식적인지 확인하고 가로·세로를 돌려줍니다.
++export function inspectPng(bytes){
++ if(!Buffer.isBuffer(bytes)||bytes.length<1000||bytes.length>8*1024*1024)throw fail('PNG 크기가 올바르지 않습니다. (1KB~8MB)',bytes?.length>8*1024*1024?413:400);
++ if(!bytes.subarray(0,8).equals(PNG_SIGNATURE)||bytes.readUInt32BE(8)!==13||bytes.toString('latin1',12,16)!=='IHDR'||!bytes.subarray(-12).equals(PNG_END))throw fail('올바른 PNG 이미지가 아닙니다.',415);
++ const width=bytes.readUInt32BE(16),height=bytes.readUInt32BE(20);
++ if(width<100||height<100||width>10000||height>10000)throw fail('화면 크기가 올바르지 않습니다.');
++ return {width,height};
++}
+ export class ScreenCapture {
+- constructor(store,{now=Date.now}={}){Object.assign(this,{store,now});}
++ constructor(store,{now=Date.now}={}){
++  Object.assign(this,{store,now,dir:null,maxFiles:1000,retentionDays:30,maxBytes:3*1024**3,hits:new Map()});
++  // 서버에 보관한 캡처 목록(파일 내용은 data/captures 폴더, 여기에는 정보만)
++  store.db.exec('CREATE TABLE IF NOT EXISTS capture_files(id TEXT PRIMARY KEY,room TEXT NOT NULL,created INTEGER NOT NULL,event_id TEXT NOT NULL,frame INTEGER NOT NULL,nickname TEXT NOT NULL,amount INTEGER NOT NULL,size INTEGER NOT NULL,width INTEGER NOT NULL,height INTEGER NOT NULL,path TEXT NOT NULL,UNIQUE(room,event_id,frame))');
++  store.db.exec('CREATE INDEX IF NOT EXISTS capture_files_room ON capture_files(room,created)');
++ }
++ // 보관 폴더와 한도를 정합니다. 설정하지 않으면(공개 체험 등) 업로드를 받지 않습니다.
++ configure({dir,maxFiles=1000,retentionDays=30,maxBytes=3*1024**3}={}){
++  this.dir=dir?resolve(dir):null;Object.assign(this,{maxFiles,retentionDays,maxBytes});
++  if(this.dir)mkdirSync(this.dir,{recursive:true});
++ }
+  authorized(room){return !!this.store.db.prepare('SELECT 1 FROM tokens WHERE room=?').get(room);}
+  status(room){const data=this.store.load(room)?.screenCapture;return {enabled:!!data&&data.expiresAt>this.now()&&this.authorized(room),expiresAt:data?.expiresAt||null};}
+  issue(room){
+@@ -32,4 +57,66 @@ export class ScreenCapture {
+   });return recorded;
+  }
+  list(room,after=0){const r=this.store.load(room),config=r.screenCapture;return {dj:r.name,expiresAt:config.expiresAt,cursor:config.sequence,events:config.events.filter(event=>event.sequence>after&&this.now()-event.receivedAt<=120000).map(({userId,...event})=>event)};}
++ // ── 서버 보관 ──
++ // 확장 기능이 올린 PNG 한 장을 검사해 보관합니다. 같은 (후원, 장 번호)는 한 번만 받고, 방마다 분당 30장까지만 받습니다.
++ save(room,meta,bytes){
++  if(!this.dir)throw fail('이 서버에는 캡처를 보관할 폴더가 설정되어 있지 않습니다.',503);
++  const eventId=String(meta?.eventId||''),frame=Number(meta?.frame),amount=Number(meta?.amount),time=Number(meta?.time),nickname=String(meta?.nickname||'').normalize('NFKC').replace(/[\u0000-\u001f\u007f]/g,'').trim().slice(0,40)||'청취자';
++  if(!/^[A-Za-z0-9_-]{1,80}$/.test(eventId)||!Number.isInteger(frame)||frame<1||frame>9||!Number.isSafeInteger(amount)||amount<0||!Number.isFinite(time))throw fail('캡처 정보가 올바르지 않습니다.');
++  const now=this.now(),recent=(this.hits.get(room)||[]).filter(at=>now-at<60000);
++  if(recent.length>=30)throw fail('캡처 업로드가 너무 많습니다. 잠시 후 다시 시도해주세요.',429);
++  const {width,height}=inspectPng(bytes);
++  const existing=this.store.db.prepare('SELECT id FROM capture_files WHERE room=? AND event_id=? AND frame=?').get(room,eventId,frame);
++  if(existing)return {id:existing.id,duplicate:true};
++  recent.push(now);this.hits.set(room,recent);if(this.hits.size>500)this.hits.delete(this.hits.keys().next().value);
++  const id=randomBytes(12).toString('hex'),stamp=new Date(time+9*3600000).toISOString(),day=stamp.slice(0,10),roomKey=hash(room).slice(0,16);
++  const file=`${stamp.slice(11,19).replaceAll(':','')}_${amount}spoon_${eventId.slice(0,8)}_f${frame}_${id.slice(0,6)}.png`,relative=`${roomKey}/${day}/${file}`,full=join(this.dir,...relative.split('/'));
++  mkdirSync(join(this.dir,roomKey,day),{recursive:true});
++  const temporary=full+'.tmp';writeFileSync(temporary,bytes,{mode:0o600});renameSync(temporary,full);
++  this.store.db.prepare('INSERT INTO capture_files(id,room,created,event_id,frame,nickname,amount,size,width,height,path) VALUES(?,?,?,?,?,?,?,?,?,?,?)').run(id,room,Math.min(Math.floor(time),now),eventId,frame,nickname,amount,bytes.length,width,height,relative);
++  this.pruneFiles(room);
++  return {id,duplicate:false,size:bytes.length};
++ }
++ // 보관 목록(최근 것부터). 파일 내용은 포함하지 않습니다.
++ files(room,limit=300){
++  return this.store.db.prepare('SELECT id,event_id AS eventId,frame,nickname,amount,created AS time,size,width,height FROM capture_files WHERE room=? ORDER BY created DESC,frame ASC LIMIT ?').all(room,Math.max(1,Math.min(1000,limit)));
++ }
++ usage(room){const row=this.store.db.prepare('SELECT COUNT(*) AS count,COALESCE(SUM(size),0) AS bytes FROM capture_files WHERE room=?').get(room);return {count:row.count,bytes:row.bytes};}
++ // 파일 한 장을 읽습니다. 다른 방의 파일이거나 없으면 404입니다.
++ file(room,id){
++  const row=/^[a-f0-9]{24}$/.test(String(id))?this.store.db.prepare('SELECT * FROM capture_files WHERE id=? AND room=?').get(id,room):null;
++  if(!row||!this.dir)throw fail('보관된 캡처를 찾을 수 없습니다.',404);
++  const full=resolve(this.dir,...row.path.split('/'));
++  if(!full.startsWith(this.dir+sep)||!existsSync(full))throw fail('캡처 파일이 서버에서 삭제되었습니다.',404);
++  return {data:readFileSync(full),row};
++ }
++ // 후원 한 건의 모든 장을 ZIP 하나로 묶습니다. (태블릿에서 한 번에 내려받기 위함)
++ zip(room,eventId){
++  const rows=this.store.db.prepare('SELECT * FROM capture_files WHERE room=? AND event_id=? ORDER BY frame').all(room,String(eventId||''));
++  if(!rows.length)throw fail('보관된 캡처를 찾을 수 없습니다.',404);
++  const entries=rows.map(row=>({name:`${new Date(row.created+9*3600000).toISOString().slice(0,10)}_${row.amount}spoon_frame${String(row.frame).padStart(2,'0')}.png`,data:this.file(room,row.id).data,date:new Date(row.created)}));
++  return {data:buildZip(entries),name:`RadioMate-${new Date(rows[0].created+9*3600000).toISOString().slice(0,10)}-${rows[0].amount}spoon.zip`};
++ }
++ // 선택한 캡처(ids) 또는 전부(ids 생략)를 지웁니다. 지운 개수를 돌려줍니다.
++ remove(room,ids=null){
++  const rows=ids===null?this.store.db.prepare('SELECT id,path FROM capture_files WHERE room=?').all(room)
++   :[...new Set(ids.filter(id=>/^[a-f0-9]{24}$/.test(String(id))))].slice(0,1000).map(id=>this.store.db.prepare('SELECT id,path FROM capture_files WHERE id=? AND room=?').get(id,room)).filter(Boolean);
++  for(const row of rows){
++   try{if(this.dir){const full=resolve(this.dir,...row.path.split('/'));if(full.startsWith(this.dir+sep))rmSync(full,{force:true});}}catch{/* 파일이 이미 없어도 목록은 정리합니다 */}
++   this.store.db.prepare('DELETE FROM capture_files WHERE id=?').run(row.id);
++  }
++  return rows.length;
++ }
++ // 보관 기간(기본 30일)·개수(1000장)·용량(3GB) 한도를 넘는 오래된 캡처부터 지웁니다.
++ pruneFiles(room){
++  const old=this.store.db.prepare('SELECT id FROM capture_files WHERE room=? AND created<?').all(room,this.now()-this.retentionDays*86400000).map(row=>row.id);
++  if(old.length)this.remove(room,old);
++  let {count,bytes}=this.usage(room);
++  while(count>this.maxFiles||bytes>this.maxBytes){
++   // 넘친 만큼만(개수 초과분, 용량 초과면 한 장씩) 가장 오래된 것부터 지웁니다.
++   const oldest=this.store.db.prepare('SELECT id,size FROM capture_files WHERE room=? ORDER BY created ASC,rowid ASC LIMIT ?').all(room,Math.max(1,count-this.maxFiles));
++   if(!oldest.length)break;
++   this.remove(room,oldest.map(row=>row.id));({count,bytes}=this.usage(room));
++  }
++ }
+ }
+diff --git a/server.mjs b/server.mjs
+index ebe0552..a3b58ec 100644
+--- a/server.mjs
++++ b/server.mjs
+@@ -16,7 +16,7 @@ import {YouTubeSearch} from './youtube-search.mjs';
+ import {savedSongVideo,rememberSongVideo} from './song-library.mjs';
+ import {youtubeId} from './public/song-utils.mjs';
+ import {PublicSandbox} from './sandbox.mjs';
+-import {readJSON,publicOrigin} from './http-utils.mjs';
++import {readJSON,readBytes,publicOrigin} from './http-utils.mjs';
+ import {fullBackup} from './backup.mjs';
+ import {renameSync,rmSync,readdirSync} from 'node:fs';
+ import {deleteRoom,deleteListener,expireVoice} from './privacy.mjs';
+@@ -50,6 +50,8 @@ const lockHandle=openSync(lockFile,'wx',0o600);writeFileSync(lockHandle,String(p
+ process.on('exit',()=>{try{if(readFileSync(lockFile,'utf8')===String(process.pid))unlinkSync(lockFile);}catch{}});
+ const voiceRetention=Number(env.VOICE_RETENTION_DAYS||0);if(!Number.isSafeInteger(voiceRetention)||voiceRetention<0||voiceRetention>3650)throw Error('VOICE_RETENTION_DAYS는 0~3650 정수여야 합니다.');
+ const store=new Store(join(DATA,'studio.sqlite')),engine=new Engine(store,{region:spoonRegion(env),identityKey:env.TOKEN_KEY}),spoon=new Spoon(store,engine,env);
++// 후원 순간 캡처를 서버에 보관할 폴더와 한도(환경변수로 조절): 기본 data/captures · 방마다 최근 30일 · 1000장 · 3GB
++spoon.captures.configure({dir:join(DATA,'captures'),maxFiles:Math.max(50,Math.min(100000,Number(env.CAPTURE_MAX_FILES)||1000)),retentionDays:Math.max(1,Math.min(3650,Number(env.CAPTURE_RETENTION_DAYS)||30)),maxBytes:Math.max(50*1024**2,(Number(env.CAPTURE_MAX_GB)||3)*1024**3)});
+ const botCall=new BotCall(store,spoon);
+ const voice=new VoiceInbox(store.db,join(DATA,'voice'));
+ const publicDemo=env.PUBLIC_DEMO==='1'||env.PUBLIC_DEMO==='true';
+@@ -99,6 +101,17 @@ const server=createServer(async(req,res)=>{
+       const after=Number(url.searchParams.get('after')||0);if(!Number.isSafeInteger(after)||after<0)throw Error('조회 위치가 올바르지 않습니다.');
+       res.setHeader('Referrer-Policy','no-referrer');reply(res,200,spoon.captures.list(room,after));return;
+     }
++    if(path==='/api/screen-capture/upload'){
++      // 확장 기능이 찍은 PNG 한 장을 올립니다. 로그인 쿠키가 아니라 캡처 연결 토큰으로만 인증하므로 다른 사이트가 대신 보낼 수 없습니다.
++      if(req.method!=='POST')throw Object.assign(Error('허용되지 않은 요청입니다.'),{status:405});
++      const bearer=/^Bearer ([A-Za-z0-9_-]{43})$/.exec(req.headers.authorization||''),room=bearer&&spoon.captures.resolve(bearer[1]);
++      if(!room)throw Object.assign(Error('캡처 연결이 만료되었거나 해제되었습니다. DJ 화면에서 다시 연결해주세요.'),{status:401});
++      if(String(req.headers['content-type']||'').split(';')[0].trim().toLowerCase()!=='image/png')throw Object.assign(Error('PNG 이미지(Content-Type: image/png)만 올릴 수 있습니다.'),{status:415});
++      const header=name=>String(req.headers[name]||''),decode=value=>{try{return decodeURIComponent(value).slice(0,200);}catch{return '';}};
++      const bytes=await readBytes(req,{limit:8*1024*1024});
++      res.setHeader('Referrer-Policy','no-referrer');
++      reply(res,201,spoon.captures.save(room,{eventId:header('x-capture-event'),frame:Number(header('x-capture-frame')),amount:Number(header('x-capture-amount')),time:Number(header('x-capture-time')),nickname:decode(header('x-capture-nick'))},bytes));return;
++    }
+     const callPage=/^\/call\/[A-Za-z0-9_-]{43}\/?$/.test(path),publicCall=/^\/api\/bot-call-public\/([A-Za-z0-9_-]{43})$/.exec(path);
+     if(callPage){
+       if(req.method!=='GET')throw Object.assign(Error('허용되지 않은 요청입니다.'),{status:405});
+@@ -221,6 +234,27 @@ const server=createServer(async(req,res)=>{
+     if(path.startsWith('/api/')){
+       const s=requireSession(req),roomId=s.room;
+       const {store,engine,spoon,voice}=servicesFor(roomId);
++      // 서버에 보관된 후원 캡처: 목록·이미지 보기/내려받기·후원 한 건 ZIP·삭제. 로그인한 DJ 본인 방의 것만 다룹니다. (공개 체험 방에는 없음)
++      if(path==='/api/screen-capture/files'&&req.method==='GET'){reply(res,200,isDemo(roomId)?{files:[],usage:{count:0,bytes:0},limits:null}:{files:spoon.captures.files(roomId),usage:spoon.captures.usage(roomId),limits:{maxFiles:spoon.captures.maxFiles,retentionDays:spoon.captures.retentionDays}});return;}
++      const captureFile=/^\/api\/screen-capture\/files\/([a-f0-9]{24})$/.exec(path);
++      if(captureFile&&req.method==='GET'){
++        if(isDemo(roomId))throw Object.assign(Error('공개 체험에는 보관된 캡처가 없습니다.'),{status:404});
++        const {data,row}=spoon.captures.file(roomId,captureFile[1]),name=`RadioMate_${row.amount}spoon_frame${String(row.frame).padStart(2,'0')}_${new Date(row.created+9*3600000).toISOString().slice(0,19).replace(/[-:T]/g,'')}.png`;
++        res.writeHead(200,{'Content-Type':'image/png','Content-Length':data.length,'Cache-Control':'private, no-store','Content-Disposition':`${url.searchParams.get('download')==='1'?'attachment':'inline'}; filename="${name}"`,'X-Content-Type-Options':'nosniff'});res.end(data);return;
++      }
++      const captureZip=/^\/api\/screen-capture\/zip\/([A-Za-z0-9_-]{1,80})$/.exec(path);
++      if(captureZip&&req.method==='GET'){
++        if(isDemo(roomId))throw Object.assign(Error('공개 체험에는 보관된 캡처가 없습니다.'),{status:404});
++        const {data,name}=spoon.captures.zip(roomId,captureZip[1]);
++        res.writeHead(200,{'Content-Type':'application/zip','Content-Length':data.length,'Cache-Control':'private, no-store','Content-Disposition':`attachment; filename="${name}"`,'X-Content-Type-Options':'nosniff'});res.end(data);return;
++      }
++      if(path==='/api/screen-capture/files/delete'&&req.method==='POST'){
++        if(isDemo(roomId))throw Object.assign(Error('공개 체험에서는 지울 캡처가 없습니다.'),{status:404});
++        const body=await readJSON(req,{limit:64000});
++        if(body.all===true){reply(res,200,{removed:spoon.captures.remove(roomId,null)});return;}
++        if(!Array.isArray(body.ids)||!body.ids.length||body.ids.length>1000)throw Object.assign(Error('지울 캡처를 선택해주세요.'),{status:400});
++        reply(res,200,{removed:spoon.captures.remove(roomId,body.ids)});return;
++      }
+       if(path==='/api/screen-capture'&&req.method==='GET'){reply(res,200,isDemo(roomId)?{enabled:false,preview:true}:spoon.captures.status(roomId));return;}
+       if(req.method==='GET'&&path==='/api/ai'){
+         const context={store,room:roomId,user:'dj',channel:'app'};reply(res,200,{configured:ai.configured&&!sandbox?.has(roomId),model:ai.model,history:ai.history(context),dailyLimit:ai.dailyLimit,used:store.load(roomId).aiUsage?.day===dates().day?store.load(roomId).aiUsage.count:0});return;
+@@ -282,7 +316,7 @@ const server=createServer(async(req,res)=>{
+       if(path==='/api/account-delete'){
+         if(b.confirm!=='방송 데이터 영구 삭제')throw Error('삭제 확인 문구가 일치하지 않습니다.');
+         if(isDemo(roomId))throw Error('테스트 방송은 계정 삭제 대상이 아닙니다.');
+-        mobileLink.revoke(roomId);const result=await spoon.disconnect(roomId);deleteRoom(store,voice,roomId);
++        mobileLink.revoke(roomId);const result=await spoon.disconnect(roomId);spoon.captures.remove(roomId,null);deleteRoom(store,voice,roomId); // 서버에 보관된 후원 캡처도 함께 삭제
+         for(const [key,value] of sessions)if(value.room===roomId)sessions.delete(key);
+         res.setHeader('Set-Cookie','studio=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0');reply(res,200,{ok:true,...result});return;
+       }
+diff --git a/test/capture-gallery-ui.test.mjs b/test/capture-gallery-ui.test.mjs
+new file mode 100644
+index 0000000..f763e24
+--- /dev/null
++++ b/test/capture-gallery-ui.test.mjs
+@@ -0,0 +1,66 @@
++// 관리 화면의 「서버에 보관된 후원 캡처」: 태블릿·폰에서도 쓰는 저장·ZIP·삭제 버튼과 안전한 표시를 검사합니다.
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import { readFileSync } from 'node:fs';
++import vm from 'node:vm';
++
++const source = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
++function load() {
++  const start = source.indexOf('function captureFilesHtml(data){'), end = source.indexOf('async function loadCaptureFiles()');
++  assert.ok(start >= 0 && end > start);
++  const context = { esc: value => String(value).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]), num: value => Number(value).toLocaleString('en-US') };
++  vm.createContext(context);
++  vm.runInContext(`${source.slice(start, end)}\nthis.render=captureFilesHtml;`, context);
++  return context.render;
++}
++const file = (id, frame, extra = {}) => ({ id, eventId: 'evA', frame, nickname: '후원자', amount: 350, time: Date.parse('2026-11-23T12:00:00+09:00'), size: 1048576 * 1.5, width: 921, height: 920, ...extra });
++
++test('보관된 캡처가 없으면 안내 문구를 보여 줍니다', () => {
++  const render = load();
++  assert.match(render({ files: [], usage: { count: 0, bytes: 0 } }), /아직 서버에 보관된 캡처가 없습니다/);
++  assert.match(render(null), /아직 서버에 보관된 캡처가 없습니다/);
++});
++
++test('후원 한 건씩 묶어 이미지·저장·삭제 버튼과 ZIP 링크를 보여 줍니다', () => {
++  const render = load(), ids = [1, 2, 3, 4, 5].map(n => String(n).padStart(24, 'a'));
++  // 일부러 번호 순서를 뒤섞어 보내도 화면에서는 1번부터 보입니다.
++  const html = render({ files: [3, 1, 5, 2, 4].map(n => file(ids[n - 1], n)), usage: { count: 5, bytes: 5 * 1048576 * 1.5 } });
++  assert.match(html, /보관 중 5장 · 7\.5MB/);
++  assert.equal((html.match(/<article class="capture-event">/g) || []).length, 1);
++  assert.match(html, /<h3>후원자 · 350스푼<\/h3>/); assert.ok(html.includes('2026'));
++  assert.deepEqual([...html.matchAll(/data-id="([a-f0-9]{24})"/g)].map(m => m[1]), ids, '삭제 버튼도 1~5번 순서');
++  for (const [i, id] of ids.entries()) {
++    assert.ok(html.includes(`<img src="/api/screen-capture/files/${id}"`) && html.includes(`href="/api/screen-capture/files/${id}?download=1" download>저장</a>`), `${i + 1}번 이미지·저장 링크`);
++    assert.ok(html.includes(`${i + 1}번째 · 1.5MB`));
++  }
++  assert.ok(html.includes('href="/api/screen-capture/zip/evA" download>5장 ZIP으로 저장</a>'));
++  assert.equal((html.match(/data-action="capture-file-delete"/g) || []).length, 5);
++  assert.ok(html.includes('alt="후원자 350스푼 후원 1번째 화면"') && html.includes('loading="lazy"'));
++});
++
++test('후원이 여러 건이면 각각 묶고, 금액 0은 테스트로 표시하며, 이벤트 번호는 주소에 안전하게 넣습니다', () => {
++  const render = load();
++  const html = render({ files: [file('b'.repeat(24), 1, { eventId: 'evB', nickname: '둘째', amount: 1234 }), file('c'.repeat(24), 1, { eventId: 'TEST-123', nickname: '캡처테스트', amount: 0 }), file('d'.repeat(24), 1, { eventId: 'a/b c' })], usage: null });
++  assert.equal((html.match(/<article class="capture-event">/g) || []).length, 3);
++  assert.ok(html.includes('둘째 · 1,234스푼') && html.includes('캡처테스트 · 0스푼 (테스트)'));
++  assert.ok(html.includes('/api/screen-capture/zip/a%2Fb%20c'), '이벤트 번호의 특수문자는 주소 인코딩');
++  assert.ok(!html.includes('보관 중'), '사용량 정보가 없으면 생략');
++});
++
++test('닉네임의 HTML은 실행되지 않도록 이스케이프합니다', () => {
++  const render = load();
++  const html = render({ files: [file('e'.repeat(24), 1, { nickname: '<img src=x onerror=alert(1)>"\'&' })], usage: { count: 1, bytes: 1 } });
++  assert.ok(!html.includes('<img src=x'), '태그가 그대로 들어가면 안 됨');
++  assert.ok(html.includes('&lt;img src=x onerror=alert(1)&gt;&quot;&#39;&amp;'));
++  assert.ok(!/onerror=alert\(1\)(?!&gt;)/.test(html.replace(/&lt;img src=x onerror=alert\(1\)&gt;/g, '')), '속성으로 새어 나가지 않음');
++});
++
++test('캡처 카드: 서버 보관 안내, 갤러리 자리, 태블릿·폰 안내가 들어 있고 화면을 그린 뒤 목록을 불러옵니다', () => {
++  const start = source.indexOf('function screenCapturePanel(){'), end = source.indexOf('\n', start);
++  const panel = source.slice(start, end);
++  assert.ok(panel.includes('서버에 보관된 후원 캡처') && panel.includes('id="capture-files"') && panel.includes('data-action="capture-files-refresh"') && panel.includes('data-action="capture-files-clear"'));
++  assert.ok(panel.includes('태블릿·폰') && panel.includes('버전 1.2.0') && !panel.includes('서버로 이미지를 업로드하지 않습니다'));
++  assert.ok(source.includes("if(page==='records')void loadCaptureFiles();"), '기록 화면을 그린 뒤 목록을 불러옴');
++  for (const action of ['capture-files-refresh', 'capture-file-delete', 'capture-files-clear']) assert.ok(source.includes(`if(a==='${action}')`), action);
++  assert.match(readFileSync(new URL('../public/style.css', import.meta.url), 'utf8'), /\.capture-grid\{display:grid/);
++});
+diff --git a/test/capture-storage.test.mjs b/test/capture-storage.test.mjs
+new file mode 100644
+index 0000000..a31f7ce
+--- /dev/null
++++ b/test/capture-storage.test.mjs
+@@ -0,0 +1,185 @@
++// 서버에 보관되는 후원 캡처(PNG 검사·저장·목록·내려받기·ZIP·삭제·한도)를 검사합니다.
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import { mkdtempSync, rmSync, existsSync, readdirSync, readFileSync } from 'node:fs';
++import { tmpdir } from 'node:os';
++import { join } from 'node:path';
++import { deflateSync } from 'node:zlib';
++import { randomBytes } from 'node:crypto';
++import { Store } from '../core.mjs';
++import { ScreenCapture, inspectPng } from '../screen-capture.mjs';
++import { buildZip, crc32 } from '../zip-store.mjs';
++
++// 시험용 진짜 PNG를 만듭니다. (무작위 화소라 1KB보다 커서 작은 파일 검사에 걸리지 않음)
++function png(width = 120, height = 120, noise = true) {
++  const crcOf = buffer => { const out = Buffer.alloc(4); out.writeUInt32BE(crc32(buffer)); return out; };
++  const chunk = (type, data) => { const length = Buffer.alloc(4); length.writeUInt32BE(data.length); const body = Buffer.concat([Buffer.from(type, 'latin1'), data]); return Buffer.concat([length, body, crcOf(body)]); };
++  const header = Buffer.alloc(13); header.writeUInt32BE(width, 0); header.writeUInt32BE(height, 4); header[8] = 8; header[9] = 2;
++  const rows = []; for (let y = 0; y < height; y++) rows.push(Buffer.concat([Buffer.from([0]), noise ? randomBytes(width * 3) : Buffer.alloc(width * 3, 7)]));
++  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', header), chunk('IDAT', deflateSync(Buffer.concat(rows))), chunk('IEND', Buffer.alloc(0))]);
++}
++const NOW = Date.parse('2026-11-23T12:00:00+09:00');
++function setup(extra = {}) {
++  const store = new Store(), dir = mkdtempSync(join(tmpdir(), 'capture-store-'));
++  let time = NOW;
++  const captures = new ScreenCapture(store, { now: () => time });
++  captures.configure({ dir, ...extra });
++  store.create('roomA', 'A'); store.create('roomB', 'B');
++  const meta = (eventId = 'a'.repeat(64), frame = 1, extra = {}) => ({ eventId, frame, amount: 350, time: NOW - 1000, nickname: '후원자', ...extra });
++  return { store, dir, captures, meta, advance: ms => { time += ms; }, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
++}
++// 간단한 ZIP 읽기: 중앙 디렉터리의 파일 이름·CRC·내용을 꺼냅니다. (만든 ZIP이 표준 형식인지 확인용)
++function readZip(buffer) {
++  const end = buffer.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06])), count = buffer.readUInt16LE(end + 10), entries = [];
++  let at = buffer.readUInt32LE(end + 16);
++  for (let i = 0; i < count; i++) {
++    assert.equal(buffer.readUInt32LE(at), 0x02014b50);
++    const crc = buffer.readUInt32LE(at + 16), size = buffer.readUInt32LE(at + 24), nameLength = buffer.readUInt16LE(at + 28), offset = buffer.readUInt32LE(at + 42), flags = buffer.readUInt16LE(at + 8);
++    const name = buffer.toString('utf8', at + 46, at + 46 + nameLength), local = offset, dataAt = local + 30 + buffer.readUInt16LE(local + 26) + buffer.readUInt16LE(local + 28);
++    entries.push({ name, crc, flags, data: buffer.subarray(dataAt, dataAt + size) });
++    at += 46 + nameLength;
++  }
++  return entries;
++}
++
++test('PNG 검사: 진짜 PNG만 통과하고 크기·서명·끝·화면 크기를 확인합니다', () => {
++  const good = png(160, 90 + 20);
++  assert.deepEqual(inspectPng(good), { width: 160, height: 110 });
++  assert.throws(() => inspectPng(Buffer.from('아무 글자나 1KB가 안 되는 내용')), /PNG 크기/);
++  assert.throws(() => inspectPng(Buffer.alloc(5000, 1)), /올바른 PNG/);
++  const brokenEnd = Buffer.from(good); brokenEnd[brokenEnd.length - 1] ^= 1;
++  assert.throws(() => inspectPng(brokenEnd), /올바른 PNG/);
++  assert.throws(() => inspectPng(png(50, 200)), /화면 크기/);
++  assert.throws(() => inspectPng(png(200, 50)), /화면 크기/);
++  assert.throws(() => inspectPng(Buffer.concat([good, Buffer.alloc(9 * 1024 * 1024)])), error => error.status === 413);
++  assert.throws(() => inspectPng('문자열'), /PNG 크기/);
++});
++
++test('저장·목록·내려받기: 파일은 서버 폴더에 서버가 만든 이름으로 보관되고 같은 장은 한 번만 받습니다', () => {
++  const f = setup();
++  try {
++    const bytes = png();
++    const saved = f.captures.save('roomA', f.meta(), bytes);
++    assert.equal(saved.duplicate, false);
++    assert.match(saved.id, /^[a-f0-9]{24}$/);
++    // 서버가 만든 영문·숫자 이름: 후원자 닉네임이 경로에 들어가지 않습니다. (방 키/날짜/파일)
++    const files = []; const walk = d => readdirSync(d, { withFileTypes: true }).forEach(e => e.isDirectory() ? walk(join(d, e.name)) : files.push(join(d, e.name)));
++    walk(f.dir);
++    assert.equal(files.length, 1);
++    assert.match(files[0].slice(f.dir.length + 1).replaceAll('\\', '/'), /^[a-f0-9]{16}\/2026-11-23\/115959_350spoon_aaaaaaaa_f1_[a-f0-9]{6}\.png$/);
++    assert.deepEqual(readFileSync(files[0]), bytes);
++    // 같은 (후원, 장)을 다시 보내면 중복으로 처리하고 새 파일을 만들지 않습니다.
++    const again = f.captures.save('roomA', f.meta(), png());
++    assert.deepEqual([again.duplicate, again.id], [true, saved.id]);
++    assert.equal(f.captures.usage('roomA').count, 1);
++    // 목록·내려받기
++    assert.deepEqual(f.captures.files('roomA').map(file => [file.eventId, file.frame, file.nickname, file.amount, file.width, file.height]), [['a'.repeat(64), 1, '후원자', 350, 120, 120]]);
++    const read = f.captures.file('roomA', saved.id);
++    assert.deepEqual(read.data, bytes); assert.equal(read.row.nickname, '후원자');
++    assert.deepEqual(f.captures.usage('roomA'), { count: 1, bytes: bytes.length });
++    // 다시 시작해도(새 객체) 목록과 파일이 남아 있습니다.
++    const reopened = new ScreenCapture(f.store); reopened.configure({ dir: f.dir });
++    assert.equal(reopened.files('roomA').length, 1); assert.deepEqual(reopened.file('roomA', saved.id).data, bytes);
++  } finally { f.cleanup(); }
++});
++
++test('입력 검사: 잘못된 후원 정보·장 번호·PNG가 아닌 파일·과도한 업로드는 거절합니다', () => {
++  const f = setup();
++  try {
++    const bytes = png();
++    for (const bad of [{ eventId: '' }, { eventId: '../../etc/passwd' }, { eventId: 'a b' }, { eventId: 'x'.repeat(81) }, { frame: 0 }, { frame: 10 }, { frame: 1.5 }, { amount: -1 }, { amount: 1.5 }, { amount: 'abc' }, { time: 'x' }])
++      assert.throws(() => f.captures.save('roomA', f.meta('e1', 1, bad), bytes), /캡처 정보/, JSON.stringify(bad));
++    assert.throws(() => f.captures.save('roomA', f.meta(), Buffer.alloc(5000, 2)), error => error.status === 415);
++    assert.equal(f.captures.usage('roomA').count, 0);
++    // 닉네임의 제어 문자는 지우고 40자로 줄이며, 비어 있으면 '청취자'
++    f.captures.save('roomA', f.meta('e2', 1, { nickname: '  \u0007진짜\u0000닉네임 ' + 'ㅋ'.repeat(60) }), png());
++    f.captures.save('roomA', f.meta('e3', 1, { nickname: '   ' }), png());
++    const names = f.captures.files('roomA').map(file => file.nickname);
++    assert.ok(names.includes('청취자') && names.some(name => name.startsWith('진짜닉네임') && [...name].length === 40));
++    // 보관 폴더가 없는 서버(공개 체험 등)는 받지 않습니다.
++    const none = new ScreenCapture(f.store);
++    assert.throws(() => none.save('roomA', f.meta('e4'), bytes), error => error.status === 503);
++  } finally { f.cleanup(); }
++});
++
++test('방마다 분당 30장까지만 받고, 1분이 지나면 다시 받습니다', () => {
++  const f = setup({ maxFiles: 1000 });
++  try {
++    for (let i = 0; i < 30; i++) f.captures.save('roomA', f.meta('ev' + i, 1), png(110, 110));
++    assert.throws(() => f.captures.save('roomA', f.meta('ev99', 1), png(110, 110)), error => error.status === 429);
++    f.captures.save('roomB', f.meta('evB', 1), png(110, 110)); // 다른 방은 영향 없음
++    f.advance(61000);
++    f.captures.save('roomA', f.meta('ev100', 1), png(110, 110));
++    assert.equal(f.captures.usage('roomA').count, 31);
++  } finally { f.cleanup(); }
++});
++
++test('다른 방의 캡처는 보이지도 지워지지도 않습니다', () => {
++  const f = setup();
++  try {
++    const a = f.captures.save('roomA', f.meta('evA'), png());
++    f.captures.save('roomB', f.meta('evB'), png());
++    assert.throws(() => f.captures.file('roomB', a.id), error => error.status === 404);
++    assert.throws(() => f.captures.zip('roomB', 'evA'), error => error.status === 404);
++    assert.equal(f.captures.remove('roomB', [a.id]), 0);
++    assert.equal(f.captures.files('roomA').length, 1); assert.equal(f.captures.files('roomB').length, 1);
++    for (const id of ['', 'zz', '../x', 'A'.repeat(24), null, undefined]) assert.throws(() => f.captures.file('roomA', id), error => error.status === 404, String(id));
++  } finally { f.cleanup(); }
++});
++
++test('후원 한 건의 여러 장을 표준 ZIP 하나로 묶습니다 (한글 이름 포함, 내용·CRC 일치)', () => {
++  const f = setup();
++  try {
++    const frames = [1, 2, 3].map(frame => ({ frame, bytes: png(130, 130) }));
++    for (const { frame, bytes } of frames) f.captures.save('roomA', f.meta('evZip', frame, { nickname: '한글닉' }), bytes);
++    f.captures.save('roomA', f.meta('other', 1), png());
++    const { data, name } = f.captures.zip('roomA', 'evZip');
++    assert.equal(name, 'RadioMate-2026-11-23-350spoon.zip');
++    const entries = readZip(data);
++    assert.deepEqual(entries.map(entry => entry.name), ['2026-11-23_350spoon_frame01.png', '2026-11-23_350spoon_frame02.png', '2026-11-23_350spoon_frame03.png']);
++    entries.forEach((entry, i) => { assert.deepEqual(entry.data, frames[i].bytes); assert.equal(entry.crc, crc32(frames[i].bytes)); assert.equal(entry.flags & 0x0800, 0x0800); });
++    // 한글 이름도 UTF-8로 안전하게 들어갑니다.
++    assert.deepEqual(readZip(buildZip([{ name: '한글/프레임01.png', data: Buffer.from('내용') }])).map(entry => entry.name), ['한글/프레임01.png']);
++    assert.throws(() => buildZip([]), /파일 수/);
++  } finally { f.cleanup(); }
++});
++
++test('삭제: 선택 삭제와 전체 삭제는 목록과 서버 파일을 함께 지웁니다', () => {
++  const f = setup();
++  try {
++    const ids = [1, 2, 3].map(frame => f.captures.save('roomA', f.meta('evDel', frame), png()).id);
++    const row = f.captures.file('roomA', ids[0]).row, firstPath = join(f.dir, ...row.path.split('/'));
++    assert.ok(existsSync(firstPath));
++    assert.equal(f.captures.remove('roomA', [ids[0], 'nothing', ids[0]]), 1);
++    assert.ok(!existsSync(firstPath));
++    assert.equal(f.captures.usage('roomA').count, 2);
++    assert.equal(f.captures.remove('roomA', null), 2);
++    assert.deepEqual(f.captures.usage('roomA'), { count: 0, bytes: 0 });
++    assert.deepEqual(f.captures.files('roomA'), []);
++    // 파일이 이미 사라졌어도 목록 정리는 됩니다.
++    const lone = f.captures.save('roomA', f.meta('evGone', 1), png());
++    rmSync(join(f.dir, ...f.captures.file('roomA', lone.id).row.path.split('/')));
++    assert.throws(() => f.captures.file('roomA', lone.id), error => error.status === 404);
++    assert.equal(f.captures.remove('roomA', [lone.id]), 1);
++  } finally { f.cleanup(); }
++});
++
++test('보관 한도: 오래되었거나 개수·용량이 넘치면 오래된 것부터 지웁니다', () => {
++  const f = setup({ maxFiles: 50 });
++  try {
++    f.captures.maxFiles = 3;
++    for (let i = 0; i < 5; i++) { f.captures.save('roomA', f.meta('ev' + i, 1, { time: NOW - 5000 + i * 100 }), png(110, 110)); }
++    assert.deepEqual(f.captures.files('roomA').map(file => file.eventId), ['ev4', 'ev3', 'ev2'], '개수 한도 3장: 가장 오래된 것부터 삭제');
++    // 보관 기간
++    f.captures.maxFiles = 1000; f.captures.retentionDays = 30;
++    f.advance(31 * 86400000);
++    f.captures.save('roomA', f.meta('fresh', 1, { time: NOW + 31 * 86400000 - 1000 }), png(110, 110));
++    assert.deepEqual(f.captures.files('roomA').map(file => file.eventId), ['fresh'], '30일이 지난 것은 삭제');
++    // 용량 한도
++    const size = png(110, 110).length;
++    f.captures.maxBytes = size * 2 + 10;
++    for (let i = 0; i < 4; i++) f.captures.save('roomA', f.meta('big' + i, 1, { time: NOW + 31 * 86400000 - 500 + i }), png(110, 110));
++    assert.ok(f.captures.usage('roomA').bytes <= f.captures.maxBytes + size, '용량 한도를 거의 넘지 않음');
++    assert.ok(f.captures.files('roomA').length <= 3);
++  } finally { f.cleanup(); }
++});
+diff --git a/test/capture-upload-http.test.mjs b/test/capture-upload-http.test.mjs
+new file mode 100644
+index 0000000..5e22522
+--- /dev/null
++++ b/test/capture-upload-http.test.mjs
+@@ -0,0 +1,101 @@
++// 실제 서버를 띄워 확장 기능의 업로드 → DJ 관리 화면에서 목록·이미지·ZIP·삭제까지의 전체 흐름과 권한을 검사합니다.
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import { createServer } from 'node:http';
++import { spawn } from 'node:child_process';
++import { mkdtempSync, rmSync, readdirSync } from 'node:fs';
++import { tmpdir } from 'node:os';
++import { join } from 'node:path';
++import { deflateSync } from 'node:zlib';
++import { randomBytes } from 'node:crypto';
++import { crc32 } from '../zip-store.mjs';
++
++function png(width = 140, height = 140) {
++  const crcOf = buffer => { const out = Buffer.alloc(4); out.writeUInt32BE(crc32(buffer)); return out; };
++  const chunk = (type, data) => { const length = Buffer.alloc(4); length.writeUInt32BE(data.length); const body = Buffer.concat([Buffer.from(type, 'latin1'), data]); return Buffer.concat([length, body, crcOf(body)]); };
++  const header = Buffer.alloc(13); header.writeUInt32BE(width, 0); header.writeUInt32BE(height, 4); header[8] = 8; header[9] = 2;
++  const rows = []; for (let y = 0; y < height; y++) rows.push(Buffer.concat([Buffer.from([0]), randomBytes(width * 3)]));
++  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', header), chunk('IDAT', deflateSync(Buffer.concat(rows))), chunk('IEND', Buffer.alloc(0))]);
++}
++
++test('확장 기능이 올린 캡처가 서버 폴더에 보관되고, 로그인한 DJ만 목록·이미지·ZIP·삭제를 할 수 있습니다', { timeout: 60000 }, async () => {
++  let stream;
++  const mock = createServer(async (req, res) => { let body = ''; for await (const part of req) body += part; if (req.url === '/v1/oauth/token') res.end(JSON.stringify({ access_token: 'AT', refresh_token: 'RT', expires_in: 3600 })); else if (req.url === '/v1/me') res.end(JSON.stringify({ userId: 'upload-dj' })); else if (req.url === '/v1/live/events') { stream = res; res.writeHead(200, { 'Content-Type': 'text/event-stream' }); res.write(': connected\n\n'); } else { res.writeHead(204); res.end(); } });
++  await new Promise(resolve => mock.listen(0, '127.0.0.1', resolve));
++  const data = mkdtempSync(join(tmpdir(), 'capture-upload-'));
++  const proc = spawn(process.execPath, ['server.mjs'], { cwd: new URL('..', import.meta.url), env: { ...process.env, HOST: '127.0.0.1', PORT: '0', DATA_DIR: data, NODE_ENV: 'development', PUBLIC_URL: 'http://localhost:4310', SPOON_CLIENT_ID: 'test', SPOON_CLIENT_SECRET: 'test', TOKEN_KEY: 'ab'.repeat(32), SPOON_API_BASE: `http://127.0.0.1:${mock.address().port}` }, stdio: ['ignore', 'pipe', 'pipe'] });
++  try {
++    const origin = await new Promise((resolve, reject) => { let out = ''; const timer = setTimeout(() => reject(Error('서버 시작 시간 초과')), 15000); proc.stdout.on('data', c => { out += c; const m = out.match(/http:\/\/127\.0\.0\.1:\d+/); if (m) { clearTimeout(timer); resolve(m[0]); } }); proc.once('exit', code => reject(Error('서버가 종료됨 ' + code))); });
++    let response = await fetch(origin + '/oauth/start', { redirect: 'manual' });
++    const state = new URL(response.headers.get('location')).searchParams.get('state'), oauthCookie = response.headers.get('set-cookie').split(';')[0];
++    response = await fetch(`${origin}/oauth/callback?state=${state}&code=test`, { redirect: 'manual', headers: { Cookie: oauthCookie } });
++    const Cookie = response.headers.get('set-cookie').split(';')[0], session = await (await fetch(origin + '/api/session', { headers: { Cookie } })).json();
++    const headers = { Cookie, 'Content-Type': 'application/json', 'X-CSRF-Token': session.csrf };
++    const grant = await (await fetch(origin + '/api/screen-capture', { method: 'POST', headers, body: '{"action":"issue"}' })).json();
++    const eventTime = Date.now() - 500; // 같은 후원의 여러 장은 후원 시각이 같습니다.
++    const upload = (body, extra = {}, token = grant.token) => fetch(origin + '/api/screen-capture/upload', { method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'image/png', 'X-Capture-Event': 'e'.repeat(64), 'X-Capture-Frame': '1', 'X-Capture-Amount': '350', 'X-Capture-Time': String(eventTime), 'X-Capture-Nick': encodeURIComponent('후원자★'), ...extra }, body });
++
++    // 1) 업로드 권한과 입력 검사
++    const first = png();
++    assert.equal((await fetch(origin + '/api/screen-capture/upload', { method: 'POST', headers: { 'Content-Type': 'image/png' }, body: first })).status, 401, '토큰 없이는 못 올림');
++    assert.equal((await upload(first, {}, 'x'.repeat(43))).status, 401, '틀린 토큰');
++    assert.equal((await fetch(origin + '/api/screen-capture/upload', { method: 'POST', headers: { Cookie, 'X-CSRF-Token': session.csrf, 'Content-Type': 'image/png', 'X-Capture-Event': 'ee', 'X-Capture-Frame': '1', 'X-Capture-Amount': '1', 'X-Capture-Time': String(Date.now()) }, body: first })).status, 401, '로그인 쿠키만으로는 올릴 수 없고 캡처 토큰이 필요');
++    assert.equal((await fetch(origin + '/api/screen-capture/upload', { headers: { Authorization: 'Bearer ' + grant.token } })).status, 405);
++    assert.equal((await upload(first, { 'Content-Type': 'application/json' })).status, 415);
++    assert.equal((await upload(Buffer.alloc(5000, 3))).status, 415, 'PNG가 아닌 내용');
++    assert.equal((await upload(first, { 'X-Capture-Frame': '0' })).status, 400);
++    assert.equal((await upload(first, { 'X-Capture-Event': '../../x' })).status, 400);
++    // 8MB를 넘으면 413으로 거절합니다. (서버가 본문을 다 받기 전에 연결을 닫으면 클라이언트가 오류로 볼 수 있어 둘 다 허용)
++    assert.ok([413, 'closed'].includes(await upload(Buffer.alloc(9 * 1024 * 1024, 1)).then(result => result.status, () => 'closed')), '8MB 초과');
++    assert.deepEqual(readdirSync(join(data, 'captures')), [], '거절된 업로드는 파일을 만들지 않음');
++
++    // 2) 정상 업로드 5장 + 중복
++    const frames = [1, 2, 3, 4, 5].map(frame => ({ frame, bytes: frame === 1 ? first : png() }));
++    const ids = [];
++    for (const { frame, bytes } of frames) { response = await upload(bytes, { 'X-Capture-Frame': String(frame) }); assert.equal(response.status, 201); const body = await response.json(); assert.equal(body.duplicate, false); ids.push(body.id); }
++    response = await upload(first, { 'X-Capture-Frame': '1' }); assert.equal(response.status, 201); assert.equal((await response.json()).duplicate, true);
++
++    // 3) DJ 화면: 목록·이미지·내려받기·ZIP
++    response = await fetch(origin + '/api/screen-capture/files', { headers }); assert.equal(response.status, 200);
++    const list = await response.json();
++    assert.equal(list.files.length, 5); assert.equal(list.usage.count, 5); assert.equal(list.files[0].nickname, '후원자★'); assert.equal(list.files[0].amount, 350);
++    assert.deepEqual(list.files.map(file => file.frame), [1, 2, 3, 4, 5]);
++    assert.equal((await fetch(origin + '/api/screen-capture/files')).status, 401, '로그인 없이 목록 불가');
++    assert.equal((await fetch(origin + '/api/screen-capture/files', { headers: { Authorization: 'Bearer ' + grant.token } })).status, 401, '캡처 토큰으로 목록 불가');
++    response = await fetch(`${origin}/api/screen-capture/files/${ids[0]}`, { headers: { Cookie } });
++    assert.equal(response.status, 200); assert.equal(response.headers.get('content-type'), 'image/png'); assert.match(response.headers.get('content-disposition'), /^inline;/); assert.equal(response.headers.get('cache-control'), 'private, no-store');
++    assert.deepEqual(Buffer.from(await response.arrayBuffer()), first);
++    response = await fetch(`${origin}/api/screen-capture/files/${ids[0]}?download=1`, { headers: { Cookie } });
++    assert.match(response.headers.get('content-disposition'), /^attachment; filename="RadioMate_350spoon_frame01_\d{14}\.png"$/);
++    assert.equal((await fetch(`${origin}/api/screen-capture/files/${ids[0]}`)).status, 401);
++    assert.equal((await fetch(`${origin}/api/screen-capture/files/${'f'.repeat(24)}`, { headers: { Cookie } })).status, 404);
++    response = await fetch(`${origin}/api/screen-capture/zip/${'e'.repeat(64)}`, { headers: { Cookie } });
++    assert.equal(response.status, 200); assert.equal(response.headers.get('content-type'), 'application/zip'); assert.match(response.headers.get('content-disposition'), /^attachment; filename="RadioMate-\d{4}-\d{2}-\d{2}-350spoon\.zip"$/);
++    const zip = Buffer.from(await response.arrayBuffer()); assert.equal(zip.readUInt32LE(0), 0x04034b50); assert.equal(zip.readUInt16LE(zip.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06])) + 10), 5);
++    assert.equal((await fetch(`${origin}/api/screen-capture/zip/nothing`, { headers: { Cookie } })).status, 404);
++
++    // 4) 삭제는 로그인 + CSRF가 있어야 합니다
++    assert.equal((await fetch(origin + '/api/screen-capture/files/delete', { method: 'POST', headers: { Cookie, 'Content-Type': 'application/json' }, body: JSON.stringify({ ids: [ids[1]] }) })).status, 403, 'CSRF 없음');
++    assert.equal((await fetch(origin + '/api/screen-capture/files/delete', { method: 'POST', headers: { Authorization: 'Bearer ' + grant.token, 'Content-Type': 'application/json' }, body: JSON.stringify({ all: true }) })).status, 401, '캡처 토큰으로 삭제 불가');
++    assert.equal((await fetch(origin + '/api/screen-capture/files/delete', { method: 'POST', headers, body: JSON.stringify({}) })).status, 400);
++    assert.equal((await (await fetch(origin + '/api/screen-capture/files/delete', { method: 'POST', headers, body: JSON.stringify({ ids: [ids[1], 'zz'] }) })).json()).removed, 1);
++    assert.equal((await (await fetch(origin + '/api/screen-capture/files', { headers })).json()).files.length, 4);
++
++    // 5) 연결을 다시 발급하면 예전 토큰으로는 더 올릴 수 없지만, 이미 보관된 캡처는 그대로입니다.
++    const rotated = await (await fetch(origin + '/api/screen-capture', { method: 'POST', headers, body: '{"action":"issue"}' })).json();
++    assert.equal((await upload(png(), { 'X-Capture-Frame': '2' })).status, 401, '예전 토큰은 만료');
++    assert.equal((await upload(png(), { 'X-Capture-Frame': '2' }, rotated.token)).status, 201);
++    assert.equal((await (await fetch(origin + '/api/screen-capture/files', { headers })).json()).files.length, 5);
++    assert.equal((await (await fetch(origin + '/api/screen-capture/files/delete', { method: 'POST', headers, body: JSON.stringify({ all: true }) })).json()).removed, 5);
++    assert.deepEqual((await (await fetch(origin + '/api/screen-capture/files', { headers })).json()).files, []);
++
++    // 6) 방송 계정을 삭제하면 서버에 보관된 캡처 파일도 함께 지워집니다.
++    assert.equal((await upload(png(), { 'X-Capture-Frame': '3', 'X-Capture-Event': 'f'.repeat(64) }, rotated.token)).status, 201);
++    const walk = dir => readdirSync(dir, { withFileTypes: true }).flatMap(entry => entry.isDirectory() ? walk(join(dir, entry.name)) : [join(dir, entry.name)]);
++    assert.equal(walk(join(data, 'captures')).length, 1);
++    assert.equal((await fetch(origin + '/api/account-delete', { method: 'POST', headers, body: JSON.stringify({ confirm: '방송 데이터 영구 삭제' }) })).status, 200);
++    assert.equal(walk(join(data, 'captures')).length, 0, '계정 삭제 뒤에는 PNG 파일이 남지 않음');
++  } finally {
++    const exited = new Promise(resolve => proc.once('exit', resolve)); proc.kill(); await exited; stream?.destroy(); mock.closeAllConnections(); await new Promise(resolve => mock.close(resolve)); rmSync(data, { recursive: true, force: true });
++  }
++});
+diff --git a/test/capture-upload-worker.test.mjs b/test/capture-upload-worker.test.mjs
+new file mode 100644
+index 0000000..3202203
+--- /dev/null
++++ b/test/capture-upload-worker.test.mjs
+@@ -0,0 +1,110 @@
++// 확장 기능 1.2.0: 찍은 화면을 서버에 올리는 동작(헤더·순서·재시도·실패 안내)과 저장 방식 선택(이 PC / 서버)을 가짜 브라우저 API로 검사합니다.
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import { ORIGIN } from '../extensions/donation-capture/policy.mjs';
++
++test('확장 기능이 후원 화면을 이 PC에 저장하고 서버에도 올리며, 저장 방식 선택과 업로드 실패 안내가 동작합니다', { timeout: 90000 }, async () => {
++  const originalChrome = globalThis.chrome, originalFetch = globalThis.fetch, state = {}, downloads = [], uploads = [];
++  let listener, eventsToServe = [], relayCalls = 0, uploadScript = () => ({ ok: true, status: 201 }), inFlight = 0, maxInFlight = 0;
++  const eventSource = () => ({ addListener() {} }), url = 'https://www.spooncast.net/kr/live/@test';
++  let frameNumber = 0;
++  globalThis.chrome = {
++    tabs: { onActivated: eventSource(), onUpdated: eventSource(), onRemoved: eventSource(), query: async () => [{ id: 1, windowId: 2, url }], get: async () => ({ id: 1, windowId: 2, url, active: true }), captureVisibleTab: async () => 'data:image/png;base64,MOCK_FRAME_' + (++frameNumber) },
++    windows: { get: async () => ({ state: 'normal' }) },
++    storage: { local: { setAccessLevel: async () => {}, get: async () => structuredClone(state), set: async update => Object.assign(state, structuredClone(update)), remove: async key => { delete state[key]; } } },
++    scripting: { executeScript: async () => [] },
++    downloads: { download: async options => { downloads.push(options); return downloads.length; }, search: async () => [{ state: 'complete' }], onChanged: eventSource() },
++    runtime: { id: 'test-extension', getURL: path => 'chrome-extension://test-extension/' + path, onMessage: { addListener: handler => { listener = handler; } } },
++  };
++  globalThis.fetch = async (request, options = {}) => {
++    if (request.startsWith('data:')) return { blob: async () => new Blob([request]) };
++    if (request === ORIGIN + '/api/screen-capture/upload') {
++      inFlight++; maxInFlight = Math.max(maxInFlight, inFlight);
++      try {
++        await new Promise(resolve => setTimeout(resolve, 40));
++        const blob = options.body, text = await blob.text();
++        const entry = { options, text, index: uploads.length };
++        uploads.push(entry);
++        const outcome = uploadScript(entry);
++        if (outcome instanceof Error) throw outcome;
++        return outcome;
++      } finally { inFlight--; }
++    }
++    assert.ok(request.startsWith(ORIGIN + '/api/screen-capture/events?after='));
++    relayCalls++;
++    const events = eventsToServe; eventsToServe = [];
++    return { ok: true, json: async () => ({ dj: 'DJ', expiresAt: Date.now() + 3600000, cursor: relayCalls * 10, events }) };
++  };
++  try {
++    await import('../extensions/donation-capture/worker.mjs');
++    const popup = () => ({ url: chrome.runtime.getURL('popup.html') });
++    const send = (message, sender = popup()) => new Promise(resolve => listener(message, { id: 'test-extension', ...sender }, resolve));
++    const donate = id => { eventsToServe = [{ id, sequence: 1, time: Date.now(), nickname: '후원자★', amount: 350 }]; };
++    const settle = async () => { for (let i = 0; i < 80 && (inFlight || state.uploadReport === undefined); i++) await new Promise(resolve => setTimeout(resolve, 50)); await new Promise(resolve => setTimeout(resolve, 150)); };
++
++    // 0) 저장 방식 설정: 기본은 둘 다 켬, 둘 다 끄거나 잘못된 값은 거절, 팝업만 바꿀 수 있음
++    assert.deepEqual((await send({ type: 'state' })).options, { local: true, upload: true });
++    for (const bad of [{ local: false, upload: false }, { local: 'yes', upload: true }, { local: true }]) assert.equal((await send({ type: 'options', ...bad })).ok, false, JSON.stringify(bad));
++    assert.equal((await send({ type: 'options', local: false, upload: true }, { tab: { id: 1 }, url })).ok, false, '웹 페이지는 저장 방식을 바꿀 수 없음');
++    assert.equal(state.options, undefined);
++
++    // 연결(이전 후원은 기준선으로 보고 캡처하지 않음)
++    assert.equal((await send({ type: 'connect', confirmed: true, config: { origin: ORIGIN, token: 'A'.repeat(43) } })).ok, true);
++    assert.equal(uploads.length, 0); assert.equal(downloads.length, 0);
++
++    // 1) 기본(이 PC + 서버): 5장이 저장되고 5장이 서버로 올라가며, 업로드는 한 장씩 차례로 진행
++    donate('event-one');
++    assert.equal((await send({ type: 'capture-tick' }, { tab: { id: 1 } })).ok, true);
++    await settle();
++    assert.equal(downloads.length, 5); assert.equal(uploads.length, 5);
++    assert.equal(maxInFlight, 1, '업로드는 한 번에 한 장씩');
++    uploads.forEach((entry, i) => {
++      const headers = entry.options.headers;
++      assert.equal(entry.options.method, 'POST'); assert.equal(entry.options.credentials, 'omit');
++      assert.equal(headers.Authorization, 'Bearer ' + 'A'.repeat(43)); assert.equal(headers['Content-Type'], 'image/png');
++      assert.equal(headers['X-Capture-Event'], 'event-one'); assert.equal(headers['X-Capture-Frame'], String(i + 1)); assert.equal(headers['X-Capture-Amount'], '350');
++      assert.ok(Math.abs(Number(headers['X-Capture-Time']) - Date.now()) < 15000);
++      assert.equal(decodeURIComponent(headers['X-Capture-Nick']), '후원자★'); assert.doesNotMatch(headers['X-Capture-Nick'], /[^\x20-\x7e]/, '헤더에는 ASCII만');
++      assert.equal(entry.text, 'data:image/png;base64,MOCK_FRAME_' + (i + 1), '찍은 화면 그대로 올림');
++    });
++    assert.deepEqual([state.uploadReport.ok, state.uploadReport.fail], [5, 0]); assert.equal(state.uploadReport.last, '서버에 보관했습니다.');
++    assert.match(state.report.text, /PNG 저장 완료/);
++
++    // 2) 서버에만 보관(이 PC 저장 끔): 다운로드 없이 5장 업로드
++    assert.equal((await send({ type: 'options', local: false, upload: true })).ok, true);
++    const downloadsBefore = downloads.length, uploadsBefore = uploads.length;
++    donate('event-two');
++    await send({ type: 'capture-tick' }, { tab: { id: 1 } }); await new Promise(resolve => setTimeout(resolve, 300));
++    assert.equal(downloads.length, downloadsBefore, '이 PC에는 저장하지 않음'); assert.equal(uploads.length - uploadsBefore, 5);
++    assert.equal(state.report.kind, 'captured'); assert.match(state.report.text, /캡처 완료.*서버 업로드/);
++    await settle();
++
++    // 3) 이 PC에만 저장(서버 업로드 끔)
++    assert.equal((await send({ type: 'options', local: true, upload: false })).ok, true);
++    const d3 = downloads.length, u3 = uploads.length;
++    donate('event-three');
++    await send({ type: 'capture-tick' }, { tab: { id: 1 } });
++    assert.equal(downloads.length - d3, 5); assert.equal(uploads.length, u3, '서버에는 올리지 않음');
++    assert.match((await send({ type: 'state' })).options ? JSON.stringify((await send({ type: 'state' })).options) : '', /"upload":false/);
++
++    // 4) 업로드 실패 안내: 장마다 다른 응답 — 1장 성공, 2장 네트워크 오류(한 번 재시도 후 성공), 3장 보관 폴더 없음, 4장 한도 초과, 5장 만료
++    assert.equal((await send({ type: 'options', local: true, upload: true })).ok, true);
++    await chrome.storage.local.remove('uploadReport');
++    const framesSeen = new Map(); let thrown = false;
++    uploadScript = entry => {
++      const frame = Number(entry.options.headers['X-Capture-Frame']), n = (framesSeen.get(frame) || 0) + 1; framesSeen.set(frame, n);
++      if (frame === 2 && n === 1) { thrown = true; return new Error('network down'); }
++      return { 1: { ok: true, status: 201 }, 2: { ok: true, status: 201 }, 3: { ok: false, status: 503 }, 4: { ok: false, status: 429 }, 5: { ok: false, status: 401 } }[frame];
++    };
++    const d4 = downloads.length, u4 = uploads.length;
++    donate('event-four');
++    await send({ type: 'capture-tick' }, { tab: { id: 1 } });
++    for (let i = 0; i < 80 && (state.uploadReport?.ok || 0) + (state.uploadReport?.fail || 0) < 5; i++) await new Promise(resolve => setTimeout(resolve, 50));
++    assert.equal(downloads.length - d4, 5, '업로드가 실패해도 이 PC 저장은 그대로');
++    assert.ok(thrown); assert.equal(framesSeen.get(2), 2, '네트워크 오류는 한 번 다시 시도');
++    assert.equal(framesSeen.get(3), 1); assert.equal(framesSeen.get(4), 1); assert.equal(framesSeen.get(5), 1, '503·429·401은 다시 시도하지 않음');
++    assert.equal(uploads.length - u4, 6);
++    assert.deepEqual([state.uploadReport.ok, state.uploadReport.fail], [2, 3]);
++    assert.match(state.uploadReport.last, /연결이 만료·해제/, '마지막 오류(만료)가 안내로 남음');
++  } finally { globalThis.chrome = originalChrome; globalThis.fetch = originalFetch; }
++});
+diff --git a/test/screen-capture-worker.test.mjs b/test/screen-capture-worker.test.mjs
+index 7e2864a..2ddf02a 100644
+--- a/test/screen-capture-worker.test.mjs
++++ b/test/screen-capture-worker.test.mjs
+@@ -16,6 +16,9 @@ test('extension worker routes manual tests and donation batches through mocked b
+   runtime:{id:'test-extension',getURL:path=>'chrome-extension://test-extension/'+path,onMessage:{addListener:handler=>{listener=handler;}}}
+  };
+  globalThis.fetch=async(request,options)=>{
++  // 서버 업로드(1.2.0): 찍은 화면(data URL)을 읽고 업로드 주소로 보냅니다. 이 시험은 업로드 자체는 다른 파일에서 자세히 검사합니다.
++  if(request.startsWith('data:'))return {blob:async()=>new Blob(['png'])};
++  if(request===ORIGIN+'/api/screen-capture/upload')return {ok:true,status:201};
+   assert.ok(request.startsWith(ORIGIN+'/api/screen-capture/events?after='));assert.equal(options.credentials,'omit');assert.match(options.headers.Authorization,/^Bearer A{43}$/);
+   relayCalls++;
+   return {ok:true,json:async()=>({dj:'DJ',expiresAt:Date.now()+3600000,cursor:relayCalls===1?20:22,events:relayCalls===2?[{id:'event-a',sequence:21,time:Date.now(),nickname:'첫번째',amount:10},{id:'event-b',sequence:22,time:Date.now(),nickname:'두번째',amount:30}]:[]})};
+diff --git a/zip-store.mjs b/zip-store.mjs
+new file mode 100644
+index 0000000..e2f06c3
+--- /dev/null
++++ b/zip-store.mjs
+@@ -0,0 +1,26 @@
++// 압축 없이 파일을 묶는 간단한 ZIP 만들기입니다. (PNG는 이미 압축된 형식이라 다시 압축해도 크기가 거의 줄지 않습니다)
++// 외부 라이브러리 없이 CRC32를 직접 계산하고, 한글 파일 이름이 깨지지 않도록 UTF-8 이름 표시(비트 11)를 켭니다.
++const TABLE=new Uint32Array(256).map((_,n)=>{let c=n;for(let k=0;k<8;k++)c=c&1?0xedb88320^(c>>>1):c>>>1;return c>>>0;});
++export function crc32(buffer){let c=0xffffffff;for(const byte of buffer)c=TABLE[(c^byte)&0xff]^(c>>>8);return (c^0xffffffff)>>>0;}
++function dosTime(date){return {time:(date.getHours()<<11)|(date.getMinutes()<<5)|(date.getSeconds()>>1),date:((Math.max(1980,date.getFullYear())-1980)<<9)|((date.getMonth()+1)<<5)|date.getDate()};}
++// entries: [{name:'frame01.png', data:Buffer, date?:Date}] → ZIP 파일 내용(Buffer)
++export function buildZip(entries,now=new Date()){
++  if(!Array.isArray(entries)||!entries.length||entries.length>65000)throw Error('ZIP에 넣을 파일 수가 올바르지 않습니다.');
++  const parts=[],central=[];let offset=0;
++  for(const entry of entries){
++    const name=Buffer.from(String(entry.name),'utf8'),data=Buffer.isBuffer(entry.data)?entry.data:Buffer.from(entry.data),crc=crc32(data),stamp=dosTime(entry.date||now);
++    if(data.length>0xfffffffe||name.length>0xffff)throw Error('ZIP에 넣기에는 파일이 너무 큽니다.');
++    const local=Buffer.alloc(30);
++    local.writeUInt32LE(0x04034b50,0);local.writeUInt16LE(20,4);local.writeUInt16LE(0x0800,6);local.writeUInt16LE(0,8);local.writeUInt16LE(stamp.time,10);local.writeUInt16LE(stamp.date,12);
++    local.writeUInt32LE(crc,14);local.writeUInt32LE(data.length,18);local.writeUInt32LE(data.length,22);local.writeUInt16LE(name.length,26);local.writeUInt16LE(0,28);
++    parts.push(local,name,data);
++    const head=Buffer.alloc(46);
++    head.writeUInt32LE(0x02014b50,0);head.writeUInt16LE(20,4);head.writeUInt16LE(20,6);head.writeUInt16LE(0x0800,8);head.writeUInt16LE(0,10);head.writeUInt16LE(stamp.time,12);head.writeUInt16LE(stamp.date,14);
++    head.writeUInt32LE(crc,16);head.writeUInt32LE(data.length,20);head.writeUInt32LE(data.length,24);head.writeUInt16LE(name.length,28);head.writeUInt16LE(0,30);head.writeUInt16LE(0,32);head.writeUInt16LE(0,34);head.writeUInt16LE(0,36);head.writeUInt32LE(0,38);head.writeUInt32LE(offset,42);
++    central.push(head,name);
++    offset+=30+name.length+data.length;
++  }
++  const centralSize=central.reduce((sum,part)=>sum+part.length,0),end=Buffer.alloc(22);
++  end.writeUInt32LE(0x06054b50,0);end.writeUInt16LE(0,4);end.writeUInt16LE(0,6);end.writeUInt16LE(entries.length,8);end.writeUInt16LE(entries.length,10);end.writeUInt32LE(centralSize,12);end.writeUInt32LE(offset,16);end.writeUInt16LE(0,20);
++  return Buffer.concat([...parts,...central,end]);
++}

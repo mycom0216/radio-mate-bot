@@ -1,0 +1,145 @@
+diff --git a/README.md b/README.md
+index 70368f5..6775fcc 100644
+--- a/README.md
++++ b/README.md
+@@ -119,7 +119,7 @@ PC·모바일 최초 연결은 `/invite`에서 시작합니다. 이 화면에는
+ 
+ ## 명령어 없이 대화하기
+ 
+-청취자가 `!` 없이 그냥 말해도 봇이 대답합니다. 관리 메뉴 **자동채팅 → 청취자와 명령어 없이 대화**에서 방식·봇 이름·말투를 정합니다. 기본은 **모든 채팅에 대답**입니다(`!대화` 없이 평범한 말에도 자연스럽게 답하고, 예전에 저장된 방은 한 번만 이 방식으로 바뀌며 이후 DJ가 고른 방식은 유지됩니다). 인사·질문·감정 표현·날씨·맛집에만 먼저 답하는 **자유 대화**, 부르면 대답, 끄기도 고를 수 있습니다.
++청취자가 `!` 없이 그냥 말해도 봇이 대답합니다. 관리 메뉴 **자동채팅 → 청취자와 명령어 없이 대화**에서 방식·봇 이름·말투를 정합니다. 기본은 **모든 채팅에 대답**입니다(`!대화` 없이 평범한 말에도 자연스럽게 답하고, 예전에 저장된 방은 한 번만 이 방식으로 바뀌며 이후 DJ가 고른 방식은 유지됩니다). 인사·질문·감정 표현·날씨·맛집에만 먼저 답하는 **자유 대화**, 부르면 대답, 끄기도 고를 수 있습니다. **DJ 본인(방 주인 계정)의 채팅**에는 봇의 답변이 DJ 계정으로 되돌아오기 때문에(막지 않으면 봇이 자기 말에 계속 대답할 수 있음) 끼어들지 않습니다. 다만 DJ가 봇 이름(메이트·라메·라디오메이트 또는 설정한 이름)을 직접 부른 100자 이하의 말에는 대답합니다(`자동채팅 → 청취자와 명령어 없이 대화`의 「DJ 본인이 봇 이름을 부르면 대답」, 기본 켜짐). 방금 봇이 보낸 문구와 같은 말은 3분 동안 되돌아온 답변으로 보고 무시합니다. 이름 없이 DJ가 한 말(예: `야`, `반응`)에는 대답하지 않으므로, 모든 채팅 대화를 시험하려면 청취자 계정이나 로컬 테스트 화면을 쓰세요.
+ 
+ | 방식 | 동작 |
+ |---|---|
+diff --git a/core.mjs b/core.mjs
+index 6901b4a..506bc8f 100644
+--- a/core.mjs
++++ b/core.mjs
+@@ -1,6 +1,6 @@
+ import {setAutomation} from './automation.mjs';
+ import {assistantRequest} from './lifestyle.mjs';
+-import {Conversation,squash} from './converse.mjs';
++import {Conversation,squash,callsBot,botNames} from './converse.mjs';
+ import {diningQuery,diningPrompt,normalizeCommand} from './dining.mjs';
+ import {travelKinds,travelQuery,travelPrompt} from './travel.mjs';
+ import {DEFAULT_CHARGE_NOTICE,LEGACY_CHARGE_NOTICE,spoonChargeReply} from './public/spoon-charge.mjs';
+@@ -421,8 +421,11 @@ export class Engine {
+   async naturalReply(roomId,event,r,text,now){
+     const s=r?.settings,user=event.user?.id;
+     if(!this.lifestyle||!s||!user||!text||s.chatMode==='off'||typeof event.id!=='string')return null;
+-    // DJ 본인과 봇이 DJ 계정으로 보낸 답변(되돌아온 것)에는 끼어들지 않습니다. 이미 처리한 이벤트도 다시 AI를 부르지 않습니다.
+-    if(event.isDj===true||String(user)===String(roomId)||this.isBotEcho(roomId,text,now))return null;
++    // DJ 본인과 봇이 DJ 계정으로 보낸 답변(되돌아온 것)에는 기본적으로 끼어들지 않습니다. (봇 답변이 DJ 계정으로 되돌아오기 때문에, 막지 않으면 봇이 자기 말에 계속 대답할 수 있음)
++    // 다만 DJ가 봇 이름을 직접 부른 짧은 말(예: "라메야 안녕")에는 대답합니다. (설정 chatDjCall, 기본 켜짐) 이미 처리한 이벤트도 다시 AI를 부르지 않습니다.
++    const fromDj=event.isDj===true||String(user)===String(roomId);
++    if(fromDj&&!(s.chatDjCall&&[...text].length<=100&&callsBot(squash(text).toLowerCase(),botNames(s))))return null;
++    if(this.isBotEcho(roomId,text,now))return null; // 방금 봇이 보낸 문구와 같으면(되돌아온 답변) 무시
+     if(keywordMatches(s,text))return null; // DJ가 만든 키워드 응답이 우선
+     // 스푼 채팅은 답장이 8개 이상 밀려 있으면 AI도 부르지 않고 건너뜁니다. (쓸모없는 호출과 도배 방지)
+     if(event.delivery&&this.replyQueueFull(roomId))return null;
+diff --git a/extras.mjs b/extras.mjs
+index b31f537..415a84a 100644
+--- a/extras.mjs
++++ b/extras.mjs
+@@ -1,5 +1,5 @@
+ import {defaultQuizQuestions} from './quiz.mjs';
+-export function extraDefaults(){return {affinityNotices:true,listenRewards:true,listenMinutes:5,listenTickets:1,listenDailyCap:100,rps:false,dice:false,numberGuess:false,quiz:false,autoQuizEnabled:false,autoQuizMinutes:10,quizExp:50,quizTickets:1,quizExpChance:50,quizMinutes:30,quizQuestions:defaultQuizQuestions(),autoReplies:[],autoChatEnabled:false,autoChatMode:'sequential',autoChatMinutes:10,autoChatMessages:['방송에 오신 여러분, 반갑습니다! 명령어는 !도움말로 확인하세요.'],chatMode:'all',chatAllApplied:true,chatName:'메이트',chatPersona:''};}
++export function extraDefaults(){return {affinityNotices:true,listenRewards:true,listenMinutes:5,listenTickets:1,listenDailyCap:100,rps:false,dice:false,numberGuess:false,quiz:false,autoQuizEnabled:false,autoQuizMinutes:10,quizExp:50,quizTickets:1,quizExpChance:50,quizMinutes:30,quizQuestions:defaultQuizQuestions(),autoReplies:[],autoChatEnabled:false,autoChatMode:'sequential',autoChatMinutes:10,autoChatMessages:['방송에 오신 여러분, 반갑습니다! 명령어는 !도움말로 확인하세요.'],chatMode:'all',chatAllApplied:true,chatDjCall:true,chatName:'메이트',chatPersona:''};}
+ export function normalizeExtras(settings){
+   // 이 기능이 생기기 전에 저장된 방은 한 번만 '모든 채팅에 대답'으로 바꿉니다. (이후에 DJ가 고른 방식은 그대로 유지)
+   if(settings.chatAllApplied===undefined){if(settings.chatMode===undefined||settings.chatMode==='auto')settings.chatMode='all';settings.chatAllApplied=true;}
+@@ -24,6 +24,7 @@ export function validateExtras(s){
+   if(typeof s.chatName==='string')s.chatName=s.chatName.trim();
+   if(!['off','call','auto','all'].includes(s.chatMode))throw Error('대화 방식은 끄기·부르면 대답·자유 대화·모든 채팅에 대답 중에서 선택하세요.');
+   if(typeof s.chatAllApplied!=='boolean')throw Error('대화 방식 이전 설정 값이 올바르지 않습니다.');
++  if(typeof s.chatDjCall!=='boolean')throw Error('DJ가 봇 이름을 부르면 대답하는 설정은 켬/끔이어야 합니다.');
+   if(typeof s.chatName!=='string'||!/^[^\s@!"'`<>]{2,12}$/u.test(s.chatName))throw Error('봇 이름은 공백 없이 2~12자로 입력하세요.');
+   if(typeof s.chatPersona!=='string'||[...s.chatPersona].length>200)throw Error('말투·분위기 설명은 200자 이하로 입력하세요.');
+   if(!Array.isArray(s.autoReplies)||s.autoReplies.length>30)throw Error('키워드 응답은 최대 30개입니다.');
+diff --git a/public/extra-ui.mjs b/public/extra-ui.mjs
+index 52b3412..e55a7ad 100644
+--- a/public/extra-ui.mjs
++++ b/public/extra-ui.mjs
+@@ -3,7 +3,7 @@ export function createExtraUI({card,toggle,field,saveButton,table,empty,esc}){
+   function quizBank(s){return `<details id="quiz-bank" class="card quiz-bank"><summary>퀴즈 문제은행 <span class="count">${s.quizQuestions.length} / 100문제</span></summary><p class="small">분류는 초성 옆 힌트로 표시하고, 뜻은 정답 공개 시 표시합니다. 여러 인정 정답은 쉼표로 구분합니다.</p><div class="actions"><button data-action="add-quiz">+ 퀴즈 문제 추가</button></div>${s.quizQuestions.length?table(['문제·힌트·뜻','인정 정답','관리'],s.quizQuestions.map((q,i)=>`<tr data-quiz-row="${i}"><td><label>문제<textarea data-quiz="question" rows="2" maxlength="200" aria-label="퀴즈 문제 ${i+1}">${esc(q.question)}</textarea></label><label>분류 힌트<input data-quiz="category" maxlength="40" aria-label="퀴즈 분류 ${i+1}" value="${esc(q.category||'')}"></label><label>정답의 뜻<textarea data-quiz="meaning" rows="2" maxlength="200" aria-label="퀴즈 뜻 ${i+1}">${esc(q.meaning||'')}</textarea></label></td><td><input data-quiz="answers" maxlength="809" value="${esc(q.answers.join(', '))}" aria-label="퀴즈 정답 ${i+1}" placeholder="학교"></td><td><button data-delete-quiz="${i}">삭제</button></td></tr>`)):empty('문제를 등록하고 퀴즈를 켜 주세요.')}${saveButton()}</details>`;}
+   function talk(s){
+     const mode=(value,label)=>`<option value="${value}" ${s.chatMode===value?'selected':''}>${label}</option>`;
+-    return card('청취자와 명령어 없이 대화',`<p class="small">청취자가 !명령어(!대화 포함) 없이 그냥 말해도 봇이 자연스럽게 대답합니다. 기본인 <b>모든 채팅에 대답</b>은 평범한 말에도 답하므로 AI 사용량이 많고(방송당 하루 기본 300회 · 서버의 AI_DAILY_LIMIT), 한도가 차면 기본 대답으로 이어갑니다. "이번주 전국날씨", "광주 맛집 추천해줘" 같은 질문은 바로 알려주고, 인사·고민·잡담은 OpenAI 키가 있으면 AI로, 없으면 기본 대답으로 이어갑니다. DJ 본인의 채팅에는 끼어들지 않고, 같은 사람이 도배하지 못하게 횟수를 제한합니다.</p><div class="fields"><label class="field">대화 방식<select data-field="chatMode">${mode('all','모든 채팅에 대답 — 청취자의 평범한 말에도 자연스럽게 (AI 사용량 많음)')}${mode('auto','자유 대화 — 인사·질문·날씨·맛집에 먼저 대답')}${mode('call','부르면 대답 — 이름을 부르거나 이어 말할 때만')}${mode('off','끄기 — 명령어에만 반응')}</select></label>${field('봇 이름 (부르는 말, 공백 없이 2~12자)','chatName',s.chatName,'text')}</div><label class="field">말투·분위기 (선택, 200자 이내)<textarea data-field="chatPersona" rows="3" maxlength="200" aria-label="말투·분위기" placeholder="예: 장난기 많은 막내 동생처럼 귀엽고 밝게 말해요">${esc(s.chatPersona)}</textarea></label><p class="small">조용 모드에서는 대답하지 않습니다. 키워드 자동응답이 먼저 적용되고, 퀴즈 정답은 정답 처리가 먼저입니다. <strong>AI 대화를 쓰면 대화 상대의 닉네임·보낸 메시지·재생 중인 곡명·위 말투 설명이 OpenAI로 전송됩니다.</strong> 방송당 하루 호출 한도(기본 300회, 서버의 AI_DAILY_LIMIT)를 쓰며, 한도가 차거나 키가 없으면 기본 대답으로 이어갑니다.</p>${saveButton()}`);
++    return card('청취자와 명령어 없이 대화',`<p class="small">청취자가 !명령어(!대화 포함) 없이 그냥 말해도 봇이 자연스럽게 대답합니다. 기본인 <b>모든 채팅에 대답</b>은 평범한 말에도 답하므로 AI 사용량이 많고(방송당 하루 기본 300회 · 서버의 AI_DAILY_LIMIT), 한도가 차면 기본 대답으로 이어갑니다. "이번주 전국날씨", "광주 맛집 추천해줘" 같은 질문은 바로 알려주고, 인사·고민·잡담은 OpenAI 키가 있으면 AI로, 없으면 기본 대답으로 이어갑니다. DJ 본인의 채팅에는 끼어들지 않고(봇 답변이 DJ 계정으로 되돌아오기 때문), DJ가 봇 이름을 직접 부를 때만 대답합니다. 같은 사람이 도배하지 못하게 횟수를 제한합니다.</p><div class="fields"><label class="field">대화 방식<select data-field="chatMode">${mode('all','모든 채팅에 대답 — 청취자의 평범한 말에도 자연스럽게 (AI 사용량 많음)')}${mode('auto','자유 대화 — 인사·질문·날씨·맛집에 먼저 대답')}${mode('call','부르면 대답 — 이름을 부르거나 이어 말할 때만')}${mode('off','끄기 — 명령어에만 반응')}</select></label>${field('봇 이름 (부르는 말, 공백 없이 2~12자)','chatName',s.chatName,'text')}</div>${toggle('chatDjCall','DJ 본인이 봇 이름을 부르면 대답 (예: "라메야 안녕" · 이름을 부르지 않은 DJ 채팅에는 끼어들지 않음)')}<label class="field">말투·분위기 (선택, 200자 이내)<textarea data-field="chatPersona" rows="3" maxlength="200" aria-label="말투·분위기" placeholder="예: 장난기 많은 막내 동생처럼 귀엽고 밝게 말해요">${esc(s.chatPersona)}</textarea></label><p class="small">조용 모드에서는 대답하지 않습니다. 키워드 자동응답이 먼저 적용되고, 퀴즈 정답은 정답 처리가 먼저입니다. <strong>AI 대화를 쓰면 대화 상대의 닉네임·보낸 메시지·재생 중인 곡명·위 말투 설명이 OpenAI로 전송됩니다.</strong> 방송당 하루 호출 한도(기본 300회, 서버의 AI_DAILY_LIMIT)를 쓰며, 한도가 차거나 키가 없으면 기본 대답으로 이어갑니다.</p>${saveButton()}`);
+   }
+   function autoChat(s){return `<div class="stack" style="margin-bottom:20px">${talk(s)}</div><div class="grid two">${card('주기 자동채팅',`${toggle('autoChatEnabled','주기 채팅 사용')}<div class="fields">${field('발송 간격 (분)','autoChatMinutes')}<label class="field">문구 선택 방식<select data-field="autoChatMode"><option value="sequential" ${s.autoChatMode==='sequential'?'selected':''}>등록 순서대로</option><option value="random" ${s.autoChatMode==='random'?'selected':''}>무작위</option></select></label></div><label class="field">발송 문구 — 한 줄에 하나<textarea id="auto-chat-messages" aria-label="발송 문구" rows="7">${esc(s.autoChatMessages.join('\n'))}</textarea></label><p class="small">각 200자, 최대 30개입니다. 날씨는 {브리핑 서울} · {날씨 부산} · {우산 서울} · {미세먼지 서울} · {전국날씨}처럼 쓰면 보낼 때 실시간 정보로 바뀝니다(방송 시작 안내·공지 문구에도 됩니다). 방송 중에만 보내며 조용 모드·전체 응답 간격을 적용합니다. 프로그램 소개·기존 자동 안내와 별도로 작동합니다.</p>${saveButton()}`)}${card('키워드 자동응답 안내','<ol class="list"><li>키워드와 응답 문구를 작성하세요.</li><li>정확히 일치 / 문장에 포함 중 하나를 선택하세요.</li><li>{name}은 청취자 닉네임으로 바뀝니다.</li><li>위에서부터 확인해 한 문장에 한 번만 응답합니다.</li><li>기본 명령어가 우선이며, 규칙별 대기시간은 방송 전체에 적용됩니다.</li></ol><p class="small">프로필 생성 없이도 응답을 받을 수 있습니다. 테스트 메뉴에서 일반 문장도 전송해 보세요.</p>')}</div><section class="card" style="margin-top:20px"><div class="section-head"><h2>키워드 응답 규칙</h2><button data-action="add-reply">+ 키워드 추가</button></div>${s.autoReplies.length?table(['사용','키워드','일치 방식','응답 문구','대기 (초)',''],s.autoReplies.map((r,i)=>`<tr data-reply-row="${i}"><td><input data-reply="enabled" type="checkbox" ${r.enabled?'checked':''} aria-label="키워드 응답 사용"></td><td><input data-reply="keyword" value="${esc(r.keyword)}" maxlength="50" aria-label="응답 키워드"></td><td><select data-reply="match" aria-label="키워드 일치 방식"><option value="contains" ${r.match==='contains'?'selected':''}>포함</option><option value="exact" ${r.match==='exact'?'selected':''}>정확히 일치</option></select></td><td><input data-reply="text" value="${esc(r.text)}" maxlength="200" class="reply-text" aria-label="키워드 응답 문구"></td><td><input data-reply="cooldown" type="number" min="1" max="3600" value="${r.cooldown}" aria-label="응답 대기시간"></td><td><button data-delete-reply="${i}">삭제</button></td></tr>`)):empty('키워드를 추가하면 채팅에 자동으로 답할 수 있습니다.')}${saveButton()}</section>`;}
+   function voice(v){if(!v)return empty('수신함을 불러오고 있습니다.');if(v.preview)return card('음성메시지 체험 안내','<p>공개 체험 공간에서는 실제 음성을 접수하지 않습니다. 스푼 DJ 계정으로 연결한 후 음성메시지 메뉴에서 접수를 시작하세요.</p>');const total=v.cards.reduce((sum,c)=>sum+c.bytes,0);return card('청취자용 음성 접수 링크',`<p class="small">팬 등록 없이 녹음하거나 파일을 보내는 별도 페이지입니다. 스푼 앱 보이스카드함에는 전달되지 않습니다.</p><span class="badge">${v.enabled?'접수 중':'접수 중지'}</span>${v.url?`<label class="field" style="margin-top:14px">청취자에게 공유할 링크<input readonly value="${esc(v.url)}" aria-label="음성 접수 링크"></label>`:''}<div class="actions"><button class="primary" data-voice-link="${v.enabled?'disable':'enable'}">${v.enabled?'접수 중지':'접수 시작·링크 만들기'}</button>${v.url?`<button data-action="copy-voice" ${v.enabled?'':'disabled'}>링크 복사</button><button data-voice-link="rotate">새 링크로 변경</button>${v.enabled?`<a href="${esc(v.url)}" target="_blank" rel="noopener noreferrer">청취자 화면 열기 ↗</a>`:''}`:''}</div><p class="small">현재 ${v.cards.length}/100개 · ${(total/1024/1024).toFixed(1)}/100 MB 보관 중입니다. 다른 기기에서 받으려면 HTTPS 서버 배포가 필요합니다. 입력 닉네임은 스푼 계정 인증 정보가 아닙니다.</p>`)+`<div class="section-head" style="margin-top:24px"><h2>받은 음성메시지 <span class="count" id="voice-unread-count">${v.cards.filter(c=>!c.is_read).length}개 안 읽음</span></h2><button data-action="voice-refresh">수신함 새로고침</button></div><div class="stack">${v.cards.length?v.cards.map(c=>`<section class="card voice-message"><div class="section-head"><div><span class="pill" data-voice-read="${c.id}">${c.is_read?'읽음':'안 읽음'}</span><h3>${esc(c.title)}</h3></div><span class="small">${new Date(c.created).toLocaleString('ko-KR',{timeZone:'Asia/Seoul'})}</span></div><p class="small">보낸 이름: ${esc(c.nickname)} · ${(c.bytes/1024/1024).toFixed(2)} MB</p><audio controls preload="none" src="/api/voice-file/${c.id}" data-voice-audio="${c.id}"></audio><div class="actions"><button data-voice-action="${c.is_read?'unread':'read'}" data-voice-id="${c.id}">${c.is_read?'안 읽음으로 표시':'읽음으로 표시'}</button><button class="danger" data-voice-action="delete" data-voice-id="${c.id}">영구 삭제</button></div></section>`).join(''):empty('아직 받은 음성메시지가 없습니다. 접수 링크를 청취자에게 공유해 보세요.')}</div>`;}
+diff --git a/test/natural-chat.test.mjs b/test/natural-chat.test.mjs
+index e8a01e3..87c634c 100644
+--- a/test/natural-chat.test.mjs
++++ b/test/natural-chat.test.mjs
+@@ -312,3 +312,45 @@ test('old rooms move to all chats once; later choices are kept',()=>{
+  assert.equal(validateSettings({...defaults(),chatMode:'all'}).chatMode,'all');
+  assert.throws(()=>validateSettings({...defaults(),chatAllApplied:'yes'}),/대화 방식/);
+ });
++
++// ───── DJ가 봇 이름을 부르면 대답 ─────
++test('the DJ gets an answer only when calling the bot by name; plain DJ chat, long text and the off switch stay silent',async()=>{
++ const t=chatRoom({chatMode:'all'});
++ const dj=(message,extra={})=>t.say(message,{user:'dj',nickname:'DJ',isDj:true,...extra});
++ // 화면 캡처처럼 DJ가 이름 없이 말한 것(야, 반응, 말)에는 대답하지 않습니다.
++ for(const plain of ['야','반응','말','야야야야야야']){t.advance(10000);assert.equal((await dj(plain)).text,null,plain);}
++ // 봇 이름(메이트·라메·라디오메이트)을 부르면 대답합니다. 방 주인 계정(user가 방 ID)도 같습니다.
++ for(const [message,user] of [['메이트야 안녕','dj'],['라메','room'],['라메야 오늘 뭐해?','room'],['라디오메이트 반가워','dj']]){t.advance(10000);const out=await dj(message,{user});assert.equal(out.text,'네, 들었어요!',message);}
++ // 이름을 불러도 100자가 넘는 긴 글에는 대답하지 않습니다.
++ t.advance(10000);assert.equal((await dj('메이트야 '+'가'.repeat(101))).text,null);
++ // 설정에서 끄면 DJ가 불러도 대답하지 않습니다.
++ t.store.transaction('room',r=>{r.settings.chatDjCall=false;});
++ t.advance(10000);assert.equal((await dj('메이트야 안녕')).text,null);
++ // 봇 이름을 직접 바꿔도 그 이름으로 부르면 대답합니다.
++ t.store.transaction('room',r=>{r.settings.chatDjCall=true;r.settings.chatName='봄이';});
++ t.advance(10000);assert.equal((await dj('봄이야 안녕')).text,'네, 들었어요!');
++});
++
++test('the bot never answers its own reply coming back through the DJ account, even when the reply contains its name',async()=>{
++ const t=chatRoom({chatMode:'all'});
++ const echo='저는 메이트예요! DJ님 방송에서 수다도 떨어요';
++ const outbox=new Outbox(t.store);outbox.enqueue('room','k1',echo,t.time());
++ t.store.db.prepare("UPDATE outbox SET status='sent' WHERE room='room'").run();
++ t.advance(5000);
++ const out=await t.say(echo,{user:'room',nickname:'DJ'});
++ assert.equal(out.text,null);assert.equal(t.calls.converse.length,0,'AI도 부르지 않음');
++ // 같은 문구를 DJ가 직접 쓴 것과 구별할 수 없으므로, 보낸 지 3분이 지나면 다시 대답할 수 있습니다.
++ t.advance(181000);
++ assert.equal((await t.say(echo,{user:'room',nickname:'DJ'})).text,'네, 들었어요!');
++});
++
++test('DJ call setting defaults on, validates and fills old rooms',()=>{
++ assert.equal(defaults().chatDjCall,true);
++ assert.throws(()=>validateSettings({...defaults(),chatDjCall:'yes'}),/DJ가 봇 이름을 부르면/);
++ assert.equal(validateSettings({...defaults(),chatDjCall:false}).chatDjCall,false);
++ const store=new Store();store.create('old','옛 방송');
++ store.db.prepare('UPDATE rooms SET data=? WHERE id=?').run(JSON.stringify((()=>{const r=store.load('old');delete r.settings.chatDjCall;return r;})()),'old');
++ assert.equal(store.load('old').settings.chatDjCall,true,'예전에 저장된 방도 DJ 호출 대답이 켜진 상태');
++ const html=createExtraUI({card:(title,body)=>body,toggle:(key,label)=>`[toggle:${key}:${label}]`,field:()=>'',saveButton:()=>'',table:()=>'',empty:()=>'',esc:v=>String(v??'')}).autoChat({...defaults()});
++ assert.match(html,/\[toggle:chatDjCall:DJ 본인이 봇 이름을 부르면 대답/);
++});
+diff --git a/test/reply-speed.test.mjs b/test/reply-speed.test.mjs
+index dafa39e..9db8653 100644
+--- a/test/reply-speed.test.mjs
++++ b/test/reply-speed.test.mjs
+@@ -114,6 +114,19 @@ test('실제 흐름: 명령 3개가 동시에 와도 모두 답하고, 후원 
+     emit('g1', 'chat', { user: { id: 'dj-speed', nickname: 'DJ' }, message: '!복권지급 구경꾼 2', sentTime: Date.now() });
+     for (let i = 0; i < 80 && !chats.some(c => /구경꾼.*복권 2장 지급/.test(c.text)); i++) await sleep(100);
+     assert.ok(chats.some(c => /🌙구경꾼ღ님 복권 2장 지급 · 보유 2장/.test(c.text)), JSON.stringify(chats.map(c => c.text)));
++    // 4) DJ 본인 계정의 채팅: 봇 이름을 부르면 대답하고, 이름 없이 말한 것에는 가만히 있습니다. (봇 답변이 DJ 계정으로 되돌아와도 꼬리를 물지 않음)
++    await sleep(1300); chats.length = 0;
++    emit('dj-plain', 'chat', { user: { id: 'dj-speed', nickname: 'DJ' }, message: '반응', sentTime: Date.now() });
++    await sleep(1800);
++    assert.equal(chats.length, 0, 'DJ가 이름 없이 한 말에는 대답하지 않음');
++    emit('dj-call', 'chat', { user: { id: 'dj-speed', nickname: 'DJ' }, message: '라메야 안녕하세요', sentTime: Date.now() });
++    for (let i = 0; i < 60 && !chats.length; i++) await sleep(100);
++    assert.equal(chats.length, 1, 'DJ가 봇 이름을 부르면 대답');
++    assert.match(chats[0].text, /반가|안녕|어서/);
++    // 봇의 답변이 DJ 계정으로 되돌아와도 다시 대답하지 않습니다.
++    emit('dj-echo', 'chat', { user: { id: 'dj-speed', nickname: 'DJ' }, message: chats[0].text, sentTime: Date.now() });
++    await sleep(1800);
++    assert.equal(chats.length, 1, '되돌아온 봇 답변에는 대답하지 않음');
+   } finally {
+     const done = proc.exitCode === null ? new Promise(resolve => proc.once('exit', resolve)) : Promise.resolve();
+     proc.kill(); await done; mock.close(); rmSync(data, { recursive: true, force: true });

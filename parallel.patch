@@ -1,0 +1,215 @@
+diff --git a/README.md b/README.md
+index eb1425e..59e4f74 100644
+--- a/README.md
++++ b/README.md
+@@ -367,7 +367,7 @@ docker compose logs -f
+ - 황금주사위 물고기를 잡으면 자동으로 1~6을 굴립니다. 기본 단가 × 눈으로 보상을 계산하며 기본 단가를 이중 지급하지 않습니다.
+ - 같은 청취자 연속 신청곡 최대 2곡. !다음곡은 조회 전용.
+ - 명령어 기본 대기시간 20초(DJ 수정), 방송 응답 간격 기본 3초. 게임 기본 OFF, 조용 모드 제공.
+-- **응답 속도**: 스푼 채팅 명령은 방송 응답 간격(기본 3초) 안에 들어와도 **버리지 않고 전송 대기열에 쌓아** 간격만 지켜 차례로 보냅니다(예전에는 간격 안의 명령이 무시되었습니다). 후원 감사 인사·보상·대결 결과처럼 한 번에 여러 메시지가 나갈 때도 5초씩 미루지 않고 간격 뒤에 바로 이어서 보냅니다. 대기열에 8개 이상 밀리면 새 명령은 잠시 건너뜁니다. 간격은 **운영 설정 → 방송 전체 응답 최소 간격**에서 줄일 수 있지만, 너무 짧으면 스푼 채팅 제한에 걸릴 수 있습니다.
++- **응답 속도**: 스푼 채팅 명령은 방송 응답 간격(기본 3초) 안에 들어와도 **버리지 않고 전송 대기열에 쌓아** 간격만 지켜 차례로 보냅니다(예전에는 간격 안의 명령이 무시되었습니다). 후원 감사 인사·보상·대결 결과처럼 한 번에 여러 메시지가 나갈 때도 5초씩 미루지 않고 간격 뒤에 바로 이어서 보냅니다. 대기열에 8개 이상 밀리면 새 명령은 잠시 건너뜁니다. 간격은 **운영 설정 → 방송 전체 응답 최소 간격**에서 줄일 수 있지만, 너무 짧으면 스푼 채팅 제한에 걸릴 수 있습니다. **AI 대화를 기다리는 동안에도 다른 이벤트를 바로 처리**합니다: 스푼 채팅을 한 건씩 끝까지 처리하던 방식에서, 처리 끝을 기다리지 않고 다음 이벤트로 넘어가도록 바꿨습니다(한 방에서 처리 중인 채팅이 6개 이상 밀릴 때만 잠깐 기다림). 그래서 "모든 채팅에 대답"으로 AI가 2~5초씩 걸려도 그 뒤에 온 후원 감사 인사·복권 지급·명령이 줄을 서지 않습니다(가짜 OpenAI 2.5초 지연 시험: 후원 감사 인사 3.5초 → 0.4초). 자유 대화는 최근 3번 주고받은 내용만 AI에 보내고, 답을 만드는 데 걸린 시간(`aiMs`)을 운영 기록의 `natural-chat` 항목에 남깁니다. 반응이 느리면 이 값을 보세요: 값이 크면 AI가 느린 것이므로 서버 설정에서 더 빠른 `OPENAI_MODEL`을 쓰거나(기본 `gpt-4.1-mini`), 추론하는 모델이라면 `OPENAI_REASONING_EFFORT`(minimal·low 등)를 지정하세요. `OPENAI_API_BASE`로 OpenAI 호환 주소를 바꿀 수도 있습니다(시험·프록시용, API 키가 그 주소로 전송되므로 믿을 수 있는 주소만).
+ 
+ 게임 ON과 상태 조회는 청취자도 사용할 수 있습니다. 게임·낚시·홀짝 OFF는 DJ 전용입니다. `!게임`은 낚시·홀짝·미니게임을 함께 제어하고 룰렛은 보상 설정이 필요해 별도로 관리합니다. 청취자 제어에는 기존 개인 대기시간과 방송 응답 간격을 적용합니다. 조용 모드와 복권 지급·회수는 DJ 전용입니다.
+ 
+diff --git a/ai-chat.mjs b/ai-chat.mjs
+index 4c6bb54..08b9455 100644
+--- a/ai-chat.mjs
++++ b/ai-chat.mjs
+@@ -9,7 +9,7 @@ export function fitChat(text,limit){
+  return head.slice(0,limit-1).trimEnd()+'…';
+ }
+ export class AIChat{
+- constructor({key='',model='gpt-4.1-mini',fetcher=fetch,now=Date.now,dailyLimit=100,globalLimit=1000}={}){Object.assign(this,{key,model,fetcher,now,dailyLimit,globalLimit});this.histories=new Map();this.last=new Map();this.pending=new Set();this.globalUsage={day:'',count:0};}
++ constructor({key='',model='gpt-4.1-mini',fetcher=fetch,now=Date.now,dailyLimit=100,globalLimit=1000,baseUrl='https://api.openai.com',effort=''}={}){Object.assign(this,{key,model,fetcher,now,dailyLimit,globalLimit,baseUrl:String(baseUrl||'https://api.openai.com').replace(/\/+$/,''),effort});this.histories=new Map();this.last=new Map();this.pending=new Set();this.globalUsage={day:'',count:0};}
+  get configured(){return !!this.key;}
+  scope({room,user,channel}){return createHash('sha256').update(JSON.stringify([room,user,channel])).digest('hex');}
+  history(context){const h=this.histories.get(this.scope(context));return h&&h.expires>this.now()?h.messages:[];}
+@@ -48,8 +48,9 @@ export class AIChat{
+   context.store.transaction(context.room,r=>{if(r.aiUsage?.day!==day)r.aiUsage={day,count:0};if(r.aiUsage.count>=this.dailyLimit)throw Error('오늘 이 방송의 AI 호출 한도에 도달했습니다. 내일 다시 이용해주세요.');r.aiUsage.count++;});
+   this.globalUsage.count++;this.last.set(key,now);this.pending.add(key);
+   try{
+-   const messages=this.history(context),input=[...messages,{role:'user',content:text}];
+-   let response;try{response=await this.fetcher('https://api.openai.com/v1/responses',{method:'POST',headers:{Authorization:'Bearer '+this.key,'Content-Type':'application/json'},signal:AbortSignal.timeout(natural?9000:25000),body:JSON.stringify({model:this.model,store:false,max_output_tokens:spoon?(natural?220:180):500,instructions:this.instructions(context,now),input})});}catch{throw Error('AI 연결 시간이 초과되었거나 연결하지 못했습니다. 잠시 후 다시 시도해주세요.');}
++   // 자유 대화는 최근 3번 주고받은 내용만 보내 입력을 줄입니다. (기록은 그대로 12개까지 보관)
++   const messages=natural?this.history(context).slice(-6):this.history(context),input=[...messages,{role:'user',content:text}];
++   let response;try{response=await this.fetcher(`${this.baseUrl}/v1/responses`,{method:'POST',headers:{Authorization:'Bearer '+this.key,'Content-Type':'application/json'},signal:AbortSignal.timeout(natural?9000:25000),body:JSON.stringify({model:this.model,store:false,max_output_tokens:spoon?(natural?220:180):500,...(this.effort?{reasoning:{effort:this.effort}}:{}),instructions:this.instructions(context,now),input})});}catch{throw Error('AI 연결 시간이 초과되었거나 연결하지 못했습니다. 잠시 후 다시 시도해주세요.');}
+    if(!response.ok)throw Error(response.status===401?'OpenAI API 키를 확인해주세요.':response.status===429?'OpenAI 사용 한도·크레딧을 확인하거나 잠시 후 다시 시도해주세요.':'AI 서비스 오류입니다. 잠시 후 다시 시도해주세요.');
+    const data=await response.json();const output=(data.output||[]).filter(x=>x.type==='message').flatMap(x=>x.content||[]).filter(x=>x.type==='output_text').map(x=>x.text).join('\n').trim();
+    if(!output)throw Error('AI 답변을 받지 못했습니다. 질문을 바꿔 다시 시도해주세요.');
+diff --git a/core.mjs b/core.mjs
+index 23a8c7c..8667189 100644
+--- a/core.mjs
++++ b/core.mjs
+@@ -444,7 +444,7 @@ export class Engine {
+     if(this.store.db.prepare('SELECT 1 FROM events WHERE room=? AND id=?').get(roomId,event.id))return null;
+     const plan=this.conversation.plan({roomId,event,settings:s,now,isRegion:token=>!!this.lifestyle.resolveRegion?.(token),lastResponse:event.delivery?0:r.lastResponse}); // 스푼 채팅은 응답 간격에 걸려도 대기열로 보내므로 간격 때문에 건너뛰지 않음
+     if(!plan||plan.kind==='service'&&this.bulkBlocked(roomId,event,now))return null;
+-    const context=this.chatContext(roomId,event,s,{natural:true,mayskip:plan.mayskip,song:r.current?.title}),promptKey=JSON.stringify([roomId,user]);
++    const context=this.chatContext(roomId,event,s,{natural:true,mayskip:plan.mayskip,song:r.current?.title}),promptKey=JSON.stringify([roomId,user]),started=Date.now();
+     let parts,request={kind:'chat',arg:''},needsRegion=false;
+     if(plan.kind==='service'){
+       request=plan.request;needsRegion=['맛집','카페'].includes(request.kind)&&!diningQuery(request.arg,request.kind).region;
+@@ -459,7 +459,7 @@ export class Engine {
+       const reply=result.text||plan.fallback;if(!reply)return null;parts=[reply];
+     }
+     this.conversation.record(roomId,user,now,text);
+-    return {natural:true,trigger:plan.trigger,assistantRequest:request,assistantText:parts[0],assistantMore:parts.slice(1),promptKey,needsRegion};
++    return {natural:true,trigger:plan.trigger,assistantRequest:request,assistantText:parts[0],assistantMore:parts.slice(1),promptKey,needsRegion,aiMs:Date.now()-started};
+   }
+   naturalCommand(r,e,now,prepared){
+     if(r.settings.quiet)return {text:null,suppressed:'quiet'};
+@@ -470,7 +470,8 @@ export class Engine {
+     const [text,...more]=[prepared.assistantText,...(prepared.assistantMore||[])].map(part=>String(part||'').trim()).filter(Boolean);
+     if(!text)return {text:null};
+     r.lastResponse=now;
+-    this.store.log(r.id,e.user.id,'natural-chat',{trigger:prepared.trigger,kind:prepared.assistantRequest.kind},now);
++    // aiMs: AI·날씨 등 답을 만드는 데 걸린 시간(밀리초). 반응이 느릴 때 어디서 걸리는지 운영 기록에서 확인할 수 있습니다.
++    this.store.log(r.id,e.user.id,'natural-chat',{trigger:prepared.trigger,kind:prepared.assistantRequest.kind,aiMs:prepared.aiMs},now);
+     return {text:text.slice(0,200),...(more.length?{more:more.map(part=>part.slice(0,200))}:{})};
+   }
+   handle(roomId,event,preparedLottery=null){
+diff --git a/server.mjs b/server.mjs
+index 91b0a1e..ebe0552 100644
+--- a/server.mjs
++++ b/server.mjs
+@@ -56,7 +56,7 @@ const publicDemo=env.PUBLIC_DEMO==='1'||env.PUBLIC_DEMO==='true';
+ const sandbox=publicDemo?new PublicSandbox(join(DATA,'preview-voice'),{region:spoonRegion(env)}):null;
+ // 명령어 없는 자유 대화도 이 한도를 씁니다. 방송당 하루 기본 300회, 서버 전체 하루 기본 1,000회이며 한도가 차면 AI 대신 규칙 기반 대답으로 이어갑니다.
+ const aiLimit=(name,fallback)=>{const value=env[name]===undefined||env[name]===''?fallback:Number(env[name]);if(!Number.isSafeInteger(value)||value<1||value>1000000)throw Error(name+'은 1~1000000 정수여야 합니다.');return value;};
+-const ai=new AIChat({key:env.OPENAI_API_KEY,model:env.OPENAI_MODEL||'gpt-4.1-mini',dailyLimit:aiLimit('AI_DAILY_LIMIT',300),globalLimit:aiLimit('AI_GLOBAL_LIMIT',1000)});
++const ai=new AIChat({key:env.OPENAI_API_KEY,model:env.OPENAI_MODEL||'gpt-4.1-mini',baseUrl:env.OPENAI_API_BASE||'https://api.openai.com',effort:/^(minimal|low|medium|high|none)$/.test(env.OPENAI_REASONING_EFFORT||'')?env.OPENAI_REASONING_EFFORT:'',dailyLimit:aiLimit('AI_DAILY_LIMIT',300),globalLimit:aiLimit('AI_GLOBAL_LIMIT',1000)});
+ const weatherSource=env.WEATHER_SOURCE||'kma';
+ const lifestyle=new Lifestyle({clientId:env.NAVER_CLIENT_ID,clientSecret:env.NAVER_CLIENT_SECRET,provider:env.NAVER_SEARCH_PROVIDER||'hub',weatherSource,weatherDb:weatherSource==='kma'?new WeatherDb(store.db):null,kmaKey:env.KMA_SERVICE_KEY||'',kmaBase:env.KMA_API_BASE||'',kmaKeyParam:env.KMA_API_KEY_PARAM||'',defaultRegion:env.WEATHER_DEFAULT_REGION||'',weatherProxyURL:env.WEATHER_PROXY_URL||'',weatherProxyKey:env.WEATHER_PROXY_URL&&existsSync(join(ROOT,'deploy','gateway-router.key'))?readFileSync(join(ROOT,'deploy','gateway-router.key'),'utf8').trim():''});
+ lifestyle.ai=ai;lifestyle.log=message=>console.warn(new Date().toISOString()+' [weather] '+message);engine.lifestyle=lifestyle;if(sandbox)sandbox.services.engine.lifestyle=lifestyle;
+diff --git a/spoon.mjs b/spoon.mjs
+index 058ba43..8b14ccc 100644
+--- a/spoon.mjs
++++ b/spoon.mjs
+@@ -49,6 +49,20 @@ export class Spoon {
+     if(this.running.has(room)&&this.store.load(room)?.live)return {connected:true};
+     this.stop(room);this.start(room);return {connected:false};
+   }
++  // 스푼 채팅 한 건을 처리합니다. AI 답을 기다리는 몇 초 동안 뒤에 온 채팅·후원·입장 알림이 줄을 서지 않도록 처리 끝을 기다리지 않고(백그라운드) 바로 다음 이벤트로 넘어갑니다.
++  // 한 방에서 처리 중인 채팅이 6개 이상 밀리면 그때만 하나가 끝날 때까지 잠깐 기다려 한꺼번에 몰리는 것을 막습니다.
++  // 오류는 연결 루프를 끊지 않고 운영 기록에만 남깁니다.
++  async runChatEvent(room,payload){
++    this.inflight??=new Map();
++    const running=this.inflight.get(room)??new Set();this.inflight.set(room,running);
++    if(running.size>=6)await Promise.race([...running]);
++    const task=(async()=>{
++      try{const out=await this.engine.handleAsync(room,payload);if(out.text)this.kickOutbox(room);}
++      catch(error){try{this.store.log(room,'system','chat-handle-error',{message:String(error?.message||error).slice(0,120)});}catch{/* 기록 실패가 처리를 막지 않게 */}}
++      finally{running.delete(task);}
++    })();
++    running.add(task);
++  }
+   // 전송 대기열을 기다리지 않고 비우기 시작합니다. 이벤트 처리를 막지 않으려고 await 없이 두며, 쌓인 메시지는 간격을 지키며 이어서 보냅니다.
+   kickOutbox(room){void this.outbox.flush(room,text=>this.sendDetailed(room,text,{wait:true}),Date.now(),{max:8}).catch(()=>{});}
+   // wait가 true이면 앞 메시지와의 최소 간격(응답 간격)이 지날 때까지 잠깐 기다렸다가 보냅니다. (쌓인 답장을 버리거나 5초씩 미루지 않고 바로 이어서 내보내기 위해)
+@@ -98,7 +112,7 @@ export class Spoon {
+               const {data}=f;const cfg=this.store.load(room).settings;
+               const banned=cfg.bannedWords.some(w=>String(data.message).includes(w));
+               if(banned)this.store.log(room,data.user.id,'banned-word',{message:data.message});
+-              if(!banned){this.engine.noteSeen(room,data.user);const out=await this.engine.handleAsync(room,{...data,id:createHash('sha256').update(f.id||`${data.sentTime}:${data.user.id}:${data.message}`).digest('hex'),delivery:true});if(out.text)this.kickOutbox(room);}
++              if(!banned){this.engine.noteSeen(room,data.user);await this.runChatEvent(room,{...data,id:createHash('sha256').update(f.id||`${data.sentTime}:${data.user.id}:${data.message}`).digest('hex'),delivery:true});}
+             }else if(f.event==='presence'){
+               this.engine.recordSpoonTemperature(room,f.data);
+               this.engine.noteSeen(room,f.data.user);const key=`${room}:${f.data.user.id}`;if(!this.greeted.has(key)){this.greeted.add(key);const s=this.store.load(room).settings;if(s.welcome){this.outbox.enqueue(room,'presence:'+createHash('sha256').update(f.id||`${f.data.time}:${f.data.user.id}`).digest('hex'),s.welcome.replaceAll('{name}',f.data.user.nickname||'청취자'));if(!s.quiet)this.kickOutbox(room);}}
+diff --git a/test/ai-latency.test.mjs b/test/ai-latency.test.mjs
+new file mode 100644
+index 0000000..7dbf464
+--- /dev/null
++++ b/test/ai-latency.test.mjs
+@@ -0,0 +1,92 @@
++// AI 답을 기다리는 동안에도 다른 채팅·후원·명령이 줄을 서지 않고 바로 처리되는지 검사합니다. (가짜 스푼 서버 + 2.5초 걸리는 가짜 OpenAI 서버)
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import { createServer } from 'node:http';
++import { spawn } from 'node:child_process';
++import { mkdtempSync, rmSync } from 'node:fs';
++import { join } from 'node:path';
++import { tmpdir } from 'node:os';
++
++const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
++
++test('자유 대화의 AI 답(2.5초)을 기다리는 동안 후원 감사 인사와 명령 답이 바로 나갑니다', { timeout: 60000 }, async () => {
++  const chats = []; let stream; const aiCalls = [];
++  const emit = (id, event, data) => stream.write(`id: ${id}\nevent: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
++  const spoon = createServer((req, res) => {
++    let body = ''; req.on('data', c => body += c);
++    req.on('end', () => {
++      if (req.url === '/v1/oauth/token') { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ access_token: 'AT', token_type: 'Bearer', expires_in: 3600, refresh_token: 'RT', scope: 'me.read events.chat chat.send' })); }
++      else if (req.url === '/v1/oauth/revoke') { res.writeHead(200); res.end('{}'); }
++      else if (req.url === '/v1/me') { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ userId: 'dj-latency' })); }
++      else if (req.url === '/v1/live/events') { stream = res; res.writeHead(200, { 'Content-Type': 'text/event-stream' }); res.write(': hello\n\n'); setTimeout(() => emit('e1', 'chat', { user: { id: 'u1', nickname: '첫청취자' }, message: '!내정보 생성', sentTime: Date.now() }), 300); }
++      else if (req.url === '/v1/live/chat') { chats.push({ t: Date.now(), text: JSON.parse(body).message }); res.writeHead(204); res.end(); }
++      else { res.writeHead(404); res.end(); }
++    });
++  });
++  // 가짜 OpenAI: 일부러 2.5초 늦게 답합니다. (AI가 느린 상황)
++  const openai = createServer((req, res) => {
++    let body = ''; req.on('data', c => body += c);
++    req.on('end', () => { aiCalls.push({ t: Date.now(), url: req.url, body: JSON.parse(body || '{}') }); setTimeout(() => { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ output: [{ type: 'message', content: [{ type: 'output_text', text: 'AI 대답이에요' }] }] })); }, 2500); });
++  });
++  await new Promise(resolve => spoon.listen(0, '127.0.0.1', resolve)); await new Promise(resolve => openai.listen(0, '127.0.0.1', resolve));
++  const data = mkdtempSync(join(tmpdir(), 'ai-latency-'));
++  const proc = spawn(process.execPath, ['server.mjs'], { cwd: new URL('..', import.meta.url), env: { ...process.env, HOST: '127.0.0.1', PORT: '0', DATA_DIR: data, NODE_ENV: 'development', PUBLIC_URL: 'http://localhost:4310', SPOON_REGION: 'jp', SPOON_CLIENT_ID: 'cid', SPOON_CLIENT_SECRET: 'secret', TOKEN_KEY: 'ab'.repeat(32), SPOON_API_BASE: `http://127.0.0.1:${spoon.address().port}`, OPENAI_API_KEY: 'test-key', OPENAI_API_BASE: `http://127.0.0.1:${openai.address().port}` }, stdio: ['ignore', 'pipe', 'pipe'] });
++  try {
++    const address = await new Promise((resolve, reject) => { let out = ''; const timer = setTimeout(() => reject(Error('서버 시작 시간 초과')), 15000); proc.stdout.on('data', c => { out += c; const m = out.match(/http:\/\/127\.0\.0\.1:\d+/); if (m) { clearTimeout(timer); resolve(m[0]); } }); proc.once('exit', code => reject(Error('서버가 종료됨 ' + code))); });
++    let res = await fetch(address + '/oauth/start', { redirect: 'manual' });
++    const state = new URL(res.headers.get('location')).searchParams.get('state'), oauthCookie = res.headers.get('set-cookie').split(';')[0];
++    res = await fetch(`${address}/oauth/callback?code=abc&state=${state}`, { redirect: 'manual', headers: { Cookie: oauthCookie } });
++    const session = res.headers.get('set-cookie').split(';')[0];
++    for (let i = 0; i < 80 && !chats.length; i++) await sleep(250);
++    assert.equal(chats.length, 1);
++    const info = await (await fetch(address + '/api/session', { headers: { Cookie: session } })).json();
++    const headers = { Cookie: session, 'X-CSRF-Token': info.csrf, 'Content-Type': 'application/json' };
++    const room = await (await fetch(address + '/api/room', { headers })).json();
++    res = await fetch(address + '/api/settings', { method: 'POST', headers, body: JSON.stringify({ settings: { ...room.settings, responseGap: 1, cooldown: 1 }, expectedRevision: room.settingsRevision || 0, name: room.name }) });
++    assert.equal(res.status, 200);
++    await sleep(1500); chats.length = 0;
++
++    // 1) 평범한 말 → AI(2.5초) 호출. 곧바로 후원과 명령이 이어집니다.
++    const start = Date.now();
++    emit('n1', 'chat', { user: { id: 'a1', nickname: '수다쟁이' }, message: '오늘 저는 집에서 푹 쉬었어요', sentTime: Date.now() });
++    await sleep(400);
++    emit('d1', 'donation', { user: { id: 'a2', nickname: '후원자' }, amount: 30, time: new Date().toISOString() });
++    emit('c1', 'chat', { user: { id: 'a3', nickname: '명령러' }, message: '!내정보 생성', sentTime: Date.now() });
++    for (let i = 0; i < 80 && chats.length < 4; i++) await sleep(100);
++    const at = pattern => { const hit = chats.find(c => pattern.test(c.text)); return hit && hit.t - start; };
++    const thanks = at(/후원자님, 30 스푼 감사합니다/), command = at(/명령러님 프로필이 준비/), ai = at(/AI 대답이에요/);
++    if (process.env.LATENCY_REPORT) console.log(`LATENCY 후원 감사 인사 ${thanks}ms · 명령 답 ${command}ms · AI 답 ${ai}ms`);
++    assert.ok(aiCalls.length >= 1 && aiCalls[0].url === '/v1/responses', 'AI는 설정한 주소로 호출됨');
++    assert.ok(thanks !== undefined && command !== undefined && ai !== undefined, JSON.stringify(chats.map(c => [c.t - start, c.text])));
++    assert.ok(ai >= 2400, `AI 답은 2.5초 뒤에 도착해야 합니다: ${ai}ms`);
++    assert.ok(thanks < 1800, `후원 감사 인사가 AI 답을 기다리지 않고 바로 나가야 합니다: ${thanks}ms`);
++    assert.ok(command < 2500, `명령 답이 AI 답을 기다리지 않아야 합니다: ${command}ms`);
++    // 2) 자유 대화에 걸린 시간이 운영 기록에 남습니다.
++    const after = await (await fetch(address + '/api/room', { headers })).json();
++    const log = after.logs.find(entry => entry.type === 'natural-chat');
++    assert.ok(log && log.data.aiMs >= 2400 && log.data.aiMs < 6000, JSON.stringify(log));
++  } finally {
++    const done = proc.exitCode === null ? new Promise(resolve => proc.once('exit', resolve)) : Promise.resolve();
++    proc.kill(); await done; spoon.close(); openai.close(); rmSync(data, { recursive: true, force: true });
++  }
++});
++
++test('AI 설정: 주소·추론 설정은 선택이고, 자유 대화는 최근 대화만 보냅니다', async () => {
++  const { AIChat } = await import('../ai-chat.mjs');
++  const { Store } = await import('../core.mjs');
++  const store = new Store(); store.create('r', '방');
++  const calls = [];
++  const fetcher = async (url, init) => { calls.push({ url, body: JSON.parse(init.body) }); return { ok: true, json: async () => ({ output: [{ type: 'message', content: [{ type: 'output_text', text: '답' }] }] }) }; };
++  let now = Date.now();
++  const ai = new AIChat({ key: 'k', fetcher, now: () => now });
++  const context = { store, room: 'r', user: 'u', channel: 'spoon', natural: true, nickname: '가', int: a => a };
++  for (let i = 0; i < 8; i++) { now += 20000; await ai.answer('말 ' + i, context); }
++  assert.equal(calls[0].url, 'https://api.openai.com/v1/responses');
++  assert.ok(calls.every(c => !('reasoning' in c.body)), '기본은 추론 설정을 보내지 않음');
++  assert.equal(calls.at(-1).body.input.length, 7, '자유 대화는 최근 6개 + 새 질문만 보냄');
++  assert.equal(calls.at(-1).body.input.at(-1).content, '말 7');
++  const tuned = new AIChat({ key: 'k', fetcher, now: () => now, baseUrl: 'http://127.0.0.1:9/', effort: 'low' });
++  now += 20000; await tuned.answer('안녕', { ...context, user: 'v' });
++  assert.equal(calls.at(-1).url, 'http://127.0.0.1:9/v1/responses');
++  assert.deepEqual(calls.at(-1).body.reasoning, { effort: 'low' });
++});

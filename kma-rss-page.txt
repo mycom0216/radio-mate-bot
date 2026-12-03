@@ -1,0 +1,400 @@
+<!DOCTYPE html>
+
+<html lang="ko">
+	<meta http-equiv="X-UA-Compatible" content="IE=Edge" />
+	<title>기상청 RSS</title>
+	<meta charset="utf-8" />
+	<meta name="title" content="기상청 기상 플러스" />
+	<meta name="author" content="기상청" />
+	<meta name="keywords" content="날씨, 기상청, 기상 플러스" />
+	<meta name="description" content="기상청 날씨누리 기상플러스입니다." />
+	
+	
+		<link href="/plus/resources/css/slick.css?ver=20191010" rel="stylesheet" type="text/css">
+		<link href="/plus/resources/css/basic.css?ver=20191010" rel="stylesheet" type="text/css">
+		<link href="/plus/resources/css/common-layout.css?ver=20191010" rel="stylesheet" type="text/css">
+		<link href="/plus/resources/css/plus.css?ver=20191010" rel="stylesheet" type="text/css">
+		<link href="/plus/resources/css/custom.css?ver=20191010" rel="stylesheet" type="text/css">
+		
+		<script src="/plus/resources/js/moment-with-locales.js"></script>
+		<script src="/plus/resources/js/jquery-1.7.2.min.js"></script>
+		<script src="/plus/resources/js/jquery-ui-1.7.2.min.js"></script>
+		<script src="/plus/resources/js/iscroll-probe.js"></script>
+		<script src="/plus/resources/js/slick.min.js"></script>
+		<script src="/plus/resources/js/mustache.min.js"></script>
+		<script src="/plus/resources/js/store.modern.min.js"></script>
+		<script src="/plus/resources/js/object-assign.js"></script>
+		<script src="/plus/resources/js/highcharts.js"></script>
+		<script src="/plus/resources/js/plus-common.js?ver=20191010"></script>
+		
+		<link rel="shortcut icon" href="http://www.kma.go.kr/iphone-shortcut.png" />
+		<link rel='apple-touch-icon-precomposed' href='http://www.kma.go.kr/iphone-shortcut.png'/>
+	 <link href="/plus/resources/css/plus_popup.css?ver=20191010" rel="stylesheet" type="text/css">
+	
+	<script> window.appBase = '/';</script>
+	
+	
+	
+	<meta name="decorator" content="plus_popup" />
+    <script type="text/javascript">
+        function openRss(link) { 
+            if( window.clipboardData ) {
+                window.clipboardData.setData('Text', link.href);
+                alert("주소를 클립보드에 복사하였습니다.");
+            } else {
+                prompt("Ctrl + c 를 눌러 클립보드로 복사하세요", link.href);
+            }
+            window.open(link.href);
+        }
+    </script>
+
+</head>
+ <body
+ 	
+ 	
+ 	>
+ 	
+<div class="popup-container">
+			<!-- content :Start -->
+	   <p class="bx_summary">RSS 서비스에서 제공하는 기상 자료는 기상청의 기상자료 제공 정책에 따라 자료 형식 변경 혹은 중단될 수 있으며
+	      <br />
+	      이 경우 기상청 홈페이지를 통하여 사전 공지됩니다.(이용조건: 출처표시)
+	      <br />
+	      또한, 기존 XML 형식의 자료 제공 서비스는 국가 정보화 정책 기조에 따라 
+	앞으로도 계속  제공될 예정입니다. <br />
+	(문의: webmasterkma@korea.kr)
+	<br />
+	</p>
+	
+		<h6 class="h6">RSS란?</h6>
+		<p>RSS(Really Simple Syndication, Rich Site Summary)란 블로그처럼 컨텐츠 업데이트가 자주 일어나는 웹사이트에서, 업데이트된 정보를 쉽게 구독자들에게 제공하기 위해 XML을 기초로 만들어진 데이터 형식입니다. RSS서비스를 이용하면 업데이트된 정보를 찾기 위해 홈페이지에 일일이 방문하지 않아도 업데이트 될 때마다 빠르고 편리하게 확인할 수 있습니다.</p>
+		<h6 class="h6 MT25">RSS 서비스 이용하기</h6>
+		<ul class="ul_img_al">
+			<li><img src="/plus/resources/image/rss/img_sw_10_3_1.gif" alt="RSS리더기 설치" /></li>
+			<li><img src="/plus/resources/image/rss/img_sw_10_3_2.gif" alt="구독을 원하는 정보의 RSS주소 복사 " /></li>
+			<li><img src="/plus/resources/image/rss/img_sw_10_3_3.gif" alt="복사된 RSS주소를 RSS 리더기에 추가" /></li>
+			<li><img src="/plus/resources/image/rss/img_sw_10_3_4.gif" alt="RSS리더기를 통해 실시간으로 정보를 확인" /></li>
+		</ul>
+		<h6 class="h6 MT25">동네예보 &gt; 시간별예보</h6>
+		
+		<!--동네예보 rss 시작-->
+		<table class="gary_line">
+			<caption>동네 선택 및 RSS 링크</caption>
+				<tbody>
+					<tr>
+						<th scope="row" width="13%">동네예보</th>
+						<td>
+							<form name="distibution_search" method="get" action="/plus/rss.jsp" >
+								<fieldset class="MR5">
+									<legend class="blind">상세지역검색 및 내지역설정</legend>
+									<label for="search_area" class="blind">시도 선택</label>
+									<select name="sido" id="search_area" class="search_area" title="시도 선택">
+										
+											
+											<option value="5100000000" >강원특별자치도</option>
+											
+										
+											
+											<option value="4100000000" >경기도</option>
+											
+										
+											
+											<option value="4800000000" >경상남도</option>
+											
+										
+											
+											<option value="4700000000" >경상북도</option>
+											
+										
+											
+											<option value="2700000000" >대구광역시</option>
+											
+										
+											
+											<option value="3000000000" >대전광역시</option>
+											
+										
+											
+											<option value="2600000000" >부산광역시</option>
+											
+										
+											
+											<option value="1100000000" selected="selected">서울특별시</option>
+											
+										
+											
+											<option value="3600000000" >세종특별자치시</option>
+											
+										
+											
+											<option value="3100000000" >울산광역시</option>
+											
+										
+											
+											<option value="2800000000" >인천광역시</option>
+											
+										
+											
+											<option value="1200000000" >전남광주통합특별시</option>
+											
+										
+											
+											<option value="5200000000" >전북특별자치도</option>
+											
+										
+											
+											<option value="5000000000" >제주특별자치도</option>
+											
+										
+											
+											<option value="4400000000" >충청남도</option>
+											
+										
+											
+											<option value="4300000000" >충청북도</option>
+											
+										
+									</select>
+									<input type="image" src="/plus/resources/image/weather/forecast/btn_search.gif" alt="검색" class="ml2" />
+									<label for="search_area2" class="blind">구군 선택</label>
+									<select name="gugun" id="search_area2" class="search_area" title="구군 선택">
+										
+											<option value="1168000000" >강남구</option>
+										
+											<option value="1174000000" >강동구</option>
+										
+											<option value="1130500000" >강북구</option>
+										
+											<option value="1150000000" >강서구</option>
+										
+											<option value="1162000000" >관악구</option>
+										
+											<option value="1121500000" >광진구</option>
+										
+											<option value="1153000000" >구로구</option>
+										
+											<option value="1154500000" >금천구</option>
+										
+											<option value="1135000000" >노원구</option>
+										
+											<option value="1132000000" >도봉구</option>
+										
+											<option value="1123000000" >동대문구</option>
+										
+											<option value="1159000000" selected="selected">동작구</option>
+										
+											<option value="1144000000" >마포구</option>
+										
+											<option value="1141000000" >서대문구</option>
+										
+											<option value="1165000000" >서초구</option>
+										
+											<option value="1120000000" >성동구</option>
+										
+											<option value="1129000000" >성북구</option>
+										
+											<option value="1171000000" >송파구</option>
+										
+											<option value="1147000000" >양천구</option>
+										
+											<option value="1156000000" >영등포구</option>
+										
+											<option value="1117000000" >용산구</option>
+										
+											<option value="1138000000" >은평구</option>
+										
+											<option value="1111000000" >종로구</option>
+										
+											<option value="1114000000" >중구</option>
+										
+											<option value="1126000000" >중랑구</option>
+										
+									</select>
+									<input type="image" src="/plus/resources/image/weather/forecast/btn_search.gif" alt="검색" class="ml2" />
+									<label for="search_area3" class="blind">읍면동 선택</label>
+									<select name="dong" id="search_area3" class="search_area" title="읍면동 선택">
+										
+											<option value="1159051000" >노량진제1동</option>
+										
+											<option value="1159052000" >노량진제2동</option>
+										
+											<option value="1159066000" >대방동</option>
+										
+											<option value="1159062000" >사당제1동</option>
+										
+											<option value="1159063000" >사당제2동</option>
+										
+											<option value="1159064000" >사당제3동</option>
+										
+											<option value="1159065000" >사당제4동</option>
+										
+											<option value="1159065100" >사당제5동</option>
+										
+											<option value="1159053000" >상도제1동</option>
+										
+											<option value="1159054000" >상도제2동</option>
+										
+											<option value="1159055000" >상도제3동</option>
+										
+											<option value="1159056000" >상도제4동</option>
+										
+											<option value="1159067000" >신대방제1동</option>
+										
+											<option value="1159068000" selected="selected">신대방제2동</option>
+										
+											<option value="1159060500" >흑석동</option>
+										
+									</select>
+									<input type="image" src="/plus/resources/image/weather/forecast/btn_search.gif" alt="검색" class="ml2" />
+								</fieldset>
+							</form>
+						</td>
+						<td width="13%" align="center">
+							<a href="../error/error.jsp" id="dfs_rss"  target="_blank" onclick="openRss(this); return false;" title="새창에서 열림"><img src="/plus/resources/image/rss/btn_rss_sevice.gif" alt="RSS" /></a>
+						</td>
+					</tr>
+	           </tbody>
+			   </table>
+	
+				
+	
+	<!--동네예보 rss 끝-->
+	
+	     <!--중기예보시작-->
+		  <h6 class="h6 MT25">중기예보</h6>
+		 <table summary="중기예보 테이블로 RSS버튼으로 주소를 복사할수 있습니다." class="gary_line">
+		 <caption>중기예보 RSS 링크</caption>
+		  <tbody>
+		  <tr>
+			<th rowspan="5" width="13%" scope="rowgroup">중기 예보</th>
+			<td scope="row">전국</td>
+				<td width="13%" align="center"><a href="./rss/mid-term-rss3.jsp?stnId=108" id="dfs_rss1"  target="_blank" title="새창에서 열림" onclick="openRss(this); return false;"><img src="/plus/resources/image/rss/btn_rss_sevice.gif" alt="RSS" /></a></td>
+				<td scope="row">전라북도</td>
+				<td width="13%" align="center"><a href="./rss/mid-term-rss3.jsp?stnId=146" id="dfs_rss2"  target="_blank" title="새창에서 열림" onclick="openRss(this); return false;"><img src="/plus/resources/image/rss/btn_rss_sevice.gif" alt="RSS" /></a></td>
+		  </tr>
+		  <tr>
+				<td scope="row">서울·경기도</td>
+				<td align="center"><a href="./rss/mid-term-rss3.jsp?stnId=109" id="dfs_rss3"  target="_blank" title="새창에서 열림" onclick="openRss(this); return false;"><img src="/plus/resources/image/rss/btn_rss_sevice.gif" alt="RSS" /></a></td>
+				<td scope="row">전라남도</td>
+				<td align="center"><a href="./rss/mid-term-rss3.jsp?stnId=156" id="dfs_rss4"  target="_blank" title="새창에서 열림" onclick="openRss(this); return false;"><img src="/plus/resources/image/rss/btn_rss_sevice.gif" alt="RSS" /></a></td>
+		  </tr>
+		  <tr>
+				<td scope="row">강원도</td>
+				<td align="center"><a href="./rss/mid-term-rss3.jsp?stnId=105" id="dfs_rss5"  target="_blank" title="새창에서 열림" onclick="openRss(this); return false;"><img src="/plus/resources/image/rss/btn_rss_sevice.gif" alt="RSS" /></a></td>
+				<td scope="row">경상북도</td>
+				<td align="center"><a href="./rss/mid-term-rss3.jsp?stnId=143" id="dfs_rss6"  target="_blank" title="새창에서 열림" onclick="openRss(this); return false;"><img src="/plus/resources/image/rss/btn_rss_sevice.gif" alt="RSS" /></a></td>
+		  </tr>
+		  <tr> 
+				<td scope="row">충청북도</td>
+				<td align="center"><a href="./rss/mid-term-rss3.jsp?stnId=131" id="dfs_rss7"  target="_blank" title="새창에서 열림" onclick="openRss(this); return false;"><img src="/plus/resources/image/rss/btn_rss_sevice.gif" alt="RSS" /></a></td>
+				<td scope="row">경상남도</td>
+				<td align="center"><a href="./rss/mid-term-rss3.jsp?stnId=159" id="dfs_rss8"  target="_blank" title="새창에서 열림" onclick="openRss(this); return false;"><img src="/plus/resources/image/rss/btn_rss_sevice.gif" alt="RSS" /></a></td>
+		  </tr>
+		<tr>
+			  <td scope="row">충청남도</td>
+			  <td align="center"><a href="./rss/mid-term-rss3.jsp?stnId=133" id="dfs_rss9"  target="_blank" title="새창에서 열림" onclick="openRss(this); return false;"><img src="/plus/resources/image/rss/btn_rss_sevice.gif" alt="RSS" /></a></td>
+			  <td scope="row">제주특별자치도</td>
+			  <td align="center"><a href="./rss/mid-term-rss3.jsp?stnId=184" id="dfs_rss10"  target="_blank" title="새창에서 열림" onclick="openRss(this); return false;"><img src="/plus/resources/image/rss/btn_rss_sevice.gif" alt="RSS" /></a></td>
+		</tr>
+		</tbody>
+		</table>
+	  
+		  <!--중기예보 끝-->	
+		  		<ul class="ul_img_al P_T17">
+				<li><a href="./rss/dongnaeforecast_rss.pdf" target="_blank" title="새창에서 열림" ><img src="/plus/resources/image/rss/btn_rss_info_2.gif" alt="동네예보RSS정의.pdf " /></a></li>
+				<li><a href="./rss/midtermforecast_rss.pdf" target="_blank" title="새창에서 열림" ><img src="/plus/resources/image/rss/btn_rss_info_1_1.gif" alt="중기예보RSS정의.pdf " /></a></li>
+			</ul>
+		
+	    <!--장기예보시작-->
+	    <h6 class="h6 MT25">장기예보</h6>
+	    <table summary="장기예보 테이블로 XML버튼으로 주소를 복사할수 있습니다." class="gary_line">
+	    <caption>장기예보 XML 링크</caption>
+	    <tbody>
+	        <tr>
+	            <th width="13%" scope="rowgroup">장기예보</th>
+	            <td scope="row" style="width:171px;">1개월 전망 <span class="errormsg" style="font-size: 0.90em;"></span></td>
+	            <td width="13%" align="center">
+	                
+	                    
+	                        <a href="/repositary/xml/fct/mon/img/fct_mon1rss_108_20261119.xml" id="dfs_XML1"  target="_blank" title="새창에서 열림" onclick="openRss(this); return false;"><img src="/plus/resources/image/rss/btn_rss_sevice.gif" alt="XML" /></a>
+	                    
+	                    
+	                                
+	            </td>
+	                
+	            <td scope="row">3개월 전망 <span class="errormsg"  style="font-size: 0.90em;"></span></td>
+	            <td width="13%" align="center">
+	                
+	                    
+	                        <a href="/repositary/xml/fct/mon/img/fct_mon3rss_108_20261023.xml" id="dfs_XML1"  target="_blank" title="새창에서 열림" onclick="openRss(this); return false;"><img src="/plus/resources/image/rss/btn_rss_sevice.gif" alt="XML" /></a>
+	                    
+	                    
+	                
+	            </td>
+	        </tr>
+	    </tbody>
+	    </table>
+	    <!--장기예보 끝-->
+	    <ul class="ul_img_al P_T17">
+	        <li><a href="./rss/onemonth_forecast_v1.pdf" target="_blank" title="새창에서 열림"><img src="/plus/resources/image/rss/btn_1month_forecast.gif" alt="1개월 전망 RSS 정의.pdf "></a></li>
+	        <li><a href="./rss/threemonth_forecast_v1.pdf" target="_blank" title="새창에서 열림"><img src="/plus/resources/image/rss/btn_3month_forecast.gif" alt="3개월 전망 RSS 정의.pdf "></a></li>
+	    </ul>
+	
+			<h6 class="h6 MT25">정책알림서비스</h6>
+			<table class="gary_line">
+				<caption>정책알림서비스 RSS링크</caption>
+				<tbody>
+					<tr>
+						<th rowspan="5">행정과 정책</th>
+						<td scope="row">공지사항</td>
+						<td>www.kma.go.kr/notify/notice/list.jsp</td>
+						<td><a href="http://www.kma.go.kr/servlet/NeoboardProcess?mode=rss&amp;bid=gongzi&amp;url=http%3A%2F%2Fwww.kma.go.kr%2Fnotify%2Fnotice%2Flist.jsp" onclick="openRss(this); return false;" target="_blank" title="새창 열림"><img src="/plus/resources/image/rss/btn_url.gif" alt="주소복사" /></a></td>
+					</tr>
+					<tr>
+						<td scope="row">기상포커스</td>
+						<td>www.kma.go.kr/notify/focus/list.jsp</td>
+						<td><a href="http://www.kma.go.kr/servlet/NeoboardProcess?mode=rss&amp;bid=focus&amp;url=http%3A%2F%2Fwww.kma.go.kr%2Fnotify%2Ffocus%2Flist.jsp" onclick="openRss(this); return false;" target="_blank" title="새창 열림"><img src="/plus/resources/image/rss/btn_url.gif" alt="주소복사" /></a></td>
+					</tr>
+					<tr>
+						<td scope="row">보도자료 &gt; 본청</td>
+						<td>www.kma.go.kr/notify/press/kma_list.jsp</td>
+						<td><a href="http://www.kma.go.kr/servlet/NeoboardProcess?mode=rss&amp;bid=press&amp;url=http%3A%2F%2Fwww.kma.go.kr%2Fnotify%2Fpress%2Fkma_list.jsp" onclick="openRss(this); return false;" target="_blank" title="새창 열림"><img src="/plus/resources/image/rss/btn_url.gif" alt="주소복사" /></a></td>
+					</tr>
+					<tr>
+						<td scope="row">보도자료 &gt; 소속기관<br />(각 지방청)</td>
+						<td>www.kma.go.kr/notify/press/reqional_list.jsp</td>
+						<td><a href="http://www.kma.go.kr/servlet/NeoboardProcess?mode=rss&amp;bid=gongzi&amp;url=http%3A%2F%2Fwww.kma.go.kr%2Fnotify%2Fnotice%2Flist.jsp" onclick="openRss(this); return false;" target="_blank" title="새창 열림"><img src="/plus/resources/image/rss/btn_url.gif" alt="주소복사" /></a></td>
+					</tr>
+					<tr>
+						<td scope="row">채용</td>
+						<td>www.kma.go.kr/notify/employ/list_01.jsp</td>
+						<td><a href="http://www.kma.go.kr/servlet/NeoboardProcess?mode=rss&amp;bid=recruit&amp;url=http%3A%2F%2Fwww.kma.go.kr%2Fnotify%2Femploy%2Flist_01.jsp" onclick="openRss(this); return false;" target="_blank" title="새창 열림"><img src="/plus/resources/image/rss/btn_url.gif" alt="주소복사" /></a></td>
+					</tr>				
+				</tbody>
+			</table>
+		<!--정책알림서비스 끝-->
+	
+			<h6 class="h6 MT25">표준 XML</h6>
+			<table summary="표준 XML로 주소복사버튼으로 주소를 복사할수 있습니다." class="gary_line">
+			<caption>표준 XML 링크</caption>
+				<tbody>
+					<tr>
+						<th>행정과 정책</th>
+						<td scope="row">보도자료 &gt; 본청</td>
+						<td>www.kma.go.kr/notify/press/kma_list.jsp</td>
+						<td>					
+							<!-- <a href="http://www.kma.go.kr/notify/press/standard.jsp?start_date=20180522&amp;end_date=20180525" onclick="openRss(this); return false;" target="_blank" title="새창 열림"><img src="/plus/resources/image/rss/btn_url.gif" alt="주소복사" /></a> -->
+	
+							<!-- <a href="http://www.kma.go.kr/notify/press/standard.jsp?start_date=20261117&amp;end_date=20261120" onclick="openRss(this); return false;" target="_blank" title="새창 열림"><img src="/plus/resources/image/rss/btn_url.gif" alt="주소복사" /></a> -->
+	
+							<a href="http://www.kma.go.kr/servlet/NeoboardProcess?mode=stdxml&amp;bid=press&amp;url=http%3A%2F%2Fwww.kma.go.kr%2Fnotify%2Fpress%2Fkma_list.jsp&amp;start_date=20261117&amp;end_date=20261120" onclick="openRss(this); return false;" target="_blank" title="새창 열림"><img src="/plus/resources/image/rss/btn_url.gif" alt="주소복사" /></a>
+						</td>
+					</tr>			
+				</tbody>
+			</table>
+		<!-- content :End -->
+	</div>
+
+ 	
+ </body>
+ </html>

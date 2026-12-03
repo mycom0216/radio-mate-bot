@@ -1,0 +1,224 @@
+diff --git a/README.md b/README.md
+index 2c9882a..bc95bfe 100644
+--- a/README.md
++++ b/README.md
+@@ -2,7 +2,7 @@
+ 
+ ## 후원 순간 실제 스푼 화면 캡처 (PC Chrome·Edge)
+ 
+-**기록 · 보상 관리 → 후원 순간 실제 방송 화면 캡처**에서 확장 ZIP과 12시간 연결 정보를 발급합니다. PC 브라우저 확장 관리 화면에서 ZIP의 압축을 푼 폴더를 로드하고, 해당 DJ의 스푼 방송 탭에서 확장 아이콘 → 연결 정보 붙여넣기 → 대상 DJ 확인 → 연결 → 테스트 캡처 순서로 사용합니다. [설치·운영 안내](extensions/donation-capture/README.md)를 참고하세요. **캡처 기준(기본 300스푼)**: 후원 한 건이 기준 스푼 이상일 때만 확장이 방송 화면을 캡처하며, 그보다 작은 후원은 캡처 대상으로 기록하지 않습니다. 같은 카드의 `캡처할 후원 기준`에서 바꾸고 저장합니다(이전에는 금액과 상관없이 모든 후원을 캡처했습니다).
++**기록 · 보상 관리 → 후원 순간 실제 방송 화면 캡처**에서 확장 ZIP과 12시간 연결 정보를 발급합니다. PC 브라우저 확장 관리 화면에서 ZIP의 압축을 푼 폴더를 로드하고, 해당 DJ의 스푼 방송 탭에서 확장 아이콘 → 연결 정보 붙여넣기 → 대상 DJ 확인 → 연결 → 테스트 캡처 순서로 사용합니다. [설치·운영 안내](extensions/donation-capture/README.md)를 참고하세요. **캡처 기준(기본 200스푼, 예전 기본값 300에서 낮춤 — 예전 기본값 그대로인 방은 서버를 다시 시작하면 200으로 바뀌고, DJ가 직접 정한 값은 유지)**: 후원 한 건이 기준 스푼 이상일 때만 확장이 방송 화면을 캡처하며, 그보다 작은 후원은 캡처 대상으로 기록하지 않습니다. 같은 카드의 `캡처할 후원 기준`에서 바꾸고 저장합니다(이전에는 금액과 상관없이 모든 후원을 캡처했습니다).
+ 
+ 실제 `donation` 이벤트 수신 시 확장이 보이는 방송 탭을 즉시·1·2·3·4초에 최대 5장 연속 PNG로 저장해 후원 모션 전후 화면을 담습니다. 모션 요소 자동 인식이나 GIF·동영상 녹화가 아닌 연속 스크린샷입니다. 같은 조회에서 받은 동시 후원은 화면 5장을 공유하고 파일명에는 마지막 후원이 표시됩니다. 기존 설치자는 새 ZIP으로 폴더 교체 → 확장 새로고침 → 방송 탭 재연결이 필요합니다(버전 1.2.0). 확장이 찍은 화면은 **두 곳에 저장**합니다: ① 그 PC의 다운로드 폴더 `RadioMate-Captures/날짜/`(팝업에서 끌 수 있음), ② **라디오메이트 서버**(팝업의 「서버에 보관」, 기본 켜짐). 서버에 올린 PNG는 서버가 돌아가는 PC의 `data/captures/` 폴더에 보관되며, DJ 관리 화면 **기록 · 보상 관리 → 서버에 보관된 후원 캡처**에서 태블릿·폰을 포함한 어떤 기기의 브라우저로도 보고 **저장**(기기에 내려받기)·**후원 한 건 5장 ZIP**·삭제를 할 수 있습니다. **태블릿·폰의 스푼 앱 화면은 직접 캡처할 수 없으므로**, 방송을 PC 브라우저로 보는 곳(DJ 본인 PC나 다른 PC)에 확장을 설치하고 연결해야 하며, 그 화면이 서버로 올라가 DJ의 태블릿에서 내려받는 방식입니다. 합성 후원 이미지나 결제 영수증을 만드는 기능이 아닙니다. 청취자의 충전·카드 결제를 조회하지 않으며 DJ에게 전달된 스푼 후원을 감지합니다. 다른 탭·다른 방송·최소화·10초가 지난 이벤트는 캡처하지 않습니다. 감지 지연과 브라우저 캡처 제한 때문에 모든 스티커 애니메이션의 특정 순간을 보장하지 않습니다. 모바일 스푼 앱의 화면 자동 캡처는 지원하지 않습니다.
+ 
+diff --git a/core.mjs b/core.mjs
+index 3b2014a..ea0b470 100644
+--- a/core.mjs
++++ b/core.mjs
+@@ -49,8 +49,9 @@ export function defaults() {
+     // 복권 등수별 보상: 1등(3개 일치)은 EXP+PT, 2등(2개)은 EXP만, 3등(1개)은 PT만 줍니다. 값은 관리 화면에서 바꿀 수 있습니다.
+     // 낚시 결과에 '누가 잡았는지' 표시하는 방식: both(닉네임+고유 ID) / nickname / id / off(표시 안 함)
+     fishingWho:'both',
+-    // 화면 캡처 기준: 후원 한 건이 이 스푼 이상일 때만 확장 기능이 방송 화면을 캡처합니다. (기본 300스푼)
+-    screenCaptureMin:300,
++    // 화면 캡처 기준: 후원 한 건이 이 스푼 이상일 때만 확장 기능이 방송 화면을 캡처합니다. (기본 200스푼, 예전 기본값은 300)
++    // screenCaptureMinApplied: 기본값을 300에서 200으로 낮춘 변경을 이미 적용했다는 표시입니다. 이 표시가 없는 예전 방은 불러올 때 한 번만 처리합니다.
++    screenCaptureMin:200,screenCaptureMinApplied:true,
+     // DJ 랭킹(일라디·월라디): 스푼이 순위를 API로 알려 주지 않아 DJ가 직접 입력합니다. 빈 값(null)은 미등록입니다. 넥스트초이스 등급은 월라디 순위로 자동 계산합니다.
+     // 날짜·월 표시(…Date/…Month)는 값을 입력한 때를 기록해, 오래된 값에 '(기준일)'을 붙이는 데 씁니다.
+     djRankDaily:null, djRankDailyDate:'', djRankMonthly:null, djRankMonthlyMonth:'',
+@@ -149,7 +150,8 @@ export function validateSettings(s) {
+   if(!Number.isSafeInteger(s.battleTargetSpoons)||s.battleTargetSpoons<1||s.battleTargetSpoons>1000000)throw Error('후원 팀 대결 목표 스푼은 1~1,000,000 사이의 정수로 입력하세요.');
+   if(!Number.isSafeInteger(s.battleTeamGiftSpoons)||s.battleTeamGiftSpoons<0||s.battleTeamGiftSpoons>100000)throw Error('후원 팀 대결 선물 약속 스푼은 0~100,000 사이의 정수로 입력하세요. (0이면 안내하지 않습니다)');
+   // 화면 캡처 기준 스푼(1 이상 정수). 이 기능이 생기기 전에 저장한 설정에는 없으므로 값이 없을 때만 기본값을 채웁니다.
+-  if(s.screenCaptureMin===undefined)s.screenCaptureMin=300;
++  if(s.screenCaptureMin===undefined)s.screenCaptureMin=200;
++  s.screenCaptureMinApplied??=true; // 설정을 저장하는 시점부터는 DJ가 정한 값(300 포함)을 그대로 유지합니다.
+   if(!Number.isSafeInteger(s.screenCaptureMin)||s.screenCaptureMin<1||s.screenCaptureMin>100000000)throw Error('화면 캡처 기준 스푼은 1 이상의 정수로 입력하세요.');
+   // 낚시 행운 보너스(0~1000%)와 후원 레벨 보상 설정입니다. 이전 설정에는 없으므로 값이 없을 때만 기본값을 채웁니다.
+   if(s.fishingLuck===undefined)s.fishingLuck=100;
+@@ -237,7 +239,10 @@ export class Store {
+       CREATE TABLE IF NOT EXISTS backups(id TEXT PRIMARY KEY,room TEXT,time INTEGER,data TEXT);`);
+   }
+   ids(){return this.db.prepare('SELECT id FROM rooms').all().map(r=>r.id);}
+-  load(id){const row=this.db.prepare('SELECT data FROM rooms WHERE id=?').get(id);if(!row)return null;const room=JSON.parse(row.data);room.users=Object.assign(Object.create(null),room.users);normalizeExtras(room.settings);room.settings.pending=defaults().pending;room.settings.spoonNotice??=defaults().spoonNotice;if(room.settings.spoonNotice===LEGACY_CHARGE_NOTICE)room.settings.spoonNotice=DEFAULT_CHARGE_NOTICE;room.settings.introEnabled??=true;room.settings.introText??=defaults().introText;room.settings.roulette??=false;room.settings.rouletteRewards??=defaults().rouletteRewards;room.settings.likeGreetingEnabled??=true;room.settings.likeGreeting??=defaults().likeGreeting;const base=defaults();for(const key of NEW_SETTING_KEYS)if(room.settings[key]===undefined&&base[key]!==undefined)room.settings[key]=base[key];return room;}
++  load(id){const row=this.db.prepare('SELECT data FROM rooms WHERE id=?').get(id);if(!row)return null;const room=JSON.parse(row.data);room.users=Object.assign(Object.create(null),room.users);normalizeExtras(room.settings);room.settings.pending=defaults().pending;room.settings.spoonNotice??=defaults().spoonNotice;if(room.settings.spoonNotice===LEGACY_CHARGE_NOTICE)room.settings.spoonNotice=DEFAULT_CHARGE_NOTICE;room.settings.introEnabled??=true;room.settings.introText??=defaults().introText;room.settings.roulette??=false;room.settings.rouletteRewards??=defaults().rouletteRewards;room.settings.likeGreetingEnabled??=true;room.settings.likeGreeting??=defaults().likeGreeting;const base=defaults();for(const key of NEW_SETTING_KEYS)if(room.settings[key]===undefined&&base[key]!==undefined)room.settings[key]=base[key];
++    // 캡처 기준 기본값을 300에서 200스푼으로 낮췄습니다. 예전 기본값(300)이 그대로 저장돼 있는 방은 한 번만 200으로 바꾸고, DJ가 직접 정한 다른 값(예: 500)은 그대로 둡니다.
++    if(room.settings.screenCaptureMinApplied===undefined){if(room.settings.screenCaptureMin===300)room.settings.screenCaptureMin=200;room.settings.screenCaptureMinApplied=true;}
++    return room;}
+   create(id,name) {
+     if(!this.load(id))this.save({id,name,settings:defaults(),month:dates().month,users:{},songs:[],current:null,previous:null,lastRequester:null,streak:0,lastResponse:0,live:false,noticeTimes:{},achievers:[],special:[]});
+     return this.load(id);
+diff --git a/public/app.js b/public/app.js
+index e59331c..3ecb4e6 100644
+--- a/public/app.js
++++ b/public/app.js
+@@ -27,7 +27,7 @@ function card(title,body,extra=''){return `<section class="card"><div class="sec
+ function toggle(key,label,value=room.settings[key]){return `<label class="switch"><input type="checkbox" data-setting="${key}" ${value?'checked':''}>${label}</label>`;}
+ function field(label,key,value=room.settings[key],type='number',hint=''){return `<label class="field">${label}<input data-field="${key}" type="${type}" value="${esc(value)}">${hint?`<span class="small">${hint}</span>`:''}</label>`;}
+ function empty(t){return `<div class="empty">${t}</div>`;}
+-function screenCapturePanel(){const config=room.screenCapture,enabled=config&&config.expiresAt>Date.now();return card('후원 순간 실제 방송 화면 캡처',`<p>기준 스푼(기본 300스푼) 이상 후원 이벤트를 수신하면 PC Chrome·Edge 확장 기능이 선택한 스푼 방송 탭의 보이는 영역을 즉시부터 1초 간격으로 최대 5장 연속 PNG로 저장해 후원 모션 전후 화면을 담습니다. 결제 영수증이나 생성 이미지가 아닌 실제 화면입니다.</p><p class="small">1. <a href="/extensions/donation-capture.zip" download>캡처 확장 ZIP 다운로드</a> 후 압축을 풀고 브라우저 확장 관리 화면에서 개발자 모드 → 압축해제된 확장 로드로 설치하세요.<br>2. 아래에서 연결 정보를 발급·복사한 뒤, PC 스푼 방송 탭에서 확장 아이콘을 누르고 붙여넣으세요.<br>3. 대상 DJ 방송인지 확인하고 연결 → 5장 연속 테스트 캡처를 누른 뒤 방송 탭을 활성 상태로 유지하세요.</p><p>대상 DJ: <strong>${esc(room.name)}</strong> · ${enabled?'후원 감지 연결 발급됨 · '+new Date(config.expiresAt).toLocaleString('ko-KR')+'까지':'연결 정보 미발급 또는 만료'}</p>${captureStatusHtml(room.captureStatus,Date.now())}${field('캡처할 후원 기준 (스푼 이상, 한 번에)','screenCaptureMin')}<p class="small">후원 한 건이 이 스푼 이상일 때만 캡처합니다. 기본 300스푼이며, 더 작은 후원은 캡처하지 않습니다. 값을 바꾼 뒤 아래 저장을 눌러 주세요.</p>${saveButton()}<div class="actions"><button data-action="capture-issue" ${room.id==='demo'?'disabled':''}>캡처 연결 정보 발급</button><button data-action="capture-revoke" ${room.id==='demo'?'disabled':''}>서버 연결 해제</button></div><label class="field">확장 기능에 붙여넣을 연결 정보<textarea id="capture-setup" rows="4" readonly placeholder="연결 정보를 발급하면 표시됩니다. 다른 사람에게 공유하지 마세요."></textarea></label><button data-action="capture-copy">연결 정보 복사</button><p class="small">12시간 유효하며 발급할 때 이전 연결은 해제됩니다. 확장 기능이 찍은 PNG는 그 PC의 다운로드/RadioMate-Captures에 저장하고, 서버 업로드가 켜져 있으면 이 서버에도 보관합니다(확장 버전 1.2.0 이상, 영상 녹화는 1.3.0 이상). 서버에 보관된 캡처는 아래에서 태블릿·폰을 포함한 어떤 기기에서든 내려받을 수 있습니다. 다른 탭·최소화·10초 지난 후원은 건너뜁니다. 브라우저·탭을 닫으면 캡처가 중지됩니다. 후원 모션을 인식하는 방식이 아닌 약 4초간 연속 화면 저장입니다. 모션이 늦거나 꺼져 있으면 포함되지 않을 수 있습니다. 기존 확장은 ZIP을 다시 받아 교체하고 확장 관리 화면에서 새로고침 후 방송 탭에 재연결하세요(버전 1.3.0). 모바일 스푼 앱의 자동 화면 캡처는 지원하지 않습니다(태블릿·폰의 스푼 앱 화면은 직접 찍을 수 없고, 방송을 PC 브라우저로 보고 있는 곳에 확장 기능을 설치해야 합니다). 충전·결제 정보는 수집하지 않고 DJ에게 전달된 후원을 감지합니다.</p>`)+card('서버에 보관된 후원 캡처',`<p class="small">확장 기능이 올린 캡처를 이 서버가 돌아가는 PC에 보관합니다(방마다 최근 30일·1000장). 사진 아래 <b>저장</b>을 누르면 지금 보고 있는 기기(태블릿·폰은 갤러리/다운로드)에 내려받습니다. 후원 한 건의 사진 5장(영상 녹화를 켰다면 영상 포함)은 <b>ZIP</b>으로 한 번에 받을 수 있어요.</p><div class="actions"><button data-action="capture-files-refresh">상태·목록 새로고침</button><button data-action="capture-files-clear">서버 캡처 모두 지우기</button></div><div id="capture-files" class="capture-files" aria-live="polite"><p class="small">불러오는 중…</p></div>`);}
++function screenCapturePanel(){const config=room.screenCapture,enabled=config&&config.expiresAt>Date.now();return card('후원 순간 실제 방송 화면 캡처',`<p>기준 스푼(기본 200스푼) 이상 후원 이벤트를 수신하면 PC Chrome·Edge 확장 기능이 선택한 스푼 방송 탭의 보이는 영역을 즉시부터 1초 간격으로 최대 5장 연속 PNG로 저장해 후원 모션 전후 화면을 담습니다. 결제 영수증이나 생성 이미지가 아닌 실제 화면입니다.</p><p class="small">1. <a href="/extensions/donation-capture.zip" download>캡처 확장 ZIP 다운로드</a> 후 압축을 풀고 브라우저 확장 관리 화면에서 개발자 모드 → 압축해제된 확장 로드로 설치하세요.<br>2. 아래에서 연결 정보를 발급·복사한 뒤, PC 스푼 방송 탭에서 확장 아이콘을 누르고 붙여넣으세요.<br>3. 대상 DJ 방송인지 확인하고 연결 → 5장 연속 테스트 캡처를 누른 뒤 방송 탭을 활성 상태로 유지하세요.</p><p>대상 DJ: <strong>${esc(room.name)}</strong> · ${enabled?'후원 감지 연결 발급됨 · '+new Date(config.expiresAt).toLocaleString('ko-KR')+'까지':'연결 정보 미발급 또는 만료'}</p>${captureStatusHtml(room.captureStatus,Date.now())}${field('캡처할 후원 기준 (스푼 이상, 한 번에)','screenCaptureMin')}<p class="small">후원 한 건이 이 스푼 이상일 때만 캡처합니다. 기본 300스푼이며, 더 작은 후원은 캡처하지 않습니다. 값을 바꾼 뒤 아래 저장을 눌러 주세요.</p>${saveButton()}<div class="actions"><button data-action="capture-issue" ${room.id==='demo'?'disabled':''}>캡처 연결 정보 발급</button><button data-action="capture-revoke" ${room.id==='demo'?'disabled':''}>서버 연결 해제</button></div><label class="field">확장 기능에 붙여넣을 연결 정보<textarea id="capture-setup" rows="4" readonly placeholder="연결 정보를 발급하면 표시됩니다. 다른 사람에게 공유하지 마세요."></textarea></label><button data-action="capture-copy">연결 정보 복사</button><p class="small">12시간 유효하며 발급할 때 이전 연결은 해제됩니다. 확장 기능이 찍은 PNG는 그 PC의 다운로드/RadioMate-Captures에 저장하고, 서버 업로드가 켜져 있으면 이 서버에도 보관합니다(확장 버전 1.2.0 이상, 영상 녹화는 1.3.0 이상). 서버에 보관된 캡처는 아래에서 태블릿·폰을 포함한 어떤 기기에서든 내려받을 수 있습니다. 다른 탭·최소화·10초 지난 후원은 건너뜁니다. 브라우저·탭을 닫으면 캡처가 중지됩니다. 후원 모션을 인식하는 방식이 아닌 약 4초간 연속 화면 저장입니다. 모션이 늦거나 꺼져 있으면 포함되지 않을 수 있습니다. 기존 확장은 ZIP을 다시 받아 교체하고 확장 관리 화면에서 새로고침 후 방송 탭에 재연결하세요(버전 1.3.0). 모바일 스푼 앱의 자동 화면 캡처는 지원하지 않습니다(태블릿·폰의 스푼 앱 화면은 직접 찍을 수 없고, 방송을 PC 브라우저로 보고 있는 곳에 확장 기능을 설치해야 합니다). 충전·결제 정보는 수집하지 않고 DJ에게 전달된 후원을 감지합니다.</p>`)+card('서버에 보관된 후원 캡처',`<p class="small">확장 기능이 올린 캡처를 이 서버가 돌아가는 PC에 보관합니다(방마다 최근 30일·1000장). 사진 아래 <b>저장</b>을 누르면 지금 보고 있는 기기(태블릿·폰은 갤러리/다운로드)에 내려받습니다. 후원 한 건의 사진 5장(영상 녹화를 켰다면 영상 포함)은 <b>ZIP</b>으로 한 번에 받을 수 있어요.</p><div class="actions"><button data-action="capture-files-refresh">상태·목록 새로고침</button><button data-action="capture-files-clear">서버 캡처 모두 지우기</button></div><div id="capture-files" class="capture-files" aria-live="polite"><p class="small">불러오는 중…</p></div>`);}
+ // 캡처가 안 될 때 어디서 막혔는지 보여 주는 진단: 확장이 서버에 마지막으로 접속한 때와, 마지막으로 받은 후원이 캡처 대상이 되었는지(아니면 이유)를 표시합니다.
+ // (서버를 다시 시작하면 초기화되는 값입니다)
+ function captureStatusHtml(status,now){
+diff --git a/screen-capture.mjs b/screen-capture.mjs
+index ad4a6fc..32da2b3 100644
+--- a/screen-capture.mjs
++++ b/screen-capture.mjs
+@@ -65,14 +65,14 @@ export class ScreenCapture {
+   return {ms:now,fromEvent:false};
+  }
+  record(room,frame){
+-  const data=frame?.data,now=this.now(),min=this.store.load(room)?.settings?.screenCaptureMin??300;
++  const data=frame?.data,now=this.now(),min=this.store.load(room)?.settings?.screenCaptureMin??200;
+   const rawId=data?.user?.id,userId=typeof rawId==='string'?rawId:Number.isSafeInteger(rawId)?String(rawId):'',amount=Number(data?.amount),nickname=String(data?.user?.nickname||'청취자').slice(0,40);
+   // 어떤 이유로 대상이 되었는지(되지 않았는지)를 방마다 기억해 관리 화면에서 보여 줍니다.
+   const note=result=>{this.lastDonation.set(room,{at:now,amount:Number.isFinite(amount)?amount:null,nickname,result,min});if(this.lastDonation.size>500)this.lastDonation.delete(this.lastDonation.keys().next().value);return result==='recorded';};
+   if(!this.status(room).enabled)return note('not-connected');
+   if(!userId)return note('bad-user');
+   if(!Number.isSafeInteger(amount)||amount<1)return note('bad-amount');
+-  // 기준 스푼(설정 screenCaptureMin, 기본 300) 미만의 후원은 캡처 대상으로 기록하지 않습니다.
++  // 기준 스푼(설정 screenCaptureMin, 기본 200) 미만의 후원은 캡처 대상으로 기록하지 않습니다.
+   if(amount<min)return note('below-min');
+   const {ms:time,fromEvent}=ScreenCapture.eventTime(data,now);
+   if(fromEvent&&Math.abs(now-time)>120000)return note('stale');
+diff --git a/test/capture-diagnostics.test.mjs b/test/capture-diagnostics.test.mjs
+index 6355ab9..3a3347d 100644
+--- a/test/capture-diagnostics.test.mjs
++++ b/test/capture-diagnostics.test.mjs
+@@ -24,14 +24,14 @@ function setup() {
+ test('연결 전에는 not-connected로, 연결 후에는 후원마다 결과(기록·기준 미만·중복)를 남깁니다', () => {
+   const f = setup();
+   assert.equal(f.captures.record('a', f.gift({}, 'g0')), false);
+-  assert.deepEqual(f.last(), { at: NOW, amount: 350, nickname: '후원자', result: 'not-connected', min: 300 });
++  assert.deepEqual(f.last(), { at: NOW, amount: 350, nickname: '후원자', result: 'not-connected', min: 200 });
+   assert.equal(f.captures.diagnostics('a').enabled, false); assert.equal(f.captures.diagnostics('a').lastPollAt, null);
+   f.connect();
+   assert.equal(f.captures.record('a', f.gift({}, 'g1')), true); assert.equal(f.last().result, 'recorded');
+   assert.equal(f.captures.record('a', f.gift({}, 'g1')), false); assert.equal(f.last().result, 'duplicate');
+-  assert.equal(f.captures.record('a', f.gift({ amount: 299 }, 'g2')), false);
+-  assert.deepEqual(f.last(), { at: NOW, amount: 299, nickname: '후원자', result: 'below-min', min: 300 });
+-  assert.equal(f.captures.record('a', f.gift({ amount: 300 }, 'g3')), true, '정확히 기준 스푼도 대상');
++  assert.equal(f.captures.record('a', f.gift({ amount: 199 }, 'g2')), false);
++  assert.deepEqual(f.last(), { at: NOW, amount: 199, nickname: '후원자', result: 'below-min', min: 200 });
++  assert.equal(f.captures.record('a', f.gift({ amount: 200 }, 'g3')), true, '정확히 기준 스푼도 대상');
+ });
+ 
+ test('후원자·스푼 수를 읽을 수 없거나 시각이 크게 어긋나면 이유와 함께 건너뜁니다', () => {
+@@ -82,7 +82,7 @@ test('관리 화면의 연결 상태 표시: 연결 중·끊김·만료와 마
+   assert.ok(html.includes('5분 전부터 확인하지 않았습니다') && html.includes('방송 탭에서 다시 연결'));
+   assert.ok(render({ ...base, lastPollAt: null }).includes('아직 서버에 접속하지 않았습니다'));
+   assert.ok(render({ ...base, enabled: false }).includes('캡처 연결이 없거나 만료되었습니다'));
+-  assert.ok(render({ ...base, lastDonation: { ...base.lastDonation, result: 'below-min', amount: 20 } }).includes('20스푼 → 기준(300스푼)에 못 미쳐 캡처하지 않음'));
++  assert.ok(render({ ...base, lastDonation: { ...base.lastDonation, result: 'below-min', amount: 20, min: 200 } }).includes('20스푼 → 기준(200스푼)에 못 미쳐 캡처하지 않음'));
+   for (const [result, text] of [['not-connected', '연결 정보를 다시 발급'], ['bad-user', '후원자 정보가 없어'], ['bad-amount', '스푼 수를 읽지 못해'], ['stale', '2분 넘게 어긋나'], ['duplicate', '이미 기록된 후원']]) assert.ok(render({ ...base, lastDonation: { ...base.lastDonation, result } }).includes(text), result);
+   assert.ok(render({ ...base, lastDonation: null }).includes('서버를 다시 시작한 뒤 받은 후원이 없습니다'));
+   assert.ok(render({ ...base, lastDonation: { ...base.lastDonation, nickname: '<b>x</b>' } }).includes('&lt;b&gt;x&lt;/b&gt;'), '닉네임 이스케이프');
+@@ -110,7 +110,7 @@ test('실제 서버: 후원 알림에 time이 없어도 sentTime만 있어도 
+     // 1) 기준 미만 후원: 이유가 남음
+     stream.write('id: small\nevent: donation\ndata: ' + JSON.stringify({ user: { id: 'u', nickname: '작은후원' }, amount: 20, sentTime: Date.now() }) + '\n\n');
+     for (let i = 0; i < 40 && !(await roomInfo()).lastDonation; i++) await new Promise(resolve => setTimeout(resolve, 50));
+-    info = await roomInfo(); assert.deepEqual([info.lastDonation.result, info.lastDonation.amount, info.lastDonation.nickname, info.lastDonation.min], ['below-min', 20, '작은후원', 300]);
++    info = await roomInfo(); assert.deepEqual([info.lastDonation.result, info.lastDonation.amount, info.lastDonation.nickname, info.lastDonation.min], ['below-min', 20, '작은후원', 200]);
+     // 2) 350스푼, time 필드 없이 sentTime(밀리초)만 있는 알림 → 캡처 대상
+     stream.write('id: big\nevent: donation\ndata: ' + JSON.stringify({ user: { id: 'u2', nickname: '큰후원' }, amount: 350, sentTime: Date.now() }) + '\n\n');
+     let events = []; for (let i = 0; i < 60 && !events.length; i++) { events = (await (await fetch(origin + '/api/screen-capture/events', { headers: relay })).json()).events; await new Promise(resolve => setTimeout(resolve, 50)); }
+diff --git a/test/screen-capture-min.test.mjs b/test/screen-capture-min.test.mjs
+index 8ec0933..4d94f94 100644
+--- a/test/screen-capture-min.test.mjs
++++ b/test/screen-capture-min.test.mjs
+@@ -1,4 +1,4 @@
+-// 화면 캡처 기준 스푼(기본 300)을 검사하는 테스트입니다. 기준 미만의 후원은 캡처 대상으로 기록되지 않아야 합니다.
++// 화면 캡처 기준 스푼(기본 200, 예전 기본값은 300)을 검사하는 테스트입니다. 기준 미만의 후원은 캡처 대상으로 기록되지 않아야 합니다.
+ import test from 'node:test';
+ import assert from 'node:assert/strict';
+ import { readFileSync } from 'node:fs';
+@@ -18,17 +18,18 @@ function setup() {
+   return { store, captures, gift, setMin: value => store.transaction('a', r => { r.settings.screenCaptureMin = value; }) };
+ }
+ 
+-test('기본 기준은 300스푼입니다', () => {
+-  assert.equal(defaults().screenCaptureMin, 300);
++test('기본 기준은 200스푼입니다', () => {
++  assert.equal(defaults().screenCaptureMin, 200); assert.equal(defaults().screenCaptureMinApplied, true);
+ });
+ 
+-test('300스푼 미만은 캡처 대상으로 기록하지 않고, 300스푼 이상은 기록합니다', () => {
++test('200스푼 미만은 캡처 대상으로 기록하지 않고, 200스푼 이상은 기록합니다', () => {
+   const f = setup();
+-  for (const amount of [1, 10, 20, 100, 299]) assert.equal(f.captures.record('a', f.gift(amount)), false, `${amount}스푼`);
++  for (const amount of [1, 10, 20, 100, 199]) assert.equal(f.captures.record('a', f.gift(amount)), false, `${amount}스푼`);
+   assert.equal(f.captures.list('a').events.length, 0);
+-  assert.equal(f.captures.record('a', f.gift(300)), true, '정확히 300스푼도 대상');
++  assert.equal(f.captures.record('a', f.gift(200)), true, '정확히 200스푼도 대상');
++  assert.equal(f.captures.record('a', f.gift(300)), true, '예전 기준(300)이던 후원도 당연히 대상');
+   assert.equal(f.captures.record('a', f.gift(1000)), true);
+-  assert.deepEqual(f.captures.list('a').events.map(e => e.amount), [300, 1000]);
++  assert.deepEqual(f.captures.list('a').events.map(e => e.amount), [200, 300, 1000]);
+ });
+ 
+ test('기준을 바꾸면 바로 적용됩니다', () => {
+@@ -41,13 +42,13 @@ test('기준을 바꾸면 바로 적용됩니다', () => {
+   assert.equal(f.captures.record('a', f.gift(19)), false);
+ });
+ 
+-test('이전에 저장된 방(기준 설정이 없음)도 기본 300스푼으로 동작합니다', () => {
++test('이전에 저장된 방(기준 설정이 없음)도 기본 200스푼으로 동작합니다', () => {
+   const f = setup();
+   const row = f.store.db.prepare('SELECT data FROM rooms WHERE id=?').get('a'), raw = JSON.parse(row.data);
+   delete raw.settings.screenCaptureMin;
+   f.store.db.prepare('UPDATE rooms SET data=? WHERE id=?').run(JSON.stringify(raw), 'a');
+-  assert.equal(f.captures.record('a', f.gift(299)), false);
+-  assert.equal(f.captures.record('a', f.gift(300)), true);
++  assert.equal(f.captures.record('a', f.gift(199)), false);
++  assert.equal(f.captures.record('a', f.gift(200)), true);
+ });
+ 
+ test('설정 값 검사', () => {
+@@ -55,17 +56,41 @@ test('설정 값 검사', () => {
+   assert.equal(validateSettings(Object.assign(base(), { screenCaptureMin: 1 })).screenCaptureMin, 1);
+   for (const bad of [0, -5, 1.5, 100000001, 'abc', null]) assert.throws(() => validateSettings(Object.assign(base(), { screenCaptureMin: bad })), /화면 캡처 기준/, String(bad));
+   const old = base(); delete old.screenCaptureMin;
+-  assert.equal(validateSettings(old).screenCaptureMin, 300);
++  assert.equal(validateSettings(old).screenCaptureMin, 200);
++  assert.equal(validateSettings(old).screenCaptureMinApplied, true, '저장 시점부터는 DJ가 정한 값을 유지');
+ });
+ 
+-test('웹 관리 화면의 캡처 카드가 기준 입력칸과 300스푼 안내를 보여 줍니다', () => {
++test('웹 관리 화면의 캡처 카드가 기준 입력칸과 200스푼 안내를 보여 줍니다', () => {
+   const source = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
+   const start = source.indexOf('function screenCapturePanel(){');
+   const end = source.indexOf('\n', start);
+-  const context = { room: { id: 'r', name: '콰앙', screenCapture: null, settings: { screenCaptureMin: 300 } }, card: (title, body) => `${title}|${body}`, field: (label, key) => `[${label}:${key}]`, saveButton: () => '[save]', esc: value => String(value), captureStatusHtml: () => '[status]' };
++  const context = { room: { id: 'r', name: '콰앙', screenCapture: null, settings: { screenCaptureMin: 200 } }, card: (title, body) => `${title}|${body}`, field: (label, key) => `[${label}:${key}]`, saveButton: () => '[save]', esc: value => String(value), captureStatusHtml: () => '[status]' };
+   vm.createContext(context);
+   vm.runInContext(`${source.slice(start, end)}\nthis.html=screenCapturePanel();`, context);
+   assert.ok(context.html.includes('[status]'), '연결 상태 표시 자리');
+-  assert.ok(context.html.includes(':screenCaptureMin]') && context.html.includes('기준 스푼(기본 300스푼) 이상') && context.html.includes('[save]'));
++  assert.ok(context.html.includes(':screenCaptureMin]') && context.html.includes('기준 스푼(기본 200스푼) 이상') && context.html.includes('[save]'));
+   assert.ok(!context.html.includes('20스푼'));
+ });
++
++// ───── 기본값을 300에서 200으로 낮춘 변경: 예전 방 이전 ─────
++test('예전 기본값(300)이 그대로 저장된 방은 불러올 때 한 번만 200으로 바뀌고, DJ가 정한 다른 값과 이후의 선택은 유지됩니다', () => {
++  const rawRoom = (value, marker) => { const f = setup(); const row = f.store.db.prepare('SELECT data FROM rooms WHERE id=?').get('a'), raw = JSON.parse(row.data);
++    if (value === undefined) delete raw.settings.screenCaptureMin; else raw.settings.screenCaptureMin = value;
++    if (marker === undefined) delete raw.settings.screenCaptureMinApplied; else raw.settings.screenCaptureMinApplied = marker;
++    f.store.db.prepare('UPDATE rooms SET data=? WHERE id=?').run(JSON.stringify(raw), 'a'); return f; };
++  // 1) 예전 기본값 300 + 표시 없음 → 200
++  let f = rawRoom(300, undefined);
++  assert.equal(f.store.load('a').settings.screenCaptureMin, 200); assert.equal(f.captures.record('a', f.gift(200)), true); assert.equal(f.captures.record('a', f.gift(199)), false);
++  // 저장되면 표시가 남고, 그 뒤 DJ가 다시 300으로 정하면 그대로 300을 유지합니다.
++  f.store.transaction('a', r => { r.settings.screenCaptureMin = 300; });
++  assert.equal(f.store.load('a').settings.screenCaptureMinApplied, true); assert.equal(f.store.load('a').settings.screenCaptureMin, 300, 'DJ가 직접 고른 300은 유지');
++  // 2) DJ가 직접 정한 값(500, 100)은 바뀌지 않음
++  for (const own of [500, 100, 1000]) { f = rawRoom(own, undefined); assert.equal(f.store.load('a').settings.screenCaptureMin, own, `${own}`); }
++  // 3) 이미 표시가 있는 방의 300은 건드리지 않음
++  f = rawRoom(300, true); assert.equal(f.store.load('a').settings.screenCaptureMin, 300);
++  // 4) 새 방은 처음부터 200
++  const fresh = setup(); assert.equal(fresh.store.load('a').settings.screenCaptureMin, 200);
++  // 5) 설정을 저장(검사)하면 표시가 생겨, 이후 불러올 때 300이 200으로 바뀌지 않음
++  const posted = structuredClone(defaults()); delete posted.screenCaptureMinApplied; posted.screenCaptureMin = 300;
++  const validated = validateSettings(posted); assert.equal(validated.screenCaptureMin, 300); assert.equal(validated.screenCaptureMinApplied, true);
++});

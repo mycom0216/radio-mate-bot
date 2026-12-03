@@ -1,0 +1,435 @@
+diff --git a/README.md b/README.md
+index 844dd12..2a60971 100644
+--- a/README.md
++++ b/README.md
+@@ -96,7 +96,7 @@ PC·모바일 최초 연결은 `/invite`에서 시작합니다. 이 화면에는
+ | `!특보 서울` (`!기상특보`) | 현재 발효 중인 기상특보 종류와 해당 지역, 그리고 예비특보(`강풍 11월 20일 새벽`). 기상청 특보 현황 텍스트(`getPwnStatus`, 전국 1건, 5분 캐시)를 시·도 이름으로 걸러 보여 주며 시·군(`!특보 목포`)은 그 도 목록에 이름이 있는 때만 해당으로 봅니다("…제외"로 빠진 곳은 해당 아님). 발효 중인 특보가 있으면 브리핑 첫 줄에 `⚠ 강풍주의보 발효 중`이 붙습니다. **서비스키로 "기상청_기상특보 조회서비스" 활용신청이 승인돼야 합니다(2026-11-19 승인).** |
+ 
+ - **방송 중 자동 날씨 안내:** 자동 채팅·방송 시작 안내·공지 문구에 `{브리핑 서울}` · `{날씨 부산}` · `{우산 서울}` · `{미세먼지 서울}` · `{전국날씨}`처럼 쓰면 보내는 순간 실시간 정보로 바뀝니다(문구 하나에 여러 개와 일반 글을 섞어도 됩니다, 200자 초과분은 잘립니다). 조회가 실패한 자리는 비워 보내고, 문구가 전부 비면 그 차례는 건너뜁니다. DJ 화면의 자동 채팅 설정에 안내 문구가 있습니다.
+-- **전국 시·군·구(기상청 지역 목록 257곳)**: `!옷차림 서울 강남구` · `!옷차림 부산 해운대구` · `!옷차림 제주 서귀포시`처럼 시·도와 함께 쓰면 그 지역의 기상청 동네예보로 안내합니다. `!우산` · `!시간별` · `!일출`(일몰) · `!날씨`(현재)도 같은 방식으로 됩니다(기상청 모드에서. 일출·일몰은 계산식이라 어느 출처에서나 됩니다). `해운대구`·`통영`·`울릉`·`분당구`처럼 시·도나 끝의 시·군·구를 생략해도 한 곳으로 정해지면 바로 안내하고, `중구`·`고성`·`경기 수원시`처럼 여러 곳이면 후보를 보여 주며 시·도·구를 함께 입력하게 합니다. 목록에 없는 이름은 기존 `지원 지역` 안내를 보여 줍니다. 시·도·주요 시 이름(`!옷차림 부산`)은 기존처럼 대표 지점으로 처리합니다. 미세먼지·특보·브리핑·어제는 아직 시·도·주요 시 단위만 됩니다.
++- **전국 시·군·구(기상청 지역 목록 257곳)**: `!옷차림 서울 강남구` · `!옷차림 부산 해운대구` · `!옷차림 제주 서귀포시`처럼 시·도와 함께 쓰면 그 지역의 기상청 동네예보로 안내합니다. `!우산` · `!시간별` · `!일출`(일몰) · `!날씨`(현재)도 같은 방식으로 됩니다(기상청 모드에서. 일출·일몰은 계산식이라 어느 출처에서나 됩니다). `해운대구`·`통영`·`울릉`·`분당구`처럼 시·도나 끝의 시·군·구를 생략해도 한 곳으로 정해지면 바로 안내하고, `중구`·`고성`·`경기 수원시`처럼 여러 곳이면 후보를 보여 주며 시·도·구를 함께 입력하게 합니다. 목록에 없는 이름은 기존 `지원 지역` 안내를 보여 줍니다. 시·도·주요 시 이름(`!옷차림 부산`)은 기존처럼 대표 지점으로 처리합니다. 미세먼지·특보·브리핑·어제는 아직 시·도·주요 시 단위만 됩니다. `!옷차림 전국`(`전체`·`대한민국`도 같음)은 시·도 17곳의 현재 기온(체감이 있으면 체감)으로 옷차림 구간별 지역을 묶어 한 번에 보여 줍니다(예: `얇은 가디건·긴팔 추천: 부산`, 200자 이내로 줄임). `!우산 전국`처럼 옷차림이 아닌 부가 기능에 `전국`을 쓰면 서울 값을 대신 보여 주지 않고 지역을 함께 입력하도록 안내합니다.
+ - **주요 시·군 26곳**(성남·고양·용인·부천·안산·안양·남양주·평택·시흥·파주·김포·원주·강릉·속초·충주·천안·아산·군산·익산·포항·구미·경주·김해·진주·거제·양산)을 이름으로 조회할 수 있고 `성남시`처럼 `시`를 붙여도 됩니다. 기상청 RSS 응답으로 코드·표기·격자를 확인했으며, 다음 주 이후(중기예보)는 원주·강릉·속초만 해당 지점이고 나머지는 해당 도 대표 지점 값입니다.
+ - 시간별·우산·옷차림·브리핑·어제는 기상청 모드(`WEATHER_SOURCE=kma`)에서만 쓸 수 있고, 일출·일몰은 어느 출처에서나 됩니다. 미세먼지는 서비스키만 있으면 어느 출처에서나 됩니다.
+ - `!우산 부산`처럼 앞에 붙이는 짧은 별칭은 `!날씨 부산 우산`과 같으며 엔진에서는 날씨 명령으로 처리됩니다(쿨다운·조용 모드 동일).
+@@ -353,6 +353,7 @@ docker compose logs -f
+ - `!복권 자동`은 입력 시점의 보유 복권 전부를 자동 추첨합니다. 1장이면 선택·당첨 숫자를, 여러 장이면 일치 개수별 횟수·총 EXP·사용 수량·남은 수량을 표시합니다. 직접 입력 방식은 1장만 사용합니다. 대량 추첨은 이벤트 루프에 양보하며 계산하고, 계산 중 수량이 바뀌면 차감 없이 다시 실행하도록 안내합니다. 여러 장은 3개 번호 비교의 정확한 일치 확률(0/1/2/3개=20/45/18/1, 총 84)을 사용해 집계하며 개별 번호는 저장하지 않습니다.
+ - 낚시 물고기 일반 50~2,000 / 고급 2,050~5,000 / 희귀 5,050~10,000 / 영웅 10,050~50,000 / 전설 50,050~80,000 PT.
+ - 낚시 행운 보너스(기본 100%): 고급 이상 물고기(황금주사위 제외)의 가중치를 (1 + 보너스%)배로 늘려 PT가 큰 물고기가 더 자주 나옵니다. 기본 가중치로는 일반 60% · 고급 20% · 희귀 12% · 영웅 6% · 전설 2%이던 확률이 보너스 100%에서 약 43.2% · 28.8% · 17.3% · 8.6% · 2.2%가 됩니다(0~1000%, 0이면 보너스 없음, 꽝 확률과 희귀 확률 아이템은 별도). 게임 설정의 낚시 카드에서 바꾸고 현재 등급별 확률을 바로 볼 수 있습니다. 하루 낚시 PT 한도(20만 PT)는 그대로라 큰 물고기가 자주 나오면 한도에 더 빨리 닿습니다.
++- **모의 후원(결제 없이 시험)**: 방송에 연결되지 않은 로컬 테스트 화면(`시작하기.cmd` → `http://localhost:4310` → **명령어 테스트**)의 「모의 후원 (결제 없음)」에서 스푼 금액 버튼(5·9·10·20·50·100·500) 또는 직접 입력으로 후원 알림 한 건을 흉내 낼 수 있습니다. 후원자는 위에 입력한 고유 ID·닉네임이고, 실제 방송과 **같은 코드**(`engine.processDonation`)로 감사 인사(메뉴판 문구 우선)·후원 레벨·후원자 복권·큰 후원 전체 복권·후원 대결 합산을 처리해 채팅으로 나갈 메시지를 순서대로 보여 줍니다. 방송에 연결된 실제 방에서는 거부되어 실제 청취자에게 영향을 주지 않습니다. 스푼이 실제로 보내는 알림의 항목 이름은 실제 후원으로만 확인할 수 있습니다.
+ - 후원 대결(`!대결`, 기본 켜짐): DJ가 `!대결 시작 5`(분을 생략하면 설정값, 기본 5분)로 열면 청취자가 `!대결`로 참가하고, **참가한 뒤** DJ에게 후원한 스푼의 합계가 큰 순서로 1·2·3등을 정합니다(합계가 같으면 먼저 도달한 사람). 후원한 참가자가 2명 이상일 때만 순위별 PT·EXP를 자동 지급하고(기본 1등 300PT+300EXP / 2등 150PT+150EXP / 3등 50PT+50EXP), 시간이 끝나면 자동으로, 또는 DJ가 `!대결 종료`를 입력하면 바로 결과를 채팅으로 알립니다. `!대결 현황`으로 순위를 보고, DJ는 `!대결 취소`로 보상 없이 취소할 수 있습니다. 결과 메시지에는 `선물 약속: 1등 외 참가자는 1등에게 N스푼(직접 전달)` 안내가 붙습니다(기본 10스푼, 0이면 안내 없음). **봇은 스푼을 대신 보관하거나 사용자끼리 옮길 수 없으므로 실제 스푼 선물은 참가자끼리 직접 하는 약속이며 봇이 확인·보장하지 않습니다.** 방송 연결이 끊긴 사이의 후원은 합산되지 않고, 같은 후원 알림은 한 번만 반영합니다. 웹 관리 화면의 **게임 → 후원 대결 · !대결**에서 켜기/끄기·기본 시간·순위별 보상·선물 안내 수량을 바꿉니다. 이 변경과 함께 방송 주인 계정이 실제 스푼 채팅에서 보낸 DJ 전용 명령(`!대결 시작`·`!복권지급`·`!계정연결` 등)도 DJ로 인정합니다.
+ - 후원자 복권 지급(기본 켜짐): DJ에게 한 번에 기준 스푼(기본 10) 이상 후원하면 **후원자 본인**에게 복권 1장(1~1,000장 설정)을 지급하고 채팅으로 알립니다. 후원 레벨 보상과 한 메시지(둘째 줄)로 묶여 나갑니다. 프로필이 없는 후원자는 자동으로 만들어지고, 같은 후원은 한 번만 지급되며 기록이 남습니다. 웹 관리 화면의 **안내 → 후원 시 복권 · 후원자**에서 켜기/끄기·기준·복권 수를 바꿉니다. 모든 청취자에게 주려면 **큰 후원 · 복권 전체 지급**(기본 꺼짐, 기준 기본 100스푼)을 켜고 기준을 낮추세요.
+ - 후원 레벨 보상(기본 켜짐): DJ에게 한 번에 기준 스푼(기본 20) 이상 후원하면 후원자에게 `스푼 수 × 스푼당 EXP`(기본 20)를 지급하고 채팅으로 레벨 변화를 알립니다(예: `🆙 가님 20스푼 후원! +400 EXP · Lv.1 → Lv.2 레벨 업!`). 레벨은 EXP 10,000마다 오르며 점수는 `!경험치랭킹`·`!내정보`에 반영됩니다. 프로필이 없는 후원자는 자동으로 만들어지고, 같은 후원은 한 번만 지급되며 기록이 남습니다. 웹 관리 화면의 **안내 → 후원 레벨 · EXP 보상**에서 켜기/끄기·기준·스푼당 EXP를 바꿉니다. 방송 연결이 끊긴 사이의 후원은 지급되지 않을 수 있습니다.
+diff --git a/core.mjs b/core.mjs
+index 7900372..1c65235 100644
+--- a/core.mjs
++++ b/core.mjs
+@@ -18,7 +18,7 @@ import {playQuiz,plainQuizAnswer,activeQuizRound} from './quiz.mjs';
+ import {extraDefaults,normalizeExtras,validateExtras,keywordReply,keywordMatches,playMiniGame} from './extras.mjs';
+ import {parseSongRequest,songVideoId,groupKeeps,keepName,keepExpiryLabel} from './public/song-utils.mjs';
+ import { DatabaseSync } from 'node:sqlite';
+-import { randomInt, randomUUID,randomBytes } from 'node:crypto';
++import { randomInt, randomUUID,randomBytes,createHash } from 'node:crypto';
+ import { mkdirSync, renameSync, rmSync, readdirSync } from 'node:fs';
+ import { join } from 'node:path';
+ 
+@@ -802,6 +802,28 @@ export class Engine {
+   target(r,target){
+     try{return resolveTarget(r.users,target,{identityKey:this.identityKey,room:r.id});}catch(error){fail(error.message);}
+   }
++  // 후원 알림 한 건을 처리합니다. 실제 방송(spoon.mjs)과 로컬 테스트의 '모의 후원'이 같은 코드를 써서, 모의 시험이 실제 동작과 같도록 합니다.
++  // 순서: 후원 대결 합산 → 감사 인사(메뉴판 문구가 있으면 그 문구) → 후원 레벨·후원자 복권 보상 → 큰 후원 전체 복권.
++  // 채팅으로 보낼 메시지 목록([{key,text}])을 돌려줍니다. key는 같은 후원이 다시 들어와도 한 번만 보내기 위한 구별값입니다.
++  // id가 없는 후원 알림은 내용 전체(data)로 같은 후원을 구별합니다.
++  processDonation(roomId,{id,data}){
++    const room=this.store.load(roomId);
++    if(!room)return {messages:[],battleCounted:false};
++    const s=room.settings,hash=createHash('sha256').update(id||JSON.stringify(data)).digest('hex'),event={id:hash,amount:data.amount,user:data.user},messages=[];
++    // 후원 대결 중이면 참가자의 후원 스푼을 합산합니다. (참가 후의 후원만, 같은 후원은 한 번만)
++    const battleCounted=this.battleDonation(roomId,event);
++    // 후원 금액 10을 메뉴판의 '10' 항목에서 찾고, 없으면 기본 감사 인사를 씁니다. 후원자 이름을 모르면 '청취자'라고 부릅니다.
++    const amount=String(data.amount),name=data.user?.nickname||'청취자',reactions=s.donationReactions??{};
++    const template=Object.hasOwn(reactions,amount)?reactions[amount]:s.donation;
++    if(template)messages.push({key:'donation:'+hash,text:template.replace(/\{name\}|\{amount\}/g,token=>token==='{name}'?name:amount)});
++    // 후원 레벨 보상과 후원자 복권은 한 메시지(둘째 줄)로 묶습니다.
++    const reward=[this.donationLevelUp(roomId,event).text,this.donationDonorTickets(roomId,event).text].filter(Boolean).join('\n');
++    if(reward)messages.push({key:'donation-reward:'+hash,text:reward});
++    // 큰 후원이면 등록된 모든 청취자에게 복권을 지급합니다. (설정에서 켠 경우에만)
++    const bonus=this.donationTicketsToAll(roomId,event);
++    if(bonus.text)messages.push({key:'donation-tickets:'+hash,text:bonus.text});
++    return {messages,battleCounted};
++  }
+   // 한 번에 기준 스푼 이상 후원한 청취자에게 EXP를 주어 레벨이 오르게 합니다. (설정에서 켠 경우에만 동작합니다.)
+   // event: { id: 후원을 구별하는 값, amount: 후원 스푼 수, user: 후원자 { id, nickname } }
+   // 받는 EXP = 후원 스푼 수 × 스푼당 EXP. 같은 후원 알림이 다시 들어와도 한 번만 지급하고, 지급했을 때만 안내 문구를 돌려줍니다.
+diff --git a/lifestyle.mjs b/lifestyle.mjs
+index 331890b..6fe5272 100644
+--- a/lifestyle.mjs
++++ b/lifestyle.mjs
+@@ -5,7 +5,7 @@ import {parseWeatherQuery,weatherRange,koreaDate,shiftDate,forecastReply,weather
+ import {districtCatalog,selectDistricts,districtPage,districtLabel,installDistricts} from './weather-districts.mjs';
+ import {travelRequest,travelKinds,travelInfo,travelAnswer} from './travel.mjs';
+ import {smallTalk,fallbackChat} from './converse.mjs';
+-import {currentLine,hourlyReply,umbrellaReply,outfitReply,briefingReply,yesterdayReply,sunReply,weatherHelp} from './weather-extras.mjs';
++import {currentLine,hourlyReply,umbrellaReply,outfitReply,nationalOutfitReply,briefingReply,yesterdayReply,sunReply,weatherHelp} from './weather-extras.mjs';
+ import {AirKorea,sidoOf,dustReply,dustShort,dustForecastReply} from './air-korea.mjs';
+ import {KmaWarnings,warningReply,alertShort} from './weather-warnings.mjs';
+ import {naverSearchRequest} from './naver-search-config.mjs';
+@@ -295,7 +295,16 @@ export class Lifestyle {
+    // 현재 날씨는 지역을 여러 개(최대 6) 적어 한 번에 비교할 수 있습니다: !날씨 서울 부산 제주
+    const names=region?region.split(' ').filter(Boolean):[];
+    if(!selection.mode&&selection.period==='current'&&names.length>1&&names.length<=6){const resolved=names.map(name=>this.resolveRegion(name));if(resolved.every(Boolean))return await this.compareRegions([...new Set(resolved)]);}
+-   if(region){
++   // '전국'·'전체'·'대한민국' 같은 말은 지역 이름에서 빠지므로 지역이 비어 서울로 답하게 됩니다. 이를 알아보고, 옷차림은 전국 요약을 보여 주며
++    // 나머지 부가 기능(우산·시간별 등)은 서울 값을 전국인 것처럼 보여 주지 않고 지역을 함께 입력하게 안내합니다.
++    if(selection.mode&&selection.mode!=='help'&&!region&&/전국|전체|대한민국|우리나라|한국|지역별/u.test(String(arg))){
++     if(selection.mode==='outfit'&&this.weatherSource==='kma'){
++      const national=await this.weather({});
++      return nationalOutfitReply(national.items)||'전국 날씨 자료를 받지 못했어요. 잠시 뒤 다시 시도해주세요.';
++     }
++     if(selection.mode!=='outfit'&&selection.mode!=='sun')return '전국 단위는 !옷차림 전국 · !전국날씨 로 볼 수 있어요. 이 안내는 지역을 함께 입력해주세요. 예: !우산 부산 · !시간별 서울 강남구';
++    }
++    if(region){
+      const typed=region,resolved=this.resolveRegion(typed);
+      // 시·도 대표 지점·주요 시로 찾지 못하면 전국 시·군·구 목록에서 찾습니다. (옷차림·우산·시간별·일출·현재 날씨)
+      if(resolved)region=resolved;
+diff --git a/public/app.js b/public/app.js
+index 323db55..10254c1 100644
+--- a/public/app.js
++++ b/public/app.js
+@@ -222,6 +222,7 @@ document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)r
+  if(a==='discard'){if(confirm('저장하지 않은 변경사항을 취소할까요?')){room=structuredClone(savedRoom);setDirty(false);render();}return;}
+  if(b.dataset.testCommand){$('#test-form').message.value=b.dataset.testCommand;$('#test-form').message.focus();return;}
+  if(a==='test-like'){await sendTest('좋아요 이벤트',true);return;}
++  if(a==='test-donation'){await sendDonation(Number(b.dataset.amount??$('#test-donation-amount').value));return;}
+  if(a==='add-quiz'){room.settings=collect();if(room.settings.quizQuestions.length>=100)throw Error('최대 100문제까지 등록할 수 있습니다.');room.settings.quizQuestions.push({id:crypto.randomUUID(),question:'',answers:[]});setDirty(true);render();$('#quiz-bank').open=true;return;}
+  if(b.dataset.deleteQuiz!==undefined){room.settings=collect();room.settings.quizQuestions.splice(Number(b.dataset.deleteQuiz),1);setDirty(true);render();$('#quiz-bank').open=true;return;}
+  if(a==='add-reply'){room.settings=collect();room.settings.autoReplies.push({id:crypto.randomUUID(),keyword:'안녕',match:'contains',text:'{name}님, 반갑습니다!',enabled:false,cooldown:60});setDirty(true);render();return;}
+@@ -306,7 +307,7 @@ function mayLeave(){return !dirty||confirm('저장하지 않은 변경사항이
+ document.addEventListener('input',e=>{const el=e.target;if(el.matches('#test-user,#test-name,#test-dj')){testIdentity={user:$('#test-user').value,name:$('#test-name').value,dj:$('#test-dj').checked};persistHistory();updateTestReadiness();}if(el.dataset.filter){filters[el.dataset.filter]=el.value;applyFilter();return;}if(el.matches('[data-roulette]'))updateRouletteOdds();if(el.matches('[data-setting],[data-field],[data-item-enabled],[data-fish],[data-notice],[data-menu],[data-roulette],[data-reply],[data-quiz],#auto-chat-messages,#banned'))setDirty(true);});
+ window.addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.returnValue='';}});
+ function helpWorkspace(){return searchBox('help','명령어 또는 기능 검색')+`<div class="note">청취자는 먼저 <strong>!내정보 생성</strong>을 입력해야 합니다. 개인 대기시간 ${room.settings.cooldown}초와 방송 응답 간격 ${room.settings.responseGap}초가 적용됩니다.</div><div class="grid two">${commandGroups.map(([title,commands])=>card(title,`<div class="command-list" data-command-group>${commands.map(([cmd,desc])=>`<div class="command-entry" data-search="${esc(cmd+' '+desc)}"><div><code>${esc(cmd)}</code><p class="small">${esc(desc)}</p></div>${room.id==='demo'?`<button data-test-command="${esc(cmd)}" data-page="test">테스트</button>`:''}</div>`).join('')}</div>`)).join('')}</div>`;}
+-function testWorkspace(){if(room.id!=='demo')return empty('명령어 테스트는 로컬 테스트 모드에서만 사용할 수 있습니다.');return `<div class="grid test-layout"><div>${testPanel()}<button data-action="test-like" style="margin-top:12px">♥ 좋아요 이벤트 테스트</button></div><div class="stack">${card('빠른 명령어',`<p class="small">명령을 선택하면 입력창에 채워집니다. 내용을 확인한 후 전송하세요.</p><div class="command-chips">${['!내정보 생성','!출석','!내정보','!게임 on','!게임 off','!낚시','!복권 자동','!복권 3 6 9','!복권 초기화 @고유ID','!아이템 상점','!룰렛','!가위바위보 바위','!주사위','!주사위 자동','!주사위 4','!숫자맞히기 50','!퀴즈','!정답 서울','!포기','!퀴즈 포기','!자동퀴즈 on 10','!자동퀴즈 상태','!자동퀴즈 off','!보이스카드','!스푼','!신청곡 가수 - 제목','!이전곡','!현재곡','!다음곡','!재생','!멈춤','!삭제 1','!게임 상태'].map(cmd=>`<button data-test-command="${esc(cmd)}">${esc(cmd)}</button>`).join('')}</div>`)}<div id="listener-progress">${profileCard(testIdentity.user)}</div>${card('테스트 상태',`<div class="line"><span>등록 청취자</span><strong>${Object.keys(room.users).length}명</strong></div><div class="line"><span>낚시 / 홀짝</span><strong>${room.settings.fishing?'ON':'OFF'} / ${room.settings.odd?'ON':'OFF'}</strong></div><div class="line"><span>대기 신청곡</span><strong>${room.songs.length}곡</strong></div><div class="line"><span>퀴즈 / 정답 보상</span><strong>${room.settings.quiz?'ON':'OFF'} / ${num(room.settings.quizExp)} EXP</strong></div><p class="small">게임 ON: 청취자 가능 / 게임 OFF: DJ 전용. 명령 사이에는 ${room.settings.cooldown}초 기다리세요.</p><button data-page="games">게임 설정 열기 →</button>`)}${card('진행 순서','<ol class="list"><li>!내정보 (자동 생성) → 대기 → !출석</li><li>복권을 받으면 대기 후 복권 명령 실행</li><li>청취자도 !게임 on 또는 !낚시 on으로 게임 켜기 가능</li><li>PT는 청취자 메뉴에서 수동 지급 가능</li></ol>')}</div></div>`;}
++function testWorkspace(){if(room.id!=='demo')return empty('명령어 테스트는 로컬 테스트 모드에서만 사용할 수 있습니다.');return `<div class="grid test-layout"><div>${testPanel()}<button data-action="test-like" style="margin-top:12px">♥ 좋아요 이벤트 테스트</button>${donationTestPanel()}</div><div class="stack">${card('빠른 명령어',`<p class="small">명령을 선택하면 입력창에 채워집니다. 내용을 확인한 후 전송하세요.</p><div class="command-chips">${['!내정보 생성','!출석','!내정보','!게임 on','!게임 off','!낚시','!복권 자동','!복권 3 6 9','!복권 초기화 @고유ID','!아이템 상점','!룰렛','!가위바위보 바위','!주사위','!주사위 자동','!주사위 4','!숫자맞히기 50','!퀴즈','!정답 서울','!포기','!퀴즈 포기','!자동퀴즈 on 10','!자동퀴즈 상태','!자동퀴즈 off','!보이스카드','!스푼','!신청곡 가수 - 제목','!이전곡','!현재곡','!다음곡','!재생','!멈춤','!삭제 1','!게임 상태','!대결 시작 2','!대결','!대결 현황','!대결 종료','!복권지급 전체 3','!계정연결 닉네임 @아이디','!옷차림 서울','!옷차림 서울 강남구','!옷차림 전국'].map(cmd=>`<button data-test-command="${esc(cmd)}">${esc(cmd)}</button>`).join('')}</div>`)}<div id="listener-progress">${profileCard(testIdentity.user)}</div>${card('테스트 상태',`<div class="line"><span>등록 청취자</span><strong>${Object.keys(room.users).length}명</strong></div><div class="line"><span>낚시 / 홀짝</span><strong>${room.settings.fishing?'ON':'OFF'} / ${room.settings.odd?'ON':'OFF'}</strong></div><div class="line"><span>대기 신청곡</span><strong>${room.songs.length}곡</strong></div><div class="line"><span>퀴즈 / 정답 보상</span><strong>${room.settings.quiz?'ON':'OFF'} / ${num(room.settings.quizExp)} EXP</strong></div><p class="small">게임 ON: 청취자 가능 / 게임 OFF: DJ 전용. 명령 사이에는 ${room.settings.cooldown}초 기다리세요.</p><button data-page="games">게임 설정 열기 →</button>`)}${card('진행 순서','<ol class="list"><li>!내정보 (자동 생성) → 대기 → !출석</li><li>복권을 받으면 대기 후 복권 명령 실행</li><li>청취자도 !게임 on 또는 !낚시 on으로 게임 켜기 가능</li><li>PT는 청취자 메뉴에서 수동 지급 가능</li></ol>')}</div></div>`;}
+ function profileCard(id){
+  const u=Object.hasOwn(room.users,id)?room.users[id]:null;if(!u)return card('나의 성장 기록','<p class="small">!내정보를 입력하면 프로필이 자동 생성되고 레벨과 경험치가 여기에 표시됩니다.</p>');
+  const p=levelProgress(u.exp,room.settings.levelStep);
+@@ -323,6 +324,27 @@ function updateTestReadiness(){
+  const host=$('#listener-progress');if(host&&host.dataset.user!==id){host.innerHTML=profileCard(id);host.dataset.user=id;}
+ }
+ setInterval(updateTestReadiness,1000);
++// 모의 후원: 결제 없이 후원 알림을 흉내 내서 봇의 반응(감사 인사·후원 보상·후원 대결 합산·큰 후원 복권)을 시험합니다. (로컬 테스트 화면 전용)
++function donationTestPanel(){
++  return card('모의 후원 (결제 없음)',`<p class="small">위에 입력한 고유 ID·닉네임이 후원자가 됩니다. 후원 대결은 먼저 <b>!대결 시작 2</b>(DJ 권한)와 <b>!대결</b>(참가)로 열어 두세요.</p><div class="command-chips">${[5,9,10,20,50,100,500].map(v=>`<button data-action="test-donation" data-amount="${v}">${v}스푼</button>`).join('')}</div><div class="chat-form" style="margin-top:10px"><input id="test-donation-amount" type="number" min="1" step="1" value="10" aria-label="모의 후원 스푼"><button class="primary" data-action="test-donation">모의 후원 보내기</button></div>`);
++}
++async function sendDonation(amount){
++  if(busy)return;
++  if(!Number.isSafeInteger(amount)||amount<1){toast('후원 스푼은 1 이상의 정수로 입력해 주세요.');return;}
++  if(!$('#test-user').value.trim()||!$('#test-name').value.trim()){toast('위의 고유 ID와 닉네임을 입력해 주세요.');return;}
++  testIdentity={user:$('#test-user').value,name:$('#test-name').value,dj:$('#test-dj').checked};
++  busy=true;
++  chats.push({text:`${testIdentity.name}: [모의 후원 ${amount}스푼]`});renderChats();
++  try{
++   const out=await api('/api/test-donation',{amount,user:testIdentity.user,name:testIdentity.name});
++   // 실제 방송에서 채팅으로 나갈 메시지를 순서대로 보여 줍니다.
++   if(out.messages.length)for(const text of out.messages)chats.push({bot:true,text});
++   else chats.push({bot:true,text:'후원에 대한 반응이 없습니다. 메뉴판·감사 문구와 후원 보상 설정을 확인하세요.'});
++   if(out.battleCounted)chats.push({bot:true,text:`(후원 대결에 ${amount}스푼이 합산되었습니다)`});
++   chats=chats.slice(-100);renderChats();await reload();
++  }catch(err){chats.push({bot:true,text:err.message});chats=chats.slice(-100);renderChats();toast(err.message);}
++  finally{busy=false;updateTestReadiness();}
++}
+ async function sendTest(message,like=false){
+  if(busy||!message.trim())return;
+  if(!$('#test-user').value.trim()||!$('#test-name').value.trim()){toast('고유 ID와 닉네임을 입력해 주세요.');return;}
+diff --git a/server.mjs b/server.mjs
+index 33e5582..a2cd711 100644
+--- a/server.mjs
++++ b/server.mjs
+@@ -294,6 +294,17 @@ const server=createServer(async(req,res)=>{
+         if(!isDemo(roomId))throw Error('로컬 테스트 모드에서만 사용할 수 있습니다.');
+         const result=engine.likeGreeting(roomId,{id:randomUUID(),user:{id:String(b.user||'listener-1').slice(0,100),nickname:String(b.name||'청취자').slice(0,40)},type:'FREE',combo:null,totalAmount:1});reply(res,200,result);return;
+       }
++      if(path==='/api/test-donation'){
++        // 모의 후원: 결제 없이 후원 알림 한 건을 흉내 내서 실제 방송과 같은 처리(감사 인사·후원 보상·후원 대결 합산·큰 후원 복권)를 시험합니다.
++        // 방송에 연결되지 않은 로컬 테스트·공개 테스트 공간에서만 쓸 수 있고, 실제 방송과 청취자에게는 영향을 주지 않습니다.
++        if(!isDemo(roomId))throw Error('실제 방송에서는 모의 후원을 보낼 수 없습니다. 로컬 테스트 모드에서만 사용할 수 있습니다.');
++        const amount=Number(b.amount);
++        if(!Number.isSafeInteger(amount)||amount<1||amount>100000000)throw Error('후원 스푼은 1 이상의 정수로 입력하세요.');
++        const userId=String(b.user||'listener-1').slice(0,100);
++        if(sandbox?.has(roomId)&&!Object.hasOwn(store.load(roomId).users,userId)&&Object.keys(store.load(roomId).users).length>=100)throw Error('테스트 공간은 청취자 100명까지 만들 수 있습니다.');
++        const result=engine.processDonation(roomId,{id:randomUUID(),data:{amount,user:{id:userId,nickname:String(b.name||'청취자').slice(0,40)}}});
++        reply(res,200,{messages:result.messages.map(message=>message.text),battleCounted:result.battleCounted});return;
++      }
+       if(path==='/api/test'){
+         if(!isDemo(roomId))throw Error('실제 방송에서는 테스트 명령을 실행할 수 없습니다.');
+         if(sandbox?.has(roomId)&&!Object.hasOwn(store.load(roomId).users,String(b.user||'listener-1').slice(0,100))&&Object.keys(store.load(roomId).users).length>=100)throw Error('테스트 공간은 청취자 100명까지 만들 수 있습니다.');
+diff --git a/spoon.mjs b/spoon.mjs
+index f7a11a7..98d0af3 100644
+--- a/spoon.mjs
++++ b/spoon.mjs
+@@ -99,40 +99,13 @@ export class Spoon {
+             }else if(f.event==='donation'){
+               this.captures.record(room,f);
+               const s=this.store.load(room).settings;
+-              // 후원 대결 중이면 참가자의 후원 스푼을 합산합니다. (참가 후의 후원만, 같은 후원은 한 번만)
+-              this.engine.battleDonation(room,{id:createHash('sha256').update(f.id||JSON.stringify(f.data)).digest('hex'),amount:f.data.amount,user:f.data.user});
+-              // 후원 금액 10을 메뉴판의 '10' 항목에서 찾습니다. 후원자 이름을 받지 못하면 '청취자'라고 부릅니다.
+-              const amount=String(f.data.amount),name=f.data.user?.nickname||'청취자';
+-              const reactions=s.donationReactions??{};
+-              // 같은 금액에 등록된 문구가 있으면 그 문구를 고르고, 없으면 기본 감사 인사를 고릅니다.
+-              const template=Object.hasOwn(reactions,amount)?reactions[amount]:s.donation;
+-              if(template){
+-                // '{name}'과 '{amount}' 자리에 실제 이름과 금액을 넣습니다.
+-                const text=template.replace(/\{name\}|\{amount\}/g,token=>token==='{name}'?name:amount);
+-                // 같은 후원 알림이 다시 들어와도 인사를 한 번만 보내도록 후원마다 구별되는 키를 만듭니다.
+-                const key='donation:'+createHash('sha256').update(f.id||JSON.stringify(f.data)).digest('hex');
+-                this.outbox.enqueue(room,key,text);
++              // 후원 한 건의 처리(대결 합산·감사 인사·후원 보상·큰 후원 복권)는 로컬 테스트의 '모의 후원'과 같은 코드(engine.processDonation)를 씁니다.
++              const result=this.engine.processDonation(room,{id:f.id,data:f.data});
++              for(const message of result.messages){
++                this.outbox.enqueue(room,message.key,message.text);
+                 // 조용 모드가 꺼져 있으면 전송 대기열에서 메시지를 꺼내 보내기를 시도합니다.
+                 if(!s.quiet)await this.outbox.flush(room,text=>this.sendDetailed(room,text));
+               }
+-              // 후원 레벨 보상: 기준(기본 20스푼) 이상이면 후원자에게 EXP를 주고 레벨 변화를 알립니다. (설정에서 켠 경우에만, 같은 후원은 한 번만)
+-              const donationLevelKey=createHash('sha256').update(f.id||JSON.stringify(f.data)).digest('hex');
+-              const levelUp=this.engine.donationLevelUp(room,{id:donationLevelKey,amount:f.data.amount,user:f.data.user});
+-              // 후원자 복권 지급: 기준(기본 10스푼) 이상이면 후원자 본인에게 복권을 줍니다. 레벨 안내와 한 메시지로 묶어 보냅니다.
+-              const donorTicket=this.engine.donationDonorTickets(room,{id:donationLevelKey,amount:f.data.amount,user:f.data.user});
+-              const rewardText=[levelUp.text,donorTicket.text].filter(Boolean).join('\n');
+-              if(rewardText){
+-                this.outbox.enqueue(room,'donation-reward:'+donationLevelKey,rewardText);
+-                if(!s.quiet)await this.outbox.flush(room,text=>this.sendDetailed(room,text));
+-              }
+-              // 감사 인사를 보낸 다음, 큰 후원이면 등록된 모든 청취자에게 복권을 지급합니다. (설정에서 켠 경우에만, 같은 후원은 한 번만)
+-              // 후원 알림에 번호가 없으면 내용 전체로 후원을 구별합니다.
+-              const donationKey=createHash('sha256').update(f.id||JSON.stringify(f.data)).digest('hex');
+-              const bonus=this.engine.donationTicketsToAll(room,{id:donationKey,amount:f.data.amount,user:f.data.user});
+-              if(bonus.text){
+-                this.outbox.enqueue(room,'donation-tickets:'+donationKey,bonus.text);
+-                if(!s.quiet)await this.outbox.flush(room,text=>this.sendDetailed(room,text));
+-              }
+             }
+           }
+           if(signal.aborted)return;
+diff --git a/test/mock-donation.test.mjs b/test/mock-donation.test.mjs
+new file mode 100644
+index 0000000..8376129
+--- /dev/null
++++ b/test/mock-donation.test.mjs
+@@ -0,0 +1,92 @@
++// 결제 없이 하는 모의 후원 전체 시험입니다. 로컬 테스트 서버(방송에 연결되지 않은 데모)를 실제로 띄우고,
++// 웹 화면이 쓰는 것과 같은 API(/api/test, /api/test-donation, /api/settings)로 후원·복권·대결·지급을 한 번에 시험합니다.
++// 환경변수 MOCK_REPORT=1 로 실행하면 봇이 채팅으로 보낼 문구를 순서대로 출력합니다.
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import {mkdtempSync,rmSync} from 'node:fs';
++import {join} from 'node:path';
++import {tmpdir} from 'node:os';
++import {spawn} from 'node:child_process';
++import {Engine,Store} from '../core.mjs';
++
++const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
++
++test('모의 후원으로 후원 보상·메뉴판·큰 후원·지급·후원 대결을 결제 없이 끝까지 시험합니다',{timeout:90000},async()=>{
++ const dir=mkdtempSync(join(tmpdir(),'radio-mock-donation-'));
++ const proc=spawn(process.execPath,['server.mjs'],{cwd:new URL('..',import.meta.url),env:{...process.env,HOST:'127.0.0.1',PORT:'0',DATA_DIR:dir,SPOON_CLIENT_ID:'',SPOON_CLIENT_SECRET:'',OPENAI_API_KEY:'',AUTO_OPERATIONS:'0'},stdio:['ignore','pipe','pipe']});
++ const report=[];const log=(title,text)=>{report.push(`■ ${title}\n${String(text).split('\n').map(line=>'   '+line).join('\n')}`);};
++ try{
++  const address=await new Promise((resolve,reject)=>{let out='';const timer=setTimeout(()=>reject(Error('서버 시작 시간 초과')),15000);proc.stdout.on('data',chunk=>{out+=chunk;const m=out.match(/http:\/\/127\.0\.0\.1:\d+/);if(m){clearTimeout(timer);resolve(m[0]);}});proc.once('exit',code=>reject(Error('서버가 종료됨 '+code)));});
++  const login=await fetch(address+'/api/demo',{method:'POST'});assert.equal(login.status,200);
++  const cookie=login.headers.get('set-cookie').split(';')[0],{csrf}=await login.json();
++  const headers={Cookie:cookie,'X-CSRF-Token':csrf,'Content-Type':'application/json'};
++  const post=async(path,body)=>{const res=await fetch(address+path,{method:'POST',headers,body:JSON.stringify(body)});return {status:res.status,body:await res.json()};};
++  const room=async()=>(await(await fetch(address+'/api/room',{headers})).json());
++  // 청취자 명령은 대기시간(최소 1초)을 지켜야 하므로 설정을 최소값으로 낮추고 매번 조금 기다립니다.
++  const before=await room();
++  let r=await post('/api/settings',{settings:{...before.settings,cooldown:1,responseGap:1,fishing:true,donationTicketEnabled:true,donationTicketMin:100,donationTicketCount:2},expectedRevision:before.settingsRevision||0,name:before.name});assert.equal(r.status,200,JSON.stringify(r.body));
++  const A={user:'user-A',name:'시험청취자'},B={user:'user-B',name:'시험청취자2'},DJ={user:'dj-owner',name:'DJ',dj:true};
++  const chat=async(who,message)=>{if(!who.dj)await wait(1150);const out=await post('/api/test',{message,...who});assert.equal(out.status,200,JSON.stringify(out.body));return out.body.text;};
++  const donate=async(who,amount)=>{const out=await post('/api/test-donation',{amount,user:who.user,name:who.name});assert.equal(out.status,200,JSON.stringify(out.body));return out.body;};
++
++  log('청취자 프로필 생성',await chat(A,'!내정보 생성'));await chat(B,'!내정보 생성');
++
++  // 1) 후원 보상
++  let d=await donate(A,9);assert.equal(d.messages.length,1);assert.match(d.messages[0],/시험청취자님, 9 스푼 감사합니다!/);log('9스푼 모의 후원 (기준 미만)',d.messages.join('\n'));
++  d=await donate(A,10);assert.equal(d.messages.length,2);assert.match(d.messages[1],/🎟️ 시험청취자님 10스푼 후원! 복권 1장 지급 \(보유 1장\)/);log('10스푼 모의 후원',d.messages.join('\n'));
++  d=await donate(A,20);assert.match(d.messages[1],/✨ 시험청취자님 20스푼 후원! \+400 EXP · Lv\.1 \(다음 레벨까지 9,600 EXP\)\n🎟️ .*복권 1장 지급 \(보유 2장\)/);log('20스푼 모의 후원',d.messages.join('\n'));
++
++  // 2) 메뉴판 문구가 감사 인사보다 우선
++  assert.match(await chat(DJ,'!메뉴판 추가 50 불꽃 {name}님 {amount}스푼'),/50스푼 리액션을 등록/);
++  d=await donate(A,50);assert.equal(d.messages[0],'불꽃 시험청취자님 50스푼');log('50스푼 모의 후원 (메뉴판 문구)',d.messages.join('\n'));
++
++  // 3) 큰 후원(기준 100)이면 모든 청취자에게 복권
++  d=await donate(A,100);assert.match(d.messages.at(-1),/🎉 시험청취자님의 100스푼 후원! 모든 청취자 2명에게 복권 2장씩 지급했어요/);log('100스푼 모의 후원 (큰 후원 복권)',d.messages.join('\n'));
++
++  // 4) 복권 지급 도구
++  let text=await chat(DJ,'!복권지급 전체 3');assert.match(text,/전체 2명에게 복권 3장씩 지급 · 총 6장/);log('DJ !복권지급 전체 3',text);
++  text=await chat(DJ,'!계정연결 시험청취자 @test_id');assert.match(text,/@test_id를 연결했어요/);log('DJ !계정연결 시험청취자 @test_id',text);
++  text=await chat(DJ,'!복권지급 @test_id 2');assert.match(text,/시험청취자님 복권 2장 지급/);log('DJ !복권지급 @test_id 2',text);
++
++  // 5) 후원 대결
++  assert.match(text=await chat(DJ,'!대결 시작 2'),/후원 대결 시작! 2분/);log('DJ !대결 시작 2',text);
++  log('시험청취자 !대결',await chat(A,'!대결'));log('시험청취자2 !대결',await chat(B,'!대결'));
++  d=await donate(A,30);assert.equal(d.battleCounted,true);d=await donate(B,50);assert.equal(d.battleCounted,true);d=await donate(A,40);assert.equal(d.battleCounted,true);
++  log('모의 후원 3번 (A 30·40, B 50)','후원 대결에 합산됨');
++  assert.match(text=await chat(B,'!대결 현황'),/1위 시험청취자 70스푼 \/ 2위 시험청취자2 50스푼/);log('!대결 현황',text);
++  text=await chat(DJ,'!대결 종료');assert.match(text,/🏆 대결 결과 1등 시험청취자 70스푼 \+300PT\+300EXP · 2등 시험청취자2 50스푼 \+150PT\+150EXP\n🎁 선물 약속: 1등 외 참가자는 1등에게 10스푼 \(직접 전달\)/);log('DJ !대결 종료',text);
++
++  // 6) 최종 상태: 후원마다 받은 EXP(스푼 × 20)와 대결 보상이 정확히 합산됐는지
++  const state=await room();const a=state.users['user-A'],b=state.users['user-B'];
++  // A: 20스푼 400 + 50스푼 1,000 + 100스푼 2,000 + 30스푼 600 + 40스푼 800 + 대결 1등 300 = 5,100 (10스푼은 기준 20 미만)
++  assert.equal(a.exp,5100);assert.equal(a.pt,300);
++  // B: 50스푼 1,000 + 대결 2등 150 = 1,150
++  assert.equal(b.exp,1150);assert.equal(b.pt,150);
++  log('시험 후 상태',`시험청취자: EXP ${a.exp} / PT ${a.pt} / 복권 ${a.tickets}장\n시험청취자2: EXP ${b.exp} / PT ${b.pt} / 복권 ${b.tickets}장`);
++
++  // 7) 같은 후원이 아닌 잘못된 입력은 막고, 방송에 연결된 방에서는 쓸 수 없습니다.
++  for(const bad of [0,-5,1.5,'abc',1e12])assert.equal((await post('/api/test-donation',{amount:bad,user:'user-A',name:'x'})).status,400,String(bad));
++  assert.equal((await fetch(address+'/api/test-donation',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({amount:10})})).status,401);
++  assert.equal((await fetch(address+'/api/test-donation',{method:'POST',headers:{...headers,'X-CSRF-Token':'wrong'},body:JSON.stringify({amount:10})})).status,403);
++ }finally{
++  const done=proc.exitCode===null?new Promise(resolve=>proc.once('exit',resolve)):Promise.resolve();proc.kill();await done;
++  if(process.env.MOCK_REPORT==='1')console.log('\n'+report.join('\n\n')+'\n');
++  rmSync(dir,{recursive:true,force:true});
++ }
++});
++
++test('모의 후원 처리는 중복 알림을 한 번만 보상하고, 방이 없으면 아무것도 하지 않습니다',()=>{
++ const store=new Store();let time=Date.parse('2026-11-23T12:00:00Z');
++ const engine=new Engine(store,{now:()=>time,int:a=>a});store.create('r',' 방');
++ const gift={id:'same-gift',data:{amount:20,user:{id:'u1',nickname:'가'}}};
++ const first=engine.processDonation('r',gift),second=engine.processDonation('r',gift);
++ assert.deepEqual(first.messages.map(m=>m.key.split(':')[0]),['donation','donation-reward']);
++ // 같은 후원이 다시 들어와도 보상(EXP·복권)은 다시 주지 않고 감사 인사만 같은 key로 돌아옵니다. (전송 대기열이 key로 중복을 거릅니다)
++ assert.equal(second.messages.length,1);assert.equal(second.messages[0].key,first.messages[0].key);
++ const user=store.load('r').users.u1;assert.equal(user.exp,400);assert.equal(user.tickets,1);
++ assert.deepEqual(engine.processDonation('없는방',gift),{messages:[],battleCounted:false});
++ // id가 없는 후원은 내용으로 구별합니다: 같은 내용이면 같은 key, 다르면 다른 key
++ const keyOf=data=>engine.processDonation('r',{id:undefined,data}).messages[0].key;
++ assert.equal(keyOf({amount:5,user:{id:'u1',nickname:'가'}}),keyOf({amount:5,user:{id:'u1',nickname:'가'}}));
++ assert.notEqual(keyOf({amount:5,user:{id:'u1',nickname:'가'}}),keyOf({amount:6,user:{id:'u1',nickname:'가'}}));
++});
+diff --git a/test/outfit-regions.test.mjs b/test/outfit-regions.test.mjs
+index 76e63e5..d5c61ea 100644
+--- a/test/outfit-regions.test.mjs
++++ b/test/outfit-regions.test.mjs
+@@ -5,12 +5,14 @@ import assert from 'node:assert/strict';
+ import {DatabaseSync} from 'node:sqlite';
+ import {WeatherDb} from '../weather-db.mjs';
+ import {Lifestyle,assistantRequest} from '../lifestyle.mjs';
+-import {outfitFor} from '../weather-extras.mjs';
++import {outfitFor,nationalOutfitReply} from '../weather-extras.mjs';
+ import {districtCatalog,selectDistricts,districtLabel} from '../weather-districts.mjs';
+ 
+ const NOW=Date.parse('2026-11-19T01:30:00Z'); // 2026-11-19(목) 10:30 KST
+ // 지역 이름에 따라 기온을 다르게 줍니다: 낮 시간(7~15시) 기온 = offset + 3
+ const OFFSETS=[['강남구',-2],['해운대구',17],['서귀포시',14],['통영시',9],['울릉군',6],['가평군',-6]];
++// 시·도 대표 지점은 이름(id)으로 기온을 다르게 줍니다: 부산 20℃, 제주 17℃, 강원 -3℃, 나머지 8℃ (낮 기온 = offset + 3)
++const NATIONAL_OFFSETS={부산:17,제주:14,강원:-6};
+ const offsetOf=name=>OFFSETS.find(([word])=>name.includes(word))?.[1]??5;
+ function hourlyRows(offset){
+  const rows=[];
+@@ -23,6 +25,8 @@ function xml(rows,name){
+ }
+ // 시·도 대표 지점(기존)과 전국 시·군·구(신규)를 모두 코드로 찾을 수 있게 합니다.
+ const probe=new WeatherDb(new DatabaseSync(':memory:'));
++// 시·도 대표 지점은 일부 시·군·구와 같은 기상청 코드를 씁니다(예: 부산 대표 = 부산 연제구). 코드로 요청하므로 기온도 코드 기준으로 정합니다.
++const ZONE_OFFSET=new Map(probe.national().filter(loc=>NATIONAL_OFFSETS[loc.id]!==undefined).map(loc=>[loc.zone,NATIONAL_OFFSETS[loc.id]]));
+ const ZONES=new Map([...probe.national(),...['서귀포','목포','여수','순천'].map(name=>probe.get(name)),...districtCatalog.locations].map(loc=>[loc.zone,loc]));
+ function world(){
+  const calls=[];
+@@ -32,7 +36,7 @@ function world(){
+   const loc=ZONES.get(url.searchParams.get('zone'));
+   if(!loc)return {ok:false,status:404};
+   const name=loc.kmaName;
+-  return {ok:true,status:200,text:async()=>xml(hourlyRows(offsetOf(name)),name)};
++  return {ok:true,status:200,text:async()=>xml(hourlyRows(ZONE_OFFSET.get(loc.zone)??offsetOf(name)),name)};
+  };
+  return {fetcher,zones:()=>calls.map(url=>url.searchParams.get('zone'))};
+ }
+@@ -118,3 +122,41 @@ test('시·군·구 주간 날씨와 지도는 기존처럼 동작합니다', as
+  const week=await ask(svc,'!날씨 서울 강남구 다음주');
+  assert.match(week,/강남구/);
+ });
++
++test('!옷차림 전국은 서울 값이 아니라 시·도별 옷차림을 구간별로 묶어 보여 줍니다', async () => {
++ const w=world(),svc=service(w);
++ const text=await ask(svc,'!옷차림 전국');
++ assert.match(text,/^전국 옷차림 · 지금 -3~20℃\n/);
++ assert.ok(text.includes('얇은 가디건·긴팔 추천: 부산'),text);
++ assert.ok(text.includes('얇은 니트·맨투맨 추천: 제주'),text);
++ assert.ok(text.includes('패딩·두꺼운 코트 추천: 강원'),text);
++ assert.match(text,/코트·가죽자켓 추천: .*서울/);
++ assert.ok(text.endsWith('기상청 · 시·도 대표 지점'));
++ assert.ok([...text].length<=200,'200자 초과');
++ assert.equal(new Set(w.zones()).size,17,'시·도 17곳의 코드를 한 번씩 요청해야 합니다');
++ // '전체'·'대한민국'·'한국'도 같은 전국 요약
++ for(const message of ['!옷차림 전체','!옷차림 대한민국','!옷차림 한국'])assert.match(await ask(service(),message),/^전국 옷차림 · 지금 -3~20℃\n/,message);
++ // 서울 한 곳은 기존처럼
++ assert.match(await ask(svc,'!옷차림 서울'),/^서울 옷차림 · 지금 8℃/);
++});
++
++test('전국 요약은 구간이 많아도 200자를 넘지 않습니다', () => {
++ // 8개 옷차림 구간 전부 + 17개 시·도 이름
++ const temps=[30,25,21,18,13,10,6,0,29,24,22,19,14,11,7,1,-5];
++ const names=['서울','부산','대구','인천','광주','대전','울산','세종','경기','강원','충북','충남','전북','전남','경북','경남','제주'];
++ const items=names.map((region,i)=>({region,temperature:temps[i]}));
++ const text=nationalOutfitReply(items);
++ assert.ok(text.startsWith('전국 옷차림 · 지금 -5~30℃\n'));
++ assert.ok([...text].length<=200,`길이 ${[...text].length}`);
++ for(const region of names)assert.ok(text.includes(region),`${region} 누락`);
++ // 체감온도가 있으면 체감으로 구간을 정하고, 자료가 하나도 없으면 null
++ assert.ok(nationalOutfitReply([{region:'서울',temperature:8,feels:2}]).includes('패딩'));
++ assert.equal(nationalOutfitReply([]),null);
++ assert.equal(nationalOutfitReply([{region:'서울',temperature:null}]),null);
++});
++
++test('우산·시간별에 전국을 쓰면 서울 값을 보여 주지 않고 지역 입력을 안내합니다', async () => {
++ const w=world(),svc=service(w);
++ for(const message of ['!우산 전국','!시간별 전국','!우산 대한민국'])assert.match(await ask(svc,message),/^전국 단위는 !옷차림 전국 · !전국날씨 로 볼 수 있어요\./,message);
++ assert.equal(w.zones().length,0,'안내만 하고 날씨 서버를 부르지 않습니다');
++});
+diff --git a/test/spoon-e2e.test.mjs b/test/spoon-e2e.test.mjs
+index 161f2cc..f829bdc 100644
+--- a/test/spoon-e2e.test.mjs
++++ b/test/spoon-e2e.test.mjs
+@@ -174,6 +174,11 @@ test('OAuth login, SSE chat event and chat reply work end to end against a mock
+     await waitForSendGap();
+     chat('battle-status',listener,'!대결 현황');
+     await expectReply(15,/대결 진행 중 .*1위 후원자 30스푼/);
++    // 방송에 연결된 실제 방에서는 모의 후원을 보낼 수 없어야 하고, 청취자 정보도 바뀌면 안 됩니다.
++    const ticketsBeforeMock=(await usersNow()).u2.tickets;
++    res=await fetch(address+'/api/test-donation',{method:'POST',headers:{Cookie:session,'Content-Type':'application/json','X-CSRF-Token':csrfToken},body:JSON.stringify({amount:10,user:'u2',name:'후원자'})});
++    assert.equal(res.status,400);
++    assert.equal((await usersNow()).u2.tickets,ticketsBeforeMock);
+     const joinedAt=Date.now();
+     for(const [index,value] of [36.5,38.75].entries()){
+       seen.stream.write(`id: temperature-${index}\nevent: presence\ndata: ${JSON.stringify({user:{id:'u1',nickname:'청취자'},type:'JOIN',favoriteTemperature:value,time:new Date(joinedAt+index*1000).toISOString()})}\n\n`);
+diff --git a/weather-extras.mjs b/weather-extras.mjs
+index bb886a4..0611c45 100644
+--- a/weather-extras.mjs
++++ b/weather-extras.mjs
+@@ -21,6 +21,22 @@ export function currentLine(item,detail=false){
+ 
+ const OUTFITS=[[28,'민소매·반팔·반바지'],[23,'반팔·얇은 셔츠·반바지·면바지'],[20,'얇은 가디건·긴팔·면바지·청바지'],[17,'얇은 니트·맨투맨·가디건·청바지'],[12,'자켓·가디건·야상·스타킹·청바지'],[9,'자켓·트렌치코트·야상·니트·청바지'],[5,'코트·가죽자켓·히트텍·니트·레깅스'],[-Infinity,'패딩·두꺼운 코트·목도리·기모 제품']];
+ export const outfitFor=temp=>OUTFITS.find(([min])=>temp>=min)[1];
++// 전국 옷차림: 시·도 대표 지점의 현재 기온(체감이 있으면 체감)으로 옷차림 구간별 지역을 묶어 보여 줍니다.
++// 스푼 채팅은 200자까지라서, 길어지면 구간별 추천 문구를 줄이고(처음 항목만), 그래도 길면 맨 끝 출처 줄을 뺍니다.
++export function nationalOutfitReply(items){
++ const rows=items.map(item=>({region:item.region,temp:Number.isFinite(item.feels)?item.feels:item.temperature,raw:item.temperature})).filter(row=>Number.isFinite(row.temp));
++ if(!rows.length)return null;
++ const groups=new Map();
++ for(const row of rows){const text=outfitFor(row.temp);if(!groups.has(text))groups.set(text,[]);groups.get(text).push(row.region);}
++ // 따뜻한 구간부터 보여 주려고 OUTFITS 순서(더운 것 → 추운 것)를 따릅니다.
++ const order=OUTFITS.map(([,text])=>text).filter(text=>groups.has(text));
++ const temps=rows.map(row=>row.raw).filter(Number.isFinite),low=Math.min(...temps),high=Math.max(...temps);
++ const build=(pick,footer)=>`전국 옷차림 · 지금 ${low}~${high}℃\n${order.map(text=>`${pick(text)} 추천: ${groups.get(text).join('·')}`).join('\n')}${footer?'\n기상청 · 시·도 대표 지점':''}`;
++ for(const [pick,footer] of [[text=>text.split('·').slice(0,2).join('·'),true],[text=>text.split('·')[0],true],[text=>text.split('·')[0],false]]){
++  const text=build(pick,footer);if([...text].length<=200)return text;
++ }
++ return [...build(text=>text.split('·')[0],false)].slice(0,199).join('')+'…';
++}
+ export function outfitReply(name,{temp,feels,min,max}){
+  const reference=Number.isFinite(feels)?feels:temp,now=`${temp}℃${Number.isFinite(feels)&&Math.abs(temp-feels)>=1?`(체감 ${feels}℃)`:''}`;
+  const range=Number.isFinite(min)&&Number.isFinite(max)?` · 오늘 ${min}~${max}℃${max-min>=10?' · 일교차가 커요, 겉옷을 챙기세요':''}`:'';

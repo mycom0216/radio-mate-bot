@@ -1,0 +1,284 @@
+diff --git a/README.md b/README.md
+index 9aa610a..01d5cea 100644
+--- a/README.md
++++ b/README.md
+@@ -352,6 +352,7 @@ docker compose logs -f
+ - `!복권 자동`은 입력 시점의 보유 복권 전부를 자동 추첨합니다. 1장이면 선택·당첨 숫자를, 여러 장이면 일치 개수별 횟수·총 EXP·사용 수량·남은 수량을 표시합니다. 직접 입력 방식은 1장만 사용합니다. 대량 추첨은 이벤트 루프에 양보하며 계산하고, 계산 중 수량이 바뀌면 차감 없이 다시 실행하도록 안내합니다. 여러 장은 3개 번호 비교의 정확한 일치 확률(0/1/2/3개=20/45/18/1, 총 84)을 사용해 집계하며 개별 번호는 저장하지 않습니다.
+ - 낚시 물고기 일반 50~2,000 / 고급 2,050~5,000 / 희귀 5,050~10,000 / 영웅 10,050~50,000 / 전설 50,050~80,000 PT.
+ - 낚시 행운 보너스(기본 100%): 고급 이상 물고기(황금주사위 제외)의 가중치를 (1 + 보너스%)배로 늘려 PT가 큰 물고기가 더 자주 나옵니다. 기본 가중치로는 일반 60% · 고급 20% · 희귀 12% · 영웅 6% · 전설 2%이던 확률이 보너스 100%에서 약 43.2% · 28.8% · 17.3% · 8.6% · 2.2%가 됩니다(0~1000%, 0이면 보너스 없음, 꽝 확률과 희귀 확률 아이템은 별도). 게임 설정의 낚시 카드에서 바꾸고 현재 등급별 확률을 바로 볼 수 있습니다. 하루 낚시 PT 한도(20만 PT)는 그대로라 큰 물고기가 자주 나오면 한도에 더 빨리 닿습니다.
++- 후원자 복권 지급(기본 켜짐): DJ에게 한 번에 기준 스푼(기본 10) 이상 후원하면 **후원자 본인**에게 복권 1장(1~1,000장 설정)을 지급하고 채팅으로 알립니다. 후원 레벨 보상과 한 메시지(둘째 줄)로 묶여 나갑니다. 프로필이 없는 후원자는 자동으로 만들어지고, 같은 후원은 한 번만 지급되며 기록이 남습니다. 웹 관리 화면의 **안내 → 후원 시 복권 · 후원자**에서 켜기/끄기·기준·복권 수를 바꿉니다. 모든 청취자에게 주려면 **큰 후원 · 복권 전체 지급**(기본 꺼짐, 기준 기본 100스푼)을 켜고 기준을 낮추세요.
+ - 후원 레벨 보상(기본 켜짐): DJ에게 한 번에 기준 스푼(기본 20) 이상 후원하면 후원자에게 `스푼 수 × 스푼당 EXP`(기본 20)를 지급하고 채팅으로 레벨 변화를 알립니다(예: `🆙 가님 20스푼 후원! +400 EXP · Lv.1 → Lv.2 레벨 업!`). 레벨은 EXP 10,000마다 오르며 점수는 `!경험치랭킹`·`!내정보`에 반영됩니다. 프로필이 없는 후원자는 자동으로 만들어지고, 같은 후원은 한 번만 지급되며 기록이 남습니다. 웹 관리 화면의 **안내 → 후원 레벨 · EXP 보상**에서 켜기/끄기·기준·스푼당 EXP를 바꿉니다. 방송 연결이 끊긴 사이의 후원은 지급되지 않을 수 있습니다.
+ - 낚시 결과 맨 앞에 누가 잡았는지 표시합니다(예: `🎣 콰앙(@12345) · 붕어 (일반) 20cm`, 꽝도 동일). 게임 설정의 낚시 카드에서 `닉네임 + 고유 ID`(기본) · `닉네임만` · `고유 ID만` · `표시 안 함` 중에서 고릅니다. 닉네임은 14자까지 보여 주며, 고유 ID는 `!복권지급 @고유ID`처럼 지급 대상 지정에도 쓸 수 있습니다. 웹 관리 화면의 기록 표에서도 닉네임 아래에 고유 ID가 보이고 ID로 검색할 수 있습니다.
+ - 희귀 확률 아이템: 성공한 낚시에서 희귀 이상 70%·미만 30%, 그룹 안에서는 물고기별 가중치 적용. 꽝 확률 유지. 1만 PT/20분.
+diff --git a/core.mjs b/core.mjs
+index b00b31b..5d08d1d 100644
+--- a/core.mjs
++++ b/core.mjs
+@@ -53,6 +53,8 @@ export function defaults() {
+     fishingLuck:100,
+     // 후원 레벨 보상: 한 번에 기준 스푼 이상 후원한 청취자에게 '스푼 수 × 스푼당 EXP'를 줘서 레벨이 오르게 합니다.
+     donationExpEnabled:true, donationExpMin:20, donationExpPerSpoon:20,
++    // 후원자 복권 지급: 한 번에 기준 스푼 이상 후원한 '후원자 본인'에게 복권을 줍니다. (모든 청취자에게 주는 donationTicket*과는 별개입니다)
++    donationDonorTicketEnabled:true, donationDonorTicketMin:10, donationDonorTicketCount:1,
+     lotteryFirstExp:300, lotteryFirstPt:300, lotterySecondExp:150, lotterySecondPt:0, lotteryThirdExp:0, lotteryThirdPt:50,
+     monthlyRank:'', monthlyRankMonth:'', playlistMode:false, playlistTitle:'플레이리스트 방송',
+     fish:[
+@@ -85,6 +87,10 @@ export function validateSettings(s) {
+   if(s.donationExpEnabled===undefined)s.donationExpEnabled=true;
+   if(s.donationExpMin===undefined)s.donationExpMin=20;
+   if(s.donationExpPerSpoon===undefined)s.donationExpPerSpoon=20;
++  if(s.donationDonorTicketEnabled===undefined)s.donationDonorTicketEnabled=true;
++  if(s.donationDonorTicketMin===undefined)s.donationDonorTicketMin=10;
++  if(s.donationDonorTicketCount===undefined)s.donationDonorTicketCount=1;
++  if(typeof s.donationDonorTicketEnabled!=='boolean'||!Number.isSafeInteger(s.donationDonorTicketMin)||s.donationDonorTicketMin<1||s.donationDonorTicketMin>100000000||!Number.isSafeInteger(s.donationDonorTicketCount)||s.donationDonorTicketCount<1||s.donationDonorTicketCount>ALL_TICKET_GRANT_MAX)throw Error(`후원자 복권 지급은 켜기/끄기, 기준 스푼(1 이상 정수), 복권 수(1~${ALL_TICKET_GRANT_MAX}장 정수)로 설정하세요.`);
+   if(!Number.isSafeInteger(s.fishingLuck)||s.fishingLuck<0||s.fishingLuck>1000)throw Error('낚시 행운 보너스는 0~1000 사이의 정수(%)로 입력하세요.');
+   if(typeof s.donationExpEnabled!=='boolean'||!Number.isSafeInteger(s.donationExpMin)||s.donationExpMin<1||s.donationExpMin>100000000||!Number.isSafeInteger(s.donationExpPerSpoon)||s.donationExpPerSpoon<1||s.donationExpPerSpoon>100000)throw Error('후원 레벨 보상은 켜기/끄기, 기준 스푼(1 이상 정수), 스푼당 EXP(1~100,000 정수)로 설정하세요.');
+   // 복권 등수별 보상(EXP·PT)은 0~1,000,000 사이의 정수입니다. 이 기능이 생기기 전에 저장한 설정에는 기본값을 채웁니다.
+@@ -821,6 +827,42 @@ export class Engine {
+     const head=`${result.name}님 ${n(amount)}스푼 후원! +${n(exp)} EXP`;
+     return {text:result.levelAfter>result.levelBefore?`🆙 ${head} · Lv.${result.levelBefore} → Lv.${result.levelAfter} 레벨 업!`:`✨ ${head} · Lv.${result.levelAfter} (다음 레벨까지 ${n(result.toNext)} EXP)`,exp,levelBefore:result.levelBefore,levelAfter:result.levelAfter};
+   }
++  // 한 번에 기준 스푼(기본 10) 이상 후원한 '후원자 본인'에게 복권을 지급합니다. (설정에서 켠 경우에만 동작합니다.)
++  // event: { id: 후원을 구별하는 값, amount: 후원 스푼 수, user: 후원자 { id, nickname } }
++  // 같은 후원 알림이 다시 들어와도 한 번만 지급하고, 지급했을 때만 안내 문구를 돌려줍니다.
++  donationDonorTickets(roomId,event){
++    const none={text:null};
++    const room=this.store.load(roomId),s=room?.settings;
++    if(!room||!s.donationDonorTicketEnabled)return none;
++    const amount=Number(event.amount),uid=event.user?.id;
++    // 후원 스푼이 기준보다 적거나, 후원자를 알 수 없으면 아무것도 하지 않습니다.
++    if(!event.id||uid===undefined||uid===null||String(uid)===''||!Number.isSafeInteger(amount)||amount<s.donationDonorTicketMin)return none;
++    const count=s.donationDonorTicketCount,eventId=`donation-donor-ticket:${event.id}`,now=this.now();
++    let result=null;
++    try{
++      this.store.transaction(roomId,r=>{
++        // 이미 처리한 후원이면 다시 지급하지 않습니다.
++        if(this.store.db.prepare('SELECT 1 FROM events WHERE room=? AND id=?').get(roomId,eventId))return;
++        this.reset(r);
++        const id=String(uid),nickname=typeof event.user.nickname==='string'&&event.user.nickname.trim()?event.user.nickname:'';
++        // 아직 프로필이 없는 후원자는 프로필을 만들어서 복권을 받게 합니다.
++        let u=r.users[id];
++        if(!u){u=freshUser(id,nickname||'청취자',dates(now).month);r.users[id]=u;}
++        else if(nickname)u.name=nickname;
++        if(!Number.isSafeInteger(u.tickets+count))fail('복권 보유량이 처리 가능한 범위를 초과합니다.');
++        u.tickets+=count;u.ticketRevision=(u.ticketRevision||0)+1;
++        this.store.log(roomId,id,'ticket-grant',{count,balance:u.tickets,source:'donation',donor:true,amount},now);
++        this.store.db.prepare('INSERT INTO events VALUES(?,?,?)').run(roomId,eventId,JSON.stringify({donationDonorTicket:true}));
++        result={name:[...u.name].slice(0,20).join(''),balance:u.tickets};
++      });
++    }catch(error){
++      // 후원 처리 전체를 막지 않도록 기록만 남기고 넘어갑니다.
++      this.store.log(roomId,'system','donation-donor-ticket-failed',{message:error.message},now);
++      return none;
++    }
++    if(!result)return none;
++    return {text:`🎟️ ${result.name}님 ${n(amount)}스푼 후원! 복권 ${n(count)}장 지급 (보유 ${n(result.balance)}장)`,count,balance:result.balance};
++  }
+   // 큰 후원이 들어오면 등록된 모든 청취자에게 복권을 지급합니다. (설정에서 켠 경우에만 동작합니다.)
+   // event: { id: 후원을 구별하는 값, amount: 후원 스푼 수, user: 후원자 }
+   // 같은 후원 알림이 다시 들어와도 한 번만 지급하고, 지급했을 때만 채팅에 보낼 안내 문구를 돌려줍니다.
+diff --git a/public/app.js b/public/app.js
+index 03fc281..4cc9494 100644
+--- a/public/app.js
++++ b/public/app.js
+@@ -60,7 +60,7 @@ function render(){
+   html+=`<div class="grid two" style="margin-top:20px">${card('DJ 수동 지급 · 회수',`<p class="small">수동 PT 지급은 일일 획득 한도 집계에서 제외됩니다. 복권은 양수로 지급, 음수로 회수하며 0은 변경하지 않습니다. 정수로 입력하세요. 전체 지급은 복권만, 1~1,000장 범위의 양수만 가능합니다.</p><form id="grant-form"><label class="field">닉네임·ID·연결한 @스푼아이디·이메일 (입력 시 우선 사용)<input name="target" maxlength="254" autocomplete="off" placeholder="@닉네임 일부 또는 연결한 @스푼아이디·이메일"></label>${userSelect(users)}<label class="field">종류<select name="kind"><option value="pt">PT</option><option value="tickets">복권</option></select></label><label class="field">수량<input name="amount" type="number" required></label><label class="field">사유<input name="reason" required maxlength="200"></label><label class="switch"><input type="checkbox" name="all">등록된 청취자 전체에게 복권 지급 (체크하면 위의 청취자 선택은 무시됩니다)</label><button class="primary" ${users.length?'':'disabled'}>지급 / 회수</button></form>`)}${card('보유 킵 관리',`<p class="small">유효기간: ${keepExpiryLabel()} · 다음 달 1일 00:00 초기화. 같은 보상은 수량으로 정리하며 사용 완료·취소 내역은 아래에 보관합니다. 청취자도 !킵 사용 번호 / !킵 취소로 이용할 수 있습니다.</p><form id="keep-form">${userSelect(users)}<label class="field">보상 이름<input name="text" required maxlength="100"></label><button ${users.length?'':'disabled'}>킵 등록</button></form><div style="margin-top:15px">${users.flatMap(u=>groupKeeps(u.keeps).map(k=>`<div class="line"><span>${esc(u.name)} · ${esc(k.name)} <strong>×${k.count}</strong></span><button data-keep-user="${esc(u.id)}" data-keep-name="${esc(k.name)}" data-keep-count="${k.count}">1개 사용</button></div>`)).join('')||empty('보유 중인 킵이 없습니다.')}</div>`)}</div>`;
+  }
+  if(page==='fans')html+=card('계정 ID·이메일 비공개 연결',`<p class="small">스푼 공식 API는 이메일·계정 태그를 제공하지 않습니다. DJ가 확인한 정보를 한 번 연결하면 닉네임·ID·등록한 이메일로 지급할 수 있습니다. 이메일은 원문을 저장하거나 표시하지 않습니다. 채팅에 개인정보를 입력하기보다는 이 관리 화면에서 지급하세요.</p><form id="identity-form">${userSelect(users)}<label class="field">추가 계정 ID<input name="alias" maxlength="100" autocomplete="off"></label><label class="field">연결할 이메일<input name="email" type="email" maxlength="254" autocomplete="off"></label><div class="actions"><button class="primary" type="submit" value="set">비공개 연결 저장</button><button type="submit" value="clear">선택 청취자 연결 해제</button></div></form><p class="small">${users.map(user=>`${esc(user.name)}: ${user.accountAlias?'ID 연결 ':''}${user.emailAlias?'이메일 연결됨':''}`).filter(line=>/연결/.test(line)).join(' / ')||'아직 연결한 정보가 없습니다.'}</p>`)+keepHistoryPanel(users);
+- if(page==='notices')html=card('스푼 충전 안내 · !스푼',`${field('충전 안내 문구 (최종 응답 200자 이내)','spoonNotice',s.spoonNotice,'text')}<p><a href="${spoonChargeUrl(session.chargeRegion||'kr')}" target="_blank" rel="noopener noreferrer" class="charge-link">공식 스푼 충전창 열기 ↗</a></p><p class="small">!스푼 입력 시 안내와 공식 충전 링크를 함께 보냅니다. 청취자·DJ 모두 링크를 눌러 이동할 수 있습니다. 봇이 모바일 앱이나 웹 화면을 자동으로 열거나 /스푼을 대신 실행하지는 않습니다. 할인 조건·최종 결제 금액은 공식 화면에서 확인하세요.</p>${saveButton()}`)+card('프로그램 소개 · 10분 자동 안내',`${toggle('introEnabled','프로그램 소개 안내 사용')}${field('소개 멘트 (200자 이내)','introText',s.introText,'text')}<p class="small">방송 연결 후 10분부터 전송합니다. 조용 모드·방송 종료 시 보내지 않으며, 전송 성공 시점부터 다음 10분을 계산합니다.</p>${saveButton()}`)+card('좋아요 자동 인사',`${toggle('likeGreetingEnabled','무료 좋아요 인사 사용')}${field('인사 문구 — {name}, {amount} 사용 가능','likeGreeting',s.likeGreeting,'text')}<p class="small">같은 청취자에게 10분에 한 번 인사합니다. 조용 모드와 전체 응답 간격을 지키며, 실제 연동에는 events.like 권한으로 스푼 계정 재연결이 필요합니다.</p>${saveButton()}`)+`<div class="grid two">${card('방송 안내',`${field('!공지 문구','notice',s.notice,'text')}${field('입장 인사 — {name} 사용 가능','welcome',s.welcome,'text')}${field('후원 반응 — {name}, {amount} 사용 가능','donation',s.donation,'text')}<p class="small">입장 인사는 봇 매니저 지정이 필요합니다. 방송 연결 중 같은 청취자의 재입장은 중복 환영하지 않습니다.</p>`)}${card('플레이리스트 공지 초안',`${toggle('playlistMode','플레이리스트 모드')}${field('방송 제목','playlistTitle',s.playlistTitle,'text')}<button data-action="draft">현재 설정으로 공지 초안 만들기</button><label class="field" style="margin-top:15px">생성된 초안<textarea id="draft" rows="4" placeholder="제목과 신청곡 접수 여부로 안내 문구를 만듭니다."></textarea></label><button data-action="add-draft">초안을 10분 자동 안내로 추가</button>`)}</div>${menuBoardPanel()}${donationTicketPanel()}${donationExpPanel()}<div class="card" style="margin-top:20px"><div class="section-head"><h2>자동 안내</h2><button data-action="add-notice">+ 안내 추가</button></div>${noticeTable()}${saveButton()}</div>`;
++ if(page==='notices')html=card('스푼 충전 안내 · !스푼',`${field('충전 안내 문구 (최종 응답 200자 이내)','spoonNotice',s.spoonNotice,'text')}<p><a href="${spoonChargeUrl(session.chargeRegion||'kr')}" target="_blank" rel="noopener noreferrer" class="charge-link">공식 스푼 충전창 열기 ↗</a></p><p class="small">!스푼 입력 시 안내와 공식 충전 링크를 함께 보냅니다. 청취자·DJ 모두 링크를 눌러 이동할 수 있습니다. 봇이 모바일 앱이나 웹 화면을 자동으로 열거나 /스푼을 대신 실행하지는 않습니다. 할인 조건·최종 결제 금액은 공식 화면에서 확인하세요.</p>${saveButton()}`)+card('프로그램 소개 · 10분 자동 안내',`${toggle('introEnabled','프로그램 소개 안내 사용')}${field('소개 멘트 (200자 이내)','introText',s.introText,'text')}<p class="small">방송 연결 후 10분부터 전송합니다. 조용 모드·방송 종료 시 보내지 않으며, 전송 성공 시점부터 다음 10분을 계산합니다.</p>${saveButton()}`)+card('좋아요 자동 인사',`${toggle('likeGreetingEnabled','무료 좋아요 인사 사용')}${field('인사 문구 — {name}, {amount} 사용 가능','likeGreeting',s.likeGreeting,'text')}<p class="small">같은 청취자에게 10분에 한 번 인사합니다. 조용 모드와 전체 응답 간격을 지키며, 실제 연동에는 events.like 권한으로 스푼 계정 재연결이 필요합니다.</p>${saveButton()}`)+`<div class="grid two">${card('방송 안내',`${field('!공지 문구','notice',s.notice,'text')}${field('입장 인사 — {name} 사용 가능','welcome',s.welcome,'text')}${field('후원 반응 — {name}, {amount} 사용 가능','donation',s.donation,'text')}<p class="small">입장 인사는 봇 매니저 지정이 필요합니다. 방송 연결 중 같은 청취자의 재입장은 중복 환영하지 않습니다.</p>`)}${card('플레이리스트 공지 초안',`${toggle('playlistMode','플레이리스트 모드')}${field('방송 제목','playlistTitle',s.playlistTitle,'text')}<button data-action="draft">현재 설정으로 공지 초안 만들기</button><label class="field" style="margin-top:15px">생성된 초안<textarea id="draft" rows="4" placeholder="제목과 신청곡 접수 여부로 안내 문구를 만듭니다."></textarea></label><button data-action="add-draft">초안을 10분 자동 안내로 추가</button>`)}</div>${menuBoardPanel()}${donationDonorTicketPanel()}${donationTicketPanel()}${donationExpPanel()}<div class="card" style="margin-top:20px"><div class="section-head"><h2>자동 안내</h2><button data-action="add-notice">+ 안내 추가</button></div>${noticeTable()}${saveButton()}</div>`;
+  if(page==='records'){
+   const today=new Date(Date.now()+9*3600000).toISOString().slice(0,10),ach=room.achievers.filter(a=>a.day===today);
+   html=searchBox('records','청취자, 기록 종류, 내역 검색')+`<div class="grid two">${card('오늘의 100만 PT 달성자',ach.length?ach.map((a,i)=>`<div class="line"><span>${i+1}. ${esc(a.name)}</span><span class="small">${new Date(a.time).toLocaleTimeString('ko-KR',{timeZone:'Asia/Seoul'})}</span></div>`).join(''):empty('아직 달성자가 없습니다.'))}${card('전설 특별 보상 · 확인 대기',room.special.filter(x=>['pending','policy-pending'].includes(x.status)).map(x=>`<div class="line"><div><strong>${esc(x.name)} (@${esc(x.user)}) · ${esc(x.fish)}</strong><div class="small">${esc(x.day)} ${x.die?`/ ${num(x.base)} × ${x.die} = ${num(x.amount)} PT`:''}</div></div><div class="inline"><button data-special="${esc(x.id)}" data-amount="${x.amount}">지급</button><button data-reject="${esc(x.id)}">제외</button></div></div>`).join('')||empty('확인할 보상이 없습니다.'))}</div><div class="card" style="margin-top:20px"><div class="section-head"><h2>지급 · 구매 · 사용 기록</h2></div>${table(['시간 (한국)','청취자','종류','내역'],room.logs.map(l=>`<tr data-search="${esc((room.users[l.user]?.name||l.user)+' '+l.user+' '+(logNames[l.type]||l.type)+' '+JSON.stringify(l.data))}"><td>${new Date(l.time).toLocaleString('ko-KR',{timeZone:'Asia/Seoul'})}</td><td>${esc(room.users[l.user]?.name||l.user)}${room.users[l.user]?`<div class="small mono">@${esc(l.user)}</div>`:''}</td><td>${esc(logNames[l.type]||l.type)}</td><td>${logDetail(l)}</td></tr>`))}</div>`;
+@@ -154,6 +154,11 @@ function donationExpPanel(){
+   const s=room.settings,step=Number(s.levelStep)||10000;
+   return card('후원 레벨 · EXP 보상',`${toggle('donationExpEnabled','기준 스푼 이상 후원하면 후원자에게 EXP 지급 (레벨 상승)')}${field('후원 기준 (스푼 이상, 한 번에)','donationExpMin')}${field('후원 1스푼당 EXP','donationExpPerSpoon')}<p class="small">DJ에게 한 번에 기준 스푼 이상 후원하면 후원자에게 「스푼 수 × 스푼당 EXP」를 지급하고 채팅으로 레벨을 알립니다. 지금 설정: ${s.donationExpEnabled?`${num(s.donationExpMin)}스푼 이상 → ${num(s.donationExpMin*s.donationExpPerSpoon)} EXP부터 (레벨당 ${num(step)} EXP)`:'꺼짐'}. 아직 프로필이 없는 후원자는 프로필이 자동으로 만들어집니다. 같은 후원은 한 번만 지급되고 기록이 남으며, 점수는 !경험치랭킹과 !내정보의 EXP·레벨에 반영됩니다. 방송 연결이 끊긴 사이의 후원은 지급되지 않을 수 있습니다.</p>${saveButton()}`);
+ }
++// 후원자 복권 지급 설정 카드입니다. 기준 스푼 이상 후원한 '후원자 본인'에게 복권을 줍니다.
++function donationDonorTicketPanel(){
++  const s=room.settings;
++  return card('후원 시 복권 · 후원자',`${toggle('donationDonorTicketEnabled','기준 스푼 이상 후원하면 후원자에게 복권 지급')}${field('후원 기준 (스푼 이상, 한 번에)','donationDonorTicketMin')}${field('지급 복권 (장, 1~1,000)','donationDonorTicketCount')}<p class="small">DJ에게 한 번에 기준 스푼 이상 후원하면 후원자 본인에게 복권을 지급하고 채팅으로 알립니다. 지금 설정: ${s.donationDonorTicketEnabled?`${num(s.donationDonorTicketMin)}스푼 이상 → ${num(s.donationDonorTicketCount)}장`:'꺼짐'}. 아직 프로필이 없는 후원자는 프로필이 자동으로 만들어지고, 같은 후원은 한 번만 지급됩니다. 모든 청취자에게 주려면 아래 「큰 후원 · 복권 전체 지급」을 사용하세요. 방송 연결이 끊긴 사이의 후원은 지급되지 않을 수 있습니다.</p>${saveButton()}`);
++}
+ // 복권 등수별 보상(EXP·PT)을 정하는 설정 카드입니다. 게임 설정 화면에 보입니다.
+ function lotteryRewardPanel(){
+   return card('복권 등수 · 보상',`<p>복권은 숫자 3개를 고르는 게임입니다. 맞힌 개수에 따라 3개 일치 1등, 2개 일치 2등, 1개 일치 3등, 0개는 꽝입니다. 등수별 EXP·PT를 정하세요. 0으로 두면 그 보상은 지급하지 않습니다.</p>${field('1등 EXP (3개 일치)','lotteryFirstExp')}${field('1등 PT','lotteryFirstPt')}${field('2등 EXP (2개 일치)','lotterySecondExp')}${field('2등 PT','lotterySecondPt')}${field('3등 EXP (1개 일치)','lotteryThirdExp')}${field('3등 PT','lotteryThirdPt')}<p class="small">1장당 확률: 1등 약 1.2% · 2등 약 21.4% · 3등 약 53.6% · 꽝 약 23.8% (숫자 3개를 고르고 당첨 숫자 3개와 비교). 각 값은 0~1,000,000 사이 정수입니다. 복권으로 받는 PT는 일일 PT 획득 한도에 포함하지 않습니다. 변경한 보상은 저장한 뒤 추첨하는 복권부터 적용됩니다.</p>${saveButton()}`);
+diff --git a/spoon.mjs b/spoon.mjs
+index b1777f7..74c90f1 100644
+--- a/spoon.mjs
++++ b/spoon.mjs
+@@ -116,8 +116,11 @@ export class Spoon {
+               // 후원 레벨 보상: 기준(기본 20스푼) 이상이면 후원자에게 EXP를 주고 레벨 변화를 알립니다. (설정에서 켠 경우에만, 같은 후원은 한 번만)
+               const donationLevelKey=createHash('sha256').update(f.id||JSON.stringify(f.data)).digest('hex');
+               const levelUp=this.engine.donationLevelUp(room,{id:donationLevelKey,amount:f.data.amount,user:f.data.user});
+-              if(levelUp.text){
+-                this.outbox.enqueue(room,'donation-exp:'+donationLevelKey,levelUp.text);
++              // 후원자 복권 지급: 기준(기본 10스푼) 이상이면 후원자 본인에게 복권을 줍니다. 레벨 안내와 한 메시지로 묶어 보냅니다.
++              const donorTicket=this.engine.donationDonorTickets(room,{id:donationLevelKey,amount:f.data.amount,user:f.data.user});
++              const rewardText=[levelUp.text,donorTicket.text].filter(Boolean).join('\n');
++              if(rewardText){
++                this.outbox.enqueue(room,'donation-reward:'+donationLevelKey,rewardText);
+                 if(!s.quiet)await this.outbox.flush(room,text=>this.sendDetailed(room,text));
+               }
+               // 감사 인사를 보낸 다음, 큰 후원이면 등록된 모든 청취자에게 복권을 지급합니다. (설정에서 켠 경우에만, 같은 후원은 한 번만)
+diff --git a/test/donation-donor-ticket.test.mjs b/test/donation-donor-ticket.test.mjs
+new file mode 100644
+index 0000000..88bfb75
+--- /dev/null
++++ b/test/donation-donor-ticket.test.mjs
+@@ -0,0 +1,113 @@
++// 한 번에 기준 스푼(기본 10스푼) 이상 후원하면 후원자 본인에게 복권을 주는 기능을 검사하는 테스트입니다.
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import { readFileSync } from 'node:fs';
++import vm from 'node:vm';
++import { Engine, Store, defaults, validateSettings } from '../core.mjs';
++
++// 방 'a'에 청취자 u1(닉네임 '가', 복권 0장)을 만들어 두고 시작합니다.
++function setup() {
++  const store = new Store();
++  let time = Date.parse('2026-11-16T00:00:00Z');
++  const engine = new Engine(store, { now: () => time, int: (a) => a });
++  store.create('a', 'A'); store.create('b', 'B');
++  time += 21000;
++  engine.handle('a', { id: 'first', user: { id: 'u1', nickname: '가' }, message: '!내정보 생성' });
++  time += 21000; // 봇의 응답 간격이 지나야 두 번째 프로필도 만들어집니다.
++  engine.handle('a', { id: 'second', user: { id: 'u2', nickname: '나' }, message: '!내정보 생성' });
++  const user = id => store.load('a').users[id];
++  const setSettings = patch => store.transaction('a', r => Object.assign(r.settings, patch));
++  return { store, engine, user, setSettings };
++}
++const gift = (id, amount, user = { id: 'u1', nickname: '가' }) => ({ id, amount, user });
++
++test('기본값: 켜짐, 10스푼 이상, 복권 1장', () => {
++  const s = defaults();
++  assert.deepEqual([s.donationDonorTicketEnabled, s.donationDonorTicketMin, s.donationDonorTicketCount], [true, 10, 1]);
++});
++
++test('10스푼 미만은 지급하지 않고, 10스푼 이상이면 후원자 본인에게만 복권 1장을 줍니다', () => {
++  const f = setup();
++  assert.equal(f.engine.donationDonorTickets('a', gift('d1', 9)).text, null);
++  assert.equal(f.user('u1').tickets, 0);
++  // 정확히 10스푼도 대상입니다.
++  const out = f.engine.donationDonorTickets('a', gift('d2', 10));
++  assert.equal(out.text, '🎟️ 가님 10스푼 후원! 복권 1장 지급 (보유 1장)');
++  assert.equal(f.user('u1').tickets, 1);
++  assert.equal(f.user('u2').tickets, 0, '다른 청취자에게는 지급하지 않습니다');
++  // 20스푼처럼 더 큰 후원도 같은 규칙으로 지급합니다. (장수는 설정값)
++  assert.match(f.engine.donationDonorTickets('a', gift('d3', 20)).text, /복권 1장 지급 \(보유 2장\)/);
++  // 지급 기록: 후원으로 인한 후원자 지급 표시가 붙습니다.
++  const logs = f.store.logs('a').filter(l => l.type === 'ticket-grant' && l.data.source === 'donation');
++  assert.equal(logs.length, 2);
++  assert.ok(logs.every(l => l.user === 'u1' && l.data.donor === true && l.data.count === 1));
++});
++
++test('같은 후원 알림이 다시 들어와도 한 번만 지급합니다', () => {
++  const f = setup();
++  assert.ok(f.engine.donationDonorTickets('a', gift('same', 10)).text);
++  assert.equal(f.engine.donationDonorTickets('a', gift('same', 10)).text, null);
++  assert.equal(f.user('u1').tickets, 1);
++  assert.ok(f.engine.donationDonorTickets('a', gift('other', 10)).text);
++  assert.equal(f.user('u1').tickets, 2);
++});
++
++test('프로필이 없는 후원자는 프로필을 만들어 복권을 줍니다', () => {
++  const f = setup();
++  const out = f.engine.donationDonorTickets('a', gift('d1', 15, { id: 'new-donor', nickname: '새후원자' }));
++  assert.match(out.text, /^🎟️ 새후원자님 15스푼 후원! 복권 1장 지급/);
++  assert.equal(f.user('new-donor').tickets, 1);
++  assert.equal(f.store.load('b').users['new-donor'], undefined);
++});
++
++test('설정을 바꾸면 기준과 복권 수가 바뀌고, 끄면 지급하지 않습니다', () => {
++  const f = setup();
++  f.setSettings({ donationDonorTicketMin: 100, donationDonorTicketCount: 3 });
++  assert.equal(f.engine.donationDonorTickets('a', gift('d1', 99)).text, null);
++  assert.match(f.engine.donationDonorTickets('a', gift('d2', 100)).text, /복권 3장 지급 \(보유 3장\)/);
++  f.setSettings({ donationDonorTicketEnabled: false });
++  assert.equal(f.engine.donationDonorTickets('a', gift('d3', 500)).text, null);
++  assert.equal(f.user('u1').tickets, 3);
++});
++
++test('잘못된 후원 정보는 무시합니다', () => {
++  const f = setup();
++  for (const bad of [{ amount: 50, user: { id: 'u1' } }, { id: 'x', amount: 50 }, { id: 'x', amount: 50, user: {} }, { id: 'x', amount: 'abc', user: { id: 'u1' } }, { id: 'x', amount: 12.5, user: { id: 'u1' } }, { id: 'x', user: { id: 'u1' } }])
++    assert.equal(f.engine.donationDonorTickets('a', bad).text, null);
++  assert.equal(f.user('u1').tickets, 0);
++});
++
++test('복권 보유량이 정수 범위를 넘으면 지급하지 않고 기록만 남깁니다', () => {
++  const f = setup();
++  f.store.transaction('a', r => { r.users.u1.tickets = Number.MAX_SAFE_INTEGER; });
++  assert.equal(f.engine.donationDonorTickets('a', gift('d1', 50)).text, null);
++  assert.equal(f.user('u1').tickets, Number.MAX_SAFE_INTEGER);
++  assert.equal(f.store.logs('a').filter(l => l.type === 'donation-donor-ticket-failed').length, 1);
++});
++
++test('설정 값 검사와 이전 설정 불러오기', () => {
++  const base = () => structuredClone(defaults());
++  assert.equal(validateSettings(Object.assign(base(), { donationDonorTicketMin: 1, donationDonorTicketCount: 1000 })).donationDonorTicketCount, 1000);
++  for (const patch of [{ donationDonorTicketEnabled: 'yes' }, { donationDonorTicketMin: 0 }, { donationDonorTicketMin: 1.5 }, { donationDonorTicketMin: 100000001 }, { donationDonorTicketCount: 0 }, { donationDonorTicketCount: 1001 }, { donationDonorTicketCount: null }])
++    assert.throws(() => validateSettings(Object.assign(base(), patch)), /후원자 복권 지급/);
++  const old = base(); delete old.donationDonorTicketEnabled; delete old.donationDonorTicketMin; delete old.donationDonorTicketCount;
++  const loaded = validateSettings(old);
++  assert.deepEqual([loaded.donationDonorTicketEnabled, loaded.donationDonorTicketMin, loaded.donationDonorTicketCount], [true, 10, 1]);
++});
++
++test('웹 관리 화면의 후원자 복권 카드가 현재 설정을 보여 줍니다', () => {
++  const source = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
++  const start = source.indexOf('function donationDonorTicketPanel(){');
++  const end = source.indexOf('\n}\n', start) + 3;
++  assert.ok(start >= 0 && end > start);
++  const render = settings => {
++    const context = { room: { settings }, card: (title, body) => `${title}|${body}`, toggle: key => `[toggle:${key}]`, field: (label, key) => `[field:${key}]`, saveButton: () => '[save]', num: value => Number(value).toLocaleString('ko-KR') };
++    vm.createContext(context);
++    vm.runInContext(`${source.slice(start, end)}\nthis.html=donationDonorTicketPanel();`, context);
++    return context.html;
++  };
++  const on = render({ donationDonorTicketEnabled: true, donationDonorTicketMin: 10, donationDonorTicketCount: 1 });
++  assert.ok(on.includes('후원 시 복권 · 후원자') && on.includes('[toggle:donationDonorTicketEnabled]') && on.includes('[field:donationDonorTicketMin]') && on.includes('[field:donationDonorTicketCount]') && on.includes('[save]'));
++  assert.ok(on.includes('10스푼 이상 → 1장'));
++  assert.ok(render({ donationDonorTicketEnabled: false, donationDonorTicketMin: 10, donationDonorTicketCount: 1 }).includes('지금 설정: 꺼짐'));
++});
+diff --git a/test/spoon-e2e.test.mjs b/test/spoon-e2e.test.mjs
+index e024c4e..b4ddb1d 100644
+--- a/test/spoon-e2e.test.mjs
++++ b/test/spoon-e2e.test.mjs
+@@ -98,6 +98,10 @@ test('OAuth login, SSE chat event and chat reply work end to end against a mock
+     assert.equal(room.connection, '방송 연결됨');
+     const dj={id:'dj-e2e-12345',nickname:'DJ'};
+     const listener={id:'u2',nickname:'후원자'};
++    // 이 시험의 앞부분은 메뉴판·감사 인사만 확인하므로, 후원자 복권 지급은 잠시 꺼 둡니다. (뒤에서 다시 켜서 확인합니다)
++    const csrfToken=(await (await fetch(address+'/api/session',{headers:{Cookie:session}})).json()).csrf;
++    res=await fetch(address+'/api/settings',{method:'POST',headers:{Cookie:session,'Content-Type':'application/json','X-CSRF-Token':csrfToken},body:JSON.stringify({settings:{...room.settings,donationDonorTicketEnabled:false},expectedRevision:room.settingsRevision||0,name:room.name})});
++    assert.equal(res.status,200);
+     // 청취자는 메뉴판을 바꿀 수 없고, DJ가 등록하면 청취자도 목록을 볼 수 있어야 합니다.
+     await waitForSendGap();
+     chat('menu-denied',listener,'!메뉴판 추가 10 잘못된 문구');
+@@ -119,7 +123,6 @@ test('OAuth login, SSE chat event and chat reply work end to end against a mock
+     emit('gift-after-delete','donation',{user:listener,amount:10});
+     await expectReply(6,/^후원자님, 10 스푼 감사합니다!$/);
+     // 큰 후원 복권 전체 지급: 설정에서 켠 뒤 기준(50스푼) 미만은 지급하지 않고, 기준 이상이면 모든 청취자에게 2장씩 지급해야 합니다.
+-    const csrfToken=(await (await fetch(address+'/api/session',{headers:{Cookie:session}})).json()).csrf;
+     const roomBeforeBonus=await (await fetch(address+'/api/room',{headers:{Cookie:session}})).json();
+     res=await fetch(address+'/api/settings',{method:'POST',headers:{Cookie:session,'Content-Type':'application/json','X-CSRF-Token':csrfToken},body:JSON.stringify({settings:{...roomBeforeBonus.settings,donationTicketEnabled:true,donationTicketMin:50,donationTicketCount:2,donationExpEnabled:false},expectedRevision:roomBeforeBonus.settingsRevision||0,name:roomBeforeBonus.name})});
+     assert.equal(res.status,200);
+@@ -143,7 +146,7 @@ test('OAuth login, SSE chat event and chat reply work end to end against a mock
+     assert.equal(grantedUsers.u1.tickets,2);
+     // 후원 레벨 보상: 켠 뒤 기준(20스푼) 이상 후원하면 후원자에게 EXP가 지급되고 레벨 안내가 와야 합니다. (복권 전체 지급은 끕니다)
+     const roomForExp=await (await fetch(address+'/api/room',{headers:{Cookie:session}})).json();
+-    res=await fetch(address+'/api/settings',{method:'POST',headers:{Cookie:session,'Content-Type':'application/json','X-CSRF-Token':csrfToken},body:JSON.stringify({settings:{...roomForExp.settings,donationExpEnabled:true,donationExpMin:20,donationExpPerSpoon:20,donationTicketEnabled:false},expectedRevision:roomForExp.settingsRevision||0,name:roomForExp.name})});
++    res=await fetch(address+'/api/settings',{method:'POST',headers:{Cookie:session,'Content-Type':'application/json','X-CSRF-Token':csrfToken},body:JSON.stringify({settings:{...roomForExp.settings,donationExpEnabled:true,donationExpMin:20,donationExpPerSpoon:20,donationDonorTicketEnabled:true,donationDonorTicketMin:10,donationDonorTicketCount:3,donationTicketEnabled:false},expectedRevision:roomForExp.settingsRevision||0,name:roomForExp.name})});
+     assert.equal(res.status,200);
+     await waitForSendGap();
+     emit('gift-exp','donation',{user:listener,amount:25});
+@@ -151,6 +154,10 @@ test('OAuth login, SSE chat event and chat reply work end to end against a mock
+     for(let i=0;i<200&&seen.chat.length<=11;i++)await new Promise(resolve=>setTimeout(resolve,100));
+     await expectReply(11,/후원자님 25스푼 후원! \+500 EXP · Lv\.1 \(다음 레벨까지 9,500 EXP\)/);
+     assert.equal((await usersNow()).u2.exp,500);
++    // 후원자 복권(3장)은 같은 메시지의 둘째 줄로 오고, 후원자 본인에게만 지급됩니다.
++    assert.match(seen.chat[11],/\n🎟️ 후원자님 25스푼 후원! 복권 3장 지급 \(보유 3장\)/);
++    assert.equal((await usersNow()).u2.tickets,3);
++    assert.equal((await usersNow()).u1.tickets,2,'다른 청취자에게는 지급되지 않아야 합니다');
+     const joinedAt=Date.now();
+     for(const [index,value] of [36.5,38.75].entries()){
+       seen.stream.write(`id: temperature-${index}\nevent: presence\ndata: ${JSON.stringify({user:{id:'u1',nickname:'청취자'},type:'JOIN',favoriteTemperature:value,time:new Date(joinedAt+index*1000).toISOString()})}\n\n`);

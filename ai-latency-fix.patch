@@ -1,0 +1,10 @@
+diff --git a/test/ai-latency.test.mjs b/test/ai-latency.test.mjs
+index e7e2064..0c06db4 100644
+--- a/test/ai-latency.test.mjs
++++ b/test/ai-latency.test.mjs
+@@ -62,3 +62,4 @@ test('자유 대화의 AI 답(2.5초)을 기다리는 동안 후원 감사 인
+     assert.ok(thanks < 1800, `후원 감사 인사가 AI 답을 기다리지 않고 바로 나가야 합니다: ${thanks}ms`);
+-    assert.ok(command < 2500, `명령 답이 AI 답을 기다리지 않아야 합니다: ${command}ms`);
++    // 명령 답은 AI 답(2.5초 + 전송 대기열)보다 먼저 나가야 합니다. (예전 방식이면 AI를 기다려 AI 답보다 늦게 나감) 절대 시간(2500ms)이 아니라 순서로 비교해 PC 속도 차이로 흔들리지 않게 합니다.
++    assert.ok(command < ai, `명령 답이 AI 답보다 먼저 나가야 합니다: 명령 ${command}ms / AI ${ai}ms`);
+     // 2) 자유 대화에 걸린 시간이 운영 기록에 남습니다.
