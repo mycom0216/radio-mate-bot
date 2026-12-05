@@ -7,6 +7,7 @@ export class PlaybackPosition {
     if(!data)return 0;
     if(!Number.isFinite(data.time)||this.now()-data.time>12*3600000||this.now()<data.time){this.storage().removeItem(key);return 0;}
     // 같은 방의 브라우저 저장값이라도 곡 또는 영상이 바뀌면 이전 재생 위치를 무시한다. 낡은 기록을 잘못 재사용해 다음 영상 중간에서 시작하는 것을 막는다.
+    // 방송 방이 같아도 곡 또는 영상이 바뀌면 이어 듣지 않는다. 다른 콘텐츠가 지난 재생 위치부터 열리지 않게 한다.
     if(data.song!==song||data.video!==video)return 0;
     return Number.isFinite(data.seconds)&&data.seconds>=0&&data.seconds<=86400?data.seconds:0;
   }catch{return 0;}}

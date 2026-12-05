@@ -10,6 +10,7 @@ export function applySongAction(room,request,now=Date.now()){
   const {action}=request;
   if(request.expectedQueueRevision!==undefined&&(!Number.isSafeInteger(request.expectedQueueRevision)||request.expectedQueueRevision!==(room.queueRevision||0)))fail('다른 탭이나 채팅에서 대기열이 변경되었습니다. 새로고침 후 다시 확인하세요.',409);
   if(Object.hasOwn(request,'expectedCurrentId')&&request.expectedCurrentId!==(room.current?.id||null))fail('현재곡이 이미 변경되었습니다. 새로고침 후 확인하세요.',409);
+  // 이동과 되돌리기는 보던 대기열의 순서에 의존한다. 개정 번호를 요구해 이미 바뀐 순서에 오래된 작업을 적용하지 않는다.
   if(action==='move'||action==='undo')if(!Number.isSafeInteger(request.expectedQueueRevision))fail('최신 대기열 정보를 확인한 뒤 다시 시도하세요.',409);
   if(action==='start'&&room.songSelection){
     const selected=room.songSelection;
