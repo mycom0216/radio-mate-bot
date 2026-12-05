@@ -12,6 +12,7 @@ export class Outbox {
   // 대기열에서 보낼 메시지를 꺼내 보냅니다. 기본은 한 번에 1개이고, max를 늘리면 쌓여 있는 메시지를 이어서 보냅니다.
   // (이어 보낼 때 앞 메시지와의 간격은 send 함수가 알아서 기다립니다) 한 번이라도 '보냄'이 아니면 그 자리에서 멈춥니다.
   async flush(room,send,now=Date.now(),{max=1}={}) {
+    // 동일 프로세스에서 같은 방의 전송 루프가 겹치지 않게 한다. 전송 함수가 실패해도 finally에서 방 잠금을 해제한다.
     if(this.locks.has(room))return;this.locks.add(room);
     try {
      for(let count=0;count<max;count++){
@@ -22,6 +23,7 @@ export class Outbox {
       // Reserve before awaiting: a crash or ambiguous delivery never silently resends a message.
       this.db.prepare("UPDATE outbox SET status='sending',attempts=attempts+1 WHERE id=?").run(row.id);
       let result;try{result=await send(row.text);}catch{result={kind:'ambiguous'};}
+      // 전송 확인, 지연, 확인 불가를 다른 상태로 저장한다. 확인할 수 없는 결과를 자동으로 성공이나 실패라 단정하지 않아 중복 발송을 피한다.
       const kind=result?.kind||'ambiguous';
       if(kind==='sent')this.db.prepare("UPDATE outbox SET status='sent' WHERE id=? AND status='sending'").run(row.id);
       else if(kind==='deferred')this.db.prepare("UPDATE outbox SET status='pending',attempts=attempts-1,due=? WHERE id=? AND status='sending'").run(now+5000,row.id);

@@ -2,6 +2,7 @@
 export function chatPage(label, entries, arg, command, empty) {
   if (!entries.length) return empty;
   if (arg && !/^[1-9]\d{0,5}$/.test(arg)) return `사용법: !${command} 페이지번호`;
+  // 문자열 길이를 UTF-16 코드 단위 대신 Unicode 코드 포인트로 계산해 일부 이모지가 반쪽 단위로 잘리는 것을 피한다. 본문 길이는 제목과 다음 안내의 여유를 남긴다.
   const cut = (s, n) => [...String(s)].slice(0, n).join('');
   const pages = []; let lines = [];
   for (const entry of entries) {

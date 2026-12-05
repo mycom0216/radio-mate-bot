@@ -1,10 +1,12 @@
 const fail=(message,status=400)=>{throw Object.assign(Error(message),{status});};
 function complete(room,now){if(!room.current)return;room.previous=room.current;room.songHistory=[{...room.current,completedAt:now},...(room.songHistory||[])].slice(0,100);}
+// 대기열의 어떤 변경이든 새 버전 번호를 만든다. 삭제 취소는 그 직후의 목록에만 의미가 있으므로 이후 변경에서 먼저 무효화한다.
 export function touchQueue(room){
   const next=(room.queueRevision||0)+1;if(!Number.isSafeInteger(next))fail('대기열 변경 한도에 도달했습니다.');
   room.queueRevision=next;delete room.songUndo;
 }
 export function applySongAction(room,request,now=Date.now()){
+  // 여러 화면이 동시에 조작할 수 있으므로 버전과 현재곡이 화면에서 본 상태와 맞는지 먼저 비교한다. 오래된 요청으로 최신 목록을 덮지 않는다.
   const {action}=request;
   if(request.expectedQueueRevision!==undefined&&(!Number.isSafeInteger(request.expectedQueueRevision)||request.expectedQueueRevision!==(room.queueRevision||0)))fail('다른 탭이나 채팅에서 대기열이 변경되었습니다. 새로고침 후 다시 확인하세요.',409);
   if(Object.hasOwn(request,'expectedCurrentId')&&request.expectedCurrentId!==(room.current?.id||null))fail('현재곡이 이미 변경되었습니다. 새로고침 후 확인하세요.',409);
@@ -49,6 +51,7 @@ export function applySongAction(room,request,now=Date.now()){
     const index=room.songs.findIndex(x=>x.id===request.id);if(index<0)fail('신청곡을 찾을 수 없습니다.');
     const song=room.songs[index];touchQueue(room);room.songs.splice(index,1);
     if(room.songSelection?.id===song.id)delete room.songSelection;
+    // 삭제된 곡과 원래 순서, 현재 목록 버전과 재생곡을 함께 잡아 둔다. 단순히 시간이 남았다고 무조건 복원할 수 있는 것은 아니다.
     room.songUndo={song,index,expires:now+300000,revision:room.queueRevision,currentId:room.current?.id||null};
   }else if(action==='move'){
     if(![-1,1].includes(request.direction))fail('위 또는 아래 방향을 선택하세요.');
