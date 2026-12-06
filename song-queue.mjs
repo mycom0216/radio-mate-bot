@@ -5,6 +5,8 @@ export function touchQueue(room){
   const next=(room.queueRevision||0)+1;if(!Number.isSafeInteger(next))fail('대기열 변경 한도에 도달했습니다.');
   room.queueRevision=next;delete room.songUndo;
 }
+// 재생 중 곡, 대기열, 재생 이력은 같은 곡을 서로 다른 시점에서 표현합니다.
+// 건너뛰기나 종료를 읽을 때는 현재 곡이 비워지는지뿐 아니라 대기열과 이력의 다음 상태까지 같이 확인하세요.
 export function applySongAction(room,request,now=Date.now()){
   // 여러 화면이 동시에 조작할 수 있으므로 버전과 현재곡이 화면에서 본 상태와 맞는지 먼저 비교한다. 오래된 요청으로 최신 목록을 덮지 않는다.
   const {action}=request;
