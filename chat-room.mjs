@@ -1,9 +1,10 @@
 import {randomBytes,randomUUID,createHash} from 'node:crypto';
+import {activeDjStatus} from './dj-status.mjs';
 const error=(text,status=400)=>Object.assign(Error(text),{status});
 export class RoomChat{
  constructor(store,{now=Date.now}={}){this.store=store;this.now=now;this.rates=new Map();}
  state(room){return room.chat||{enabled:false,token:'',messages:[]};}
- list(room){const r=this.store.load(room);if(!r)throw error('방송이 없습니다.',404);const chat=this.state(r);return {name:r.name,enabled:chat.enabled,messages:chat.messages.filter(x=>x.time>this.now()-7*86400000).slice(-100)};}
+ list(room){const r=this.store.load(room);if(!r)throw error('방송이 없습니다.',404);const chat=this.state(r);return {name:r.name,enabled:chat.enabled,djStatus:activeDjStatus(r,this.now()),messages:chat.messages.filter(x=>x.time>this.now()-7*86400000).slice(-100)};}
  link(room,action){let token;this.store.transaction(room,r=>{r.chat=this.state(r);if(!['enable','disable','rotate'].includes(action))throw error('잘못된 채팅 설정입니다.');if(action!=='disable'&&(!r.chat.token||action==='rotate'))r.chat.token=randomBytes(32).toString('base64url');r.chat.enabled=action!=='disable';token=r.chat.token;});return token;}
  resolve(token){if(!/^[A-Za-z0-9_-]{43}$/.test(token))throw error('채팅방 링크가 만료되었거나 닫혔습니다.',404);for(const id of this.store.ids()){const c=this.store.load(id).chat;if(c?.enabled&&c.token===token)return id;}throw error('채팅방 링크가 만료되었거나 닫혔습니다.',404);}
  send(room,{text,name,id},actor){

@@ -12,6 +12,7 @@ import {affinityScore,affinityRank,creditChat,collectAffinityNotices} from './pu
 import {temperatureEvent,officialTemperature,temperatureSummary} from './public/affinity.mjs';
 import {savedSongVideo,rememberSongVideo} from './song-library.mjs';
 import {chatPage} from './pagination.mjs';
+import {DJ_STATUS_PRESETS,DJ_STATUS_CLEAR,DJ_STATUS_MAX,setDjStatus,djStatusLine,djElapsed} from './dj-status.mjs';
 import {fortuneReply} from './fortune.mjs';
 import {Outbox} from './outbox.mjs';
 import {LOTTERY_RANKS,drawLottery,lotteryPrize,lotteryRewardTable} from './lottery.mjs';
@@ -238,12 +239,7 @@ const KNOWN_COMMANDS=['채팅방','전국날씨','날씨','맛집','카페','채
 // 여러 낱말로 된 명령도 퀴즈 정답보다 먼저 인식합니다.
 KNOWN_COMMANDS.push('메뉴판','전체','전체애청지수');
 // DJ 상태(자리비움·화장실 등)입니다. DJ가 '!화장실'처럼 바로가기로 정하고, 청취자가 같은 말을 입력하면 지금 상태를 알려 줍니다.
-const DJ_STATUS_PRESETS={자리비움:'자리비움',화장실:'화장실',통화중:'통화 중',일중:'일하는 중',식사중:'식사 중'};
-const DJ_STATUS_CLEAR=['해제','끝','복귀','off'];
-const DJ_STATUS_TTL=12*3600000; // 깜빡 잊고 해제하지 않은 상태는 12시간 뒤 없는 것으로 봅니다.
 KNOWN_COMMANDS.push('상태','디제이상태','복귀',...Object.keys(DJ_STATUS_PRESETS));
-const djElapsed=ms=>{const m=Math.max(1,Math.round(ms/60000));return m<60?`${m}분`:`${Math.floor(m/60)}시간${m%60?` ${m%60}분`:''}`;};
-const activeDjStatus=(r,now)=>r.djStatus&&now-r.djStatus.since<DJ_STATUS_TTL?r.djStatus:null;
 // 아래 설정은 해당 기능이 생기기 전에 저장된 방에는 없습니다. Store.load가 없는 값을 기본값으로 채워서,
 // 웹 관리 화면에서 설정을 한 번 저장하기 전에도 기능이 정상 동작하게 합니다.
 const NEW_SETTING_KEYS=['donationDonorTicketEvery','djRankDaily','djRankDailyDate','djRankMonthly','djRankMonthlyMonth','djRankPrevMonthly','djRankPrevMonth','battleTargetSpoons','battleTeamGiftSpoons','screenCaptureMin','fishingWho','fishingLuck','donationTicketEnabled','donationTicketMin','donationTicketCount','donationExpEnabled','donationExpMin','donationExpPerSpoon','donationDonorTicketEnabled','donationDonorTicketMin','donationDonorTicketCount','lotteryFirstExp','lotteryFirstPt','lotterySecondExp','lotterySecondPt','lotteryThirdExp','lotteryThirdPt','battleEnabled','battleMinutes','battleGiftSpoons','battleFirstPt','battleFirstExp','battleSecondPt','battleSecondExp','battleThirdPt','battleThirdExp'];
@@ -674,14 +670,14 @@ export class Engine {
     // 상태 알림은 게임이 아니므로 조용 모드에서도 답합니다.
     if(dj&&(cmd==='상태'&&arg||cmd==='복귀'||Object.hasOwn(DJ_STATUS_PRESETS,cmd))){
       if(cmd==='복귀'||cmd==='상태'&&DJ_STATUS_CLEAR.includes(arg.toLowerCase())){
-        const prev=activeDjStatus(r,now);delete r.djStatus;
+        const prev=setDjStatus(r,null,now).previous;
         if(!prev)return answer('설정된 DJ 상태가 없습니다. 지금은 방송 중입니다.');
         this.store.log(r.id,e.user?.id,'dj-status',{text:null},now);
         return answer(`DJ 복귀했습니다! (${prev.text} · ${djElapsed(now-prev.since)})`);
       }
-      const status=DJ_STATUS_PRESETS[cmd]||arg.trim();
-      if(!status||status.length>30)fail('사용법: !상태 화장실 (30자 이내) / !자리비움 · !화장실 · !통화중 · !일중 · !식사중 / 해제: !복귀');
-      r.djStatus={text:status,since:now};
+      const status=DJ_STATUS_PRESETS[cmd]||arg.replace(/\s+/gu,' ').trim();
+      if(!status||[...status].length>DJ_STATUS_MAX)fail('사용법: !상태 화장실 (30자 이내) / !자리비움 · !화장실 · !통화중 · !일중 · !식사중 / 해제: !복귀');
+      setDjStatus(r,status,now);
       this.store.log(r.id,e.user?.id,'dj-status',{text:status},now);
       return answer(`DJ 상태: ${status} · 잠시만 기다려 주세요! (돌아오면 !복귀)`);
     }
@@ -742,8 +738,7 @@ export class Engine {
     if(cmd==='공지')return answer(s.notice);
     // 청취자가 !상태(또는 !화장실 같은 상태 이름)를 입력하면 DJ의 지금 상태를 알려 줍니다.
     if(cmd==='상태'||cmd==='디제이상태'||cmd==='복귀'||Object.hasOwn(DJ_STATUS_PRESETS,cmd)){
-      const status=activeDjStatus(r,now);
-      return answer(status?`DJ 상태: ${status.text} (${djElapsed(now-status.since)} 전부터)`:'DJ는 지금 방송 중입니다.');
+      return answer(djStatusLine(r,now));
     }
     // 룰렛 게임을 켜지 않은 방송에서는 !룰렛도 DJ가 등록한 리액션 메뉴판을 보여 줍니다('!룰렛 2'는 두 번째 페이지).
     if(cmd==='메뉴판'||(cmd==='룰렛'&&!s.roulette)){
