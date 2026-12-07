@@ -17,7 +17,7 @@ import {Outbox} from './outbox.mjs';
 import {LOTTERY_RANKS,drawLottery,lotteryPrize,lotteryRewardTable} from './lottery.mjs';
 import {playQuiz,plainQuizAnswer,activeQuizRound} from './quiz.mjs';
 import {extraDefaults,normalizeExtras,validateExtras,keywordReply,keywordMatches,playMiniGame} from './extras.mjs';
-import {parseSongRequest,songVideoId,groupKeeps,keepName,keepExpiryLabel} from './public/song-utils.mjs';
+import {parseSongRequest,songVideoId,youtubeId,musicPlatform,groupKeeps,keepName,keepExpiryLabel} from './public/song-utils.mjs';
 import { DatabaseSync } from 'node:sqlite';
 import { randomInt, randomUUID,randomBytes,createHash } from 'node:crypto';
 import { mkdirSync, renameSync, rmSync, readdirSync } from 'node:fs';
@@ -364,6 +364,21 @@ export class Engine {
         const videoId=await this.searchSong(target.title);
         this.store.transaction(roomId,current=>{const song=[current.current,current.previous,...current.songs].find(song=>song?.id===target.id);if(song&&song.title===target.title&&!songVideoId(song)){song.videoId=videoId;rememberSongVideo(current,song,videoId);touchQueue(current);}});
       }catch{/* The request still works when search is unavailable; the player can retry. */}
+    }
+    // 멜론·스포티파이·애플뮤직 등 음원 링크 신청: 링크에서 "가수 - 제목"을 읽고, 가능하면 YouTube 영상까지 찾아 일반 신청곡으로 바꿉니다.
+    // 곡 정보를 못 읽으면 메시지를 그대로 두어 신청곡 처리에서 "가수 - 제목"으로 다시 신청하라는 안내가 나갑니다.
+    const songLink=/^!\s*신청곡\s+([\s\S]+)$/u.exec(String(event.message||'').trim());
+    if(songLink&&user&&r?.settings?.requests&&this.resolveMusicLink){
+      const urls=songLink[1].match(/https?:\/\/\S+/g)||[];
+      if(urls.length===1&&!youtubeId(urls[0])&&musicPlatform(urls[0])){
+        if(this.store.db.prepare('SELECT 1 FROM events WHERE room=? AND id=?').get(roomId,event.id))return {text:null,duplicate:true};
+        try{
+          const info=await this.resolveMusicLink(urls[0]);
+          let videoId=savedSongVideo(this.store.load(roomId),info.title);
+          if(!videoId&&this.searchSong)try{videoId=await this.searchSong(info.title);}catch{/* 제목만으로 접수하고 재생 기기가 다시 검색합니다. */}
+          event={...event,message:`!신청곡 ${videoId?'https://youtu.be/'+videoId+' ':''}${info.title}`};
+        }catch{/* 아래 신청곡 처리에서 안내합니다. */}
+      }
     }
     const text=normalizeCommand(event.message),promptKey=JSON.stringify([roomId,event.user?.id]);
     // 정답만 입력해도 인정합니다: "간호사"처럼 그냥 입력하거나 "!간호사"처럼 느낌표만 붙여도 됩니다. 진행 중인 문제의 정답과 같은 말만 정답 처리하고(대기시간에 걸려 놓치지 않음),
@@ -945,7 +960,7 @@ ${top===0?'참여한 사람이 없어요.':winners.length>1?`동점: ${winners.m
     if(cmd==='신청곡'){
 
       if(!s.requests)fail('신청곡 접수가 닫혀 있습니다.');
-      if(!arg||arg.length>500)fail('사용법: !신청곡 YouTube링크 [곡 제목] 또는 가수 - 제목');
+      if(!arg||arg.length>500)fail('사용법: !신청곡 가수 - 제목 또는 YouTube·멜론·스포티파이·애플뮤직 곡 링크');
       let song;try{song=parseSongRequest(arg);}catch(e){fail(e.message);}
       song.videoId||=savedSongVideo(r,song.title);
       if(song.title.length>150)fail('곡 제목은 150자 이내로 입력하세요.');

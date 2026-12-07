@@ -16,8 +16,9 @@ import {captureExtensionZip} from './capture-extension-zip.mjs';
 import {updateRequestedRules,RULES_VERSION} from './rules-update.mjs';
 import {emailAlias,nicknameKey,cleanAccountAlias,spoonHandle} from './targets.mjs';
 import {YouTubeSearch} from './youtube-search.mjs';
+import {MusicLinkResolver} from './music-links.mjs';
 import {savedSongVideo,rememberSongVideo} from './song-library.mjs';
-import {youtubeId} from './public/song-utils.mjs';
+import {youtubeId,musicPlatform} from './public/song-utils.mjs';
 import {PublicSandbox} from './sandbox.mjs';
 import {readJSON,readBytes,parseRange,publicOrigin} from './http-utils.mjs';
 import {fullBackup} from './backup.mjs';
@@ -71,7 +72,7 @@ lifestyle.ai=ai;lifestyle.log=message=>console.warn(new Date().toISOString()+' [
 if(weatherSource==='kma'){const collect=()=>lifestyle.collectWeather().catch(()=>{});setTimeout(collect,15000).unref();setInterval(collect,3600000).unref();}
 const chats=new WeakMap();function chatFor(store){if(!chats.has(store))chats.set(store,new RoomChat(store));return chats.get(store);}
 const liveServices={store,engine,spoon,voice};
-const youtubeSearch=new YouTubeSearch({key:env.YOUTUBE_API_KEY||''});engine.searchSong=title=>youtubeSearch.find(title);engine.publicUrl=env.PUBLIC_URL;if(sandbox){sandbox.services.engine.searchSong=engine.searchSong;sandbox.services.engine.publicUrl=env.PUBLIC_URL;}
+const youtubeSearch=new YouTubeSearch({key:env.YOUTUBE_API_KEY||''});const musicLinks=new MusicLinkResolver();engine.searchSong=title=>youtubeSearch.find(title);engine.resolveMusicLink=url=>musicLinks.resolve(url);engine.publicUrl=env.PUBLIC_URL;if(sandbox){sandbox.services.engine.searchSong=engine.searchSong;sandbox.services.engine.resolveMusicLink=engine.resolveMusicLink;sandbox.services.engine.publicUrl=env.PUBLIC_URL;}
 const servicesFor=room=>sandbox?.has(room)?sandbox.services:liveServices;
 const isDemo=room=>room==='demo'||!!sandbox?.has(room);
 const demoId='demo';if(!production)store.create(demoId,'나의 첫 라디오');
@@ -390,8 +391,11 @@ const server=createServer(async(req,res)=>{
       if(path==='/api/song-resolve'){
         const snapshot=store.load(roomId),song=[snapshot.current,...snapshot.songs].find(x=>x&&x.id===b.id);
         if(!song)throw Error('신청곡이 변경되었습니다. 새로고침해 주세요.');
-        const videoId=b.url?youtubeId(b.url):savedSongVideo(snapshot,song.title)||await youtubeSearch.find(song.title);
-        if(!videoId)throw Error('올바른 HTTPS YouTube 영상 링크를 입력하세요.');
+        // 멜론·스포티파이·애플뮤직 등 곡 링크를 붙여 넣으면 곡 정보를 읽어 YouTube에서 같은 곡을 찾습니다.
+        let videoId;
+        if(b.url&&!youtubeId(b.url)&&musicPlatform(b.url)){const info=await musicLinks.resolve(String(b.url));videoId=savedSongVideo(snapshot,info.title)||await youtubeSearch.find(info.title);}
+        else videoId=b.url?youtubeId(b.url):savedSongVideo(snapshot,song.title)||await youtubeSearch.find(song.title);
+        if(!videoId)throw Error('올바른 HTTPS YouTube·멜론·스포티파이·애플뮤직 곡 링크를 입력하세요.');
         store.transaction(roomId,r=>{
           const target=[r.current,...r.songs].find(x=>x&&x.id===b.id);
           if(!target||target.videoId!==song.videoId)throw Error('신청곡이 이미 변경되었습니다. 다시 확인하세요.');
