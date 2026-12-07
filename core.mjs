@@ -237,6 +237,13 @@ const n=x=>Number(x).toLocaleString('ko-KR');
 const KNOWN_COMMANDS=['채팅방','전국날씨','날씨','맛집','카페','채팅','대화','내정보','출석','낚시','홀','짝','홀짝','복권','랭킹','랭킹조회','애청랭킹','경험치랭킹','애청지수','애청온도','온도','라디오메이트','봇호출','랭크','랭크조회','랭킹등록','랭크등록','초이스','초이스조회','초이스안내','초이스등급','초이스기준','방송기록','신청곡','신청취소','신청곡취소','신청곡목록','현재곡','다음곡','이전곡','재생','멈춤','삭제','도감','아이템','가방','버프','킵','룰렛','가위바위보','묵찌빠','주사위','숫자맞히기','퀴즈','정답','보이스카드','운세','방송시간','출석랭킹','내순번','순번','투표','방송요약','스푼','도움말','공지','낚시정보'];
 // 여러 낱말로 된 명령도 퀴즈 정답보다 먼저 인식합니다.
 KNOWN_COMMANDS.push('메뉴판','전체','전체애청지수');
+// DJ 상태(자리비움·화장실 등)입니다. DJ가 '!화장실'처럼 바로가기로 정하고, 청취자가 같은 말을 입력하면 지금 상태를 알려 줍니다.
+const DJ_STATUS_PRESETS={자리비움:'자리비움',화장실:'화장실',통화중:'통화 중',일중:'일하는 중',식사중:'식사 중'};
+const DJ_STATUS_CLEAR=['해제','끝','복귀','off'];
+const DJ_STATUS_TTL=12*3600000; // 깜빡 잊고 해제하지 않은 상태는 12시간 뒤 없는 것으로 봅니다.
+KNOWN_COMMANDS.push('상태','디제이상태','복귀',...Object.keys(DJ_STATUS_PRESETS));
+const djElapsed=ms=>{const m=Math.max(1,Math.round(ms/60000));return m<60?`${m}분`:`${Math.floor(m/60)}시간${m%60?` ${m%60}분`:''}`;};
+const activeDjStatus=(r,now)=>r.djStatus&&now-r.djStatus.since<DJ_STATUS_TTL?r.djStatus:null;
 // 아래 설정은 해당 기능이 생기기 전에 저장된 방에는 없습니다. Store.load가 없는 값을 기본값으로 채워서,
 // 웹 관리 화면에서 설정을 한 번 저장하기 전에도 기능이 정상 동작하게 합니다.
 const NEW_SETTING_KEYS=['donationDonorTicketEvery','djRankDaily','djRankDailyDate','djRankMonthly','djRankMonthlyMonth','djRankPrevMonthly','djRankPrevMonth','battleTargetSpoons','battleTeamGiftSpoons','screenCaptureMin','fishingWho','fishingLuck','donationTicketEnabled','donationTicketMin','donationTicketCount','donationExpEnabled','donationExpMin','donationExpPerSpoon','donationDonorTicketEnabled','donationDonorTicketMin','donationDonorTicketCount','lotteryFirstExp','lotteryFirstPt','lotterySecondExp','lotterySecondPt','lotteryThirdExp','lotteryThirdPt','battleEnabled','battleMinutes','battleGiftSpoons','battleFirstPt','battleFirstExp','battleSecondPt','battleSecondExp','battleThirdPt','battleThirdExp'];
@@ -663,6 +670,21 @@ export class Engine {
       if(!dj)fail('DJ 전용 명령어입니다.');
       return answer(this.registerDjRank(r,bits,now,e));
     }
+    // DJ가 자기 상태를 정하거나 해제합니다: !상태 화장실 · !화장실 · !자리비움 · !통화중 · !일중 · !식사중 / !복귀 · !상태 해제
+    // 상태 알림은 게임이 아니므로 조용 모드에서도 답합니다.
+    if(dj&&(cmd==='상태'&&arg||cmd==='복귀'||Object.hasOwn(DJ_STATUS_PRESETS,cmd))){
+      if(cmd==='복귀'||cmd==='상태'&&DJ_STATUS_CLEAR.includes(arg.toLowerCase())){
+        const prev=activeDjStatus(r,now);delete r.djStatus;
+        if(!prev)return answer('설정된 DJ 상태가 없습니다. 지금은 방송 중입니다.');
+        this.store.log(r.id,e.user?.id,'dj-status',{text:null},now);
+        return answer(`DJ 복귀했습니다! (${prev.text} · ${djElapsed(now-prev.since)})`);
+      }
+      const status=DJ_STATUS_PRESETS[cmd]||arg.trim();
+      if(!status||status.length>30)fail('사용법: !상태 화장실 (30자 이내) / !자리비움 · !화장실 · !통화중 · !일중 · !식사중 / 해제: !복귀');
+      r.djStatus={text:status,since:now};
+      this.store.log(r.id,e.user?.id,'dj-status',{text:status},now);
+      return answer(`DJ 상태: ${status} · 잠시만 기다려 주세요! (돌아오면 !복귀)`);
+    }
 
     const gameToggle=['게임','낚시','홀짝'].includes(cmd)&&['on','off'].includes(arg),gameStatus=cmd==='게임'&&arg==='상태';
     if(gameToggle&&arg==='off'&&!dj)fail('게임을 끄는 OFF 명령은 DJ 전용입니다.');
@@ -711,13 +733,18 @@ export class Engine {
       if(preparedLottery?.assistantMore?.length)reply.more=preparedLottery.assistantMore.map(part=>String(part).slice(0,200));
       return reply;
     }
-    if(cmd==='도움말'&&arg==='2')return answer('더보기 | 신청곡 !내순번(내 대기 순서) | 후원 !메뉴판(리액션 목록) | 투표 !투표 번호 · !투표 결과 · DJ !투표 시작 보기1 | 보기2 · !투표 종료 | !전체 애청지수 [페이지] | DJ !방송요약(신청·후원 집계) | 게임 !묵찌빠 가위/바위/보 → 묵/찌/빠');
+    if(cmd==='도움말'&&arg==='2')return answer('더보기 | 신청곡 !내순번(내 대기 순서) | 후원 !메뉴판(리액션 목록) | DJ상태 !상태 · DJ !화장실·!자리비움·!통화중 → !복귀 | 투표 !투표 번호 · !투표 결과 · DJ !투표 시작 보기1 | 보기2 · !투표 종료 | !전체 애청지수 [페이지] | DJ !방송요약(신청·후원 집계) | 게임 !묵찌빠 가위/바위/보 → 묵/찌/빠');
     if(cmd==='도움말')return answer(`시작 !내정보 · !출석 | 신청곡 !신청곡 · !이전곡 · !현재곡 · !다음곡 · DJ !재생 !멈춤 !삭제 | 정보 !랭킹 · !킵 · !스푼 · !운세 · !방송시간 · !출석랭킹 · !보이스카드 | 게임 !복권${s.fishing?' · !낚시':''}${s.odd?' · !홀/!짝':''}${s.roulette?' · !룰렛':''}${s.rps?' · !가위바위보':''}${s.dice?' · !주사위':''}${s.numberGuess?' · !숫자맞히기':''}${s.quiz?' · !퀴즈 → 정답만 입력 · !포기':''} | !도움말 2`);
     if(cmd==='채팅방')return answer(r.chat?.enabled&&r.chat.token?`우리 방송 대화방 ♡ ${this.publicUrl}/chat/${r.chat.token} (스푼과 별도 채팅방)`:'DJ가 아직 앱 채팅방을 열지 않았습니다.');
     if(cmd==='보이스카드')return answer(r.voiceInboxUrl?`음성 보내기(링크를 눌러 녹음): ${r.voiceInboxUrl}\n휴대폰·PC에서 녹음·전송할 수 있습니다. 스푼 앱 내부 자동 녹음은 지원되지 않습니다.`:'DJ가 아직 음성메시지 접수를 열지 않았습니다.');
     if(cmd==='스푼')return answer(spoonChargeReply(s.spoonNotice,this.region));
     if(cmd==='애청온도'||cmd==='온도')return answer(temperatureSummary(r.users[e.user.id])+'\n'+(officialTemperature(r.users[e.user.id])?'마지막 입장 시 스푼이 제공한 값입니다. 이후 변동은 다음 입장 이벤트 수신 시 갱신됩니다.':'events.presence 권한과 봇 매니저 지정 후 입장 이벤트 수신 시 표시합니다.'));
     if(cmd==='공지')return answer(s.notice);
+    // 청취자가 !상태(또는 !화장실 같은 상태 이름)를 입력하면 DJ의 지금 상태를 알려 줍니다.
+    if(cmd==='상태'||cmd==='디제이상태'||cmd==='복귀'||Object.hasOwn(DJ_STATUS_PRESETS,cmd)){
+      const status=activeDjStatus(r,now);
+      return answer(status?`DJ 상태: ${status.text} (${djElapsed(now-status.since)} 전부터)`:'DJ는 지금 방송 중입니다.');
+    }
     // 룰렛 게임을 켜지 않은 방송에서는 !룰렛도 DJ가 등록한 리액션 메뉴판을 보여 줍니다('!룰렛 2'는 두 번째 페이지).
     if(cmd==='메뉴판'||(cmd==='룰렛'&&!s.roulette)){
       // 2스푼이 10스푼보다 앞에 오도록 글자 순서가 아닌 금액 순서로 정렬합니다.
