@@ -1,6 +1,6 @@
 import {setAutomation} from './automation.mjs';
 import {assistantRequest} from './lifestyle.mjs';
-import {Conversation,squash,callsBot,botNames,talkOf} from './converse.mjs';
+import {Conversation,squash,callsBot,botNames,talkOf,fallbackChat} from './converse.mjs';
 import {diningQuery,diningPrompt,normalizeCommand} from './dining.mjs';
 import {travelKinds,travelQuery,travelPrompt} from './travel.mjs';
 import {DEFAULT_CHARGE_NOTICE,LEGACY_CHARGE_NOTICE,spoonChargeReply} from './public/spoon-charge.mjs';
@@ -235,8 +235,8 @@ const freshUser=(id,name,month)=>({id,name,month,exp:0,pt:0,tickets:0,attendance
 const n=x=>Number(x).toLocaleString('ko-KR');
 // 느낌표 뒤 첫 낱말이 이 목록에 있으면 진짜 명령어입니다. "!간호사"처럼 정답만 입력한 말과 구분하는 데 쓰며, 겹치면 명령어가 우선입니다.
 const KNOWN_COMMANDS=['채팅방','전국날씨','날씨','맛집','카페','채팅','대화','내정보','출석','낚시','홀','짝','홀짝','복권','랭킹','랭킹조회','애청랭킹','경험치랭킹','애청지수','애청온도','온도','라디오메이트','봇호출','랭크','랭크조회','랭킹등록','랭크등록','초이스','초이스조회','초이스안내','초이스등급','초이스기준','방송기록','신청곡','신청취소','신청곡취소','신청곡목록','현재곡','다음곡','이전곡','재생','멈춤','삭제','도감','아이템','가방','버프','킵','룰렛','가위바위보','묵찌빠','주사위','숫자맞히기','퀴즈','정답','보이스카드','운세','방송시간','출석랭킹','내순번','순번','투표','방송요약','스푼','도움말','공지','낚시정보'];
-// 느낌표로 시작하는 말 중에서 메뉴판을 봇이 알아듣는 명령 목록에 넣습니다.
-KNOWN_COMMANDS.push('메뉴판');
+// 여러 낱말로 된 명령도 퀴즈 정답보다 먼저 인식합니다.
+KNOWN_COMMANDS.push('메뉴판','전체','전체애청지수');
 // 아래 설정은 해당 기능이 생기기 전에 저장된 방에는 없습니다. Store.load가 없는 값을 기본값으로 채워서,
 // 웹 관리 화면에서 설정을 한 번 저장하기 전에도 기능이 정상 동작하게 합니다.
 const NEW_SETTING_KEYS=['donationDonorTicketEvery','djRankDaily','djRankDailyDate','djRankMonthly','djRankMonthlyMonth','djRankPrevMonthly','djRankPrevMonth','battleTargetSpoons','battleTeamGiftSpoons','screenCaptureMin','fishingWho','fishingLuck','donationTicketEnabled','donationTicketMin','donationTicketCount','donationExpEnabled','donationExpMin','donationExpPerSpoon','donationDonorTicketEnabled','donationDonorTicketMin','donationDonorTicketCount','lotteryFirstExp','lotteryFirstPt','lotterySecondExp','lotterySecondPt','lotteryThirdExp','lotteryThirdPt','battleEnabled','battleMinutes','battleGiftSpoons','battleFirstPt','battleFirstExp','battleSecondPt','battleSecondExp','battleThirdPt','battleThirdExp'];
@@ -451,21 +451,22 @@ export class Engine {
     // 다만 DJ가 봇 이름을 직접 부른 짧은 말(예: "라메야 안녕")에는 대답합니다. (설정 chatDjCall, 기본 켜짐) 이미 처리한 이벤트도 다시 AI를 부르지 않습니다.
     // 설정 chatDjAll(DJ 본인의 모든 채팅에도 대답, 기본 켜짐)이면 이름을 부르지 않은 평범한 말에도 대답합니다. 둘 다 100자 이하의 짧은 말만 대상입니다.
     const fromDj=event.isDj===true||String(user)===String(roomId);
+    const opener=this.conversation.recentOpener(roomId,s,now);
     if(fromDj){
       const short=[...text].length<=100,called=s.chatDjCall&&callsBot(squash(text).toLowerCase(),botNames(s));
-      // 수다 정도가 「조용히」이면 chatDjAll 설정과 관계없이 DJ가 이름을 부를 때만 대답합니다.
-      if(!short||!((s.chatDjAll&&talkOf(s).plainAll)||called))return null;
-      // DJ 계정은 봇 답변이 되돌아오는 길이므로 더 엄격하게 거릅니다: 방금(4초 안에) 봇이 보낸 메시지가 있으면 되돌아온 것일 수 있어 건너뜁니다.
-      if(this.botSpokeRecently(roomId,now,4000))return null;
+      // 조용히 모드에서도 DJ는 봇 이름을 부르거나 봇이 건넨 질문에 답할 수 있습니다.
+      if(!short||!((s.chatDjAll&&(talkOf(s).plainAll||opener))||called))return null;
+      // 먼저 말을 건 직후에는 DJ의 빠른 답변을 받되, 바로 아래에서 봇이 보낸 문구를 계속 걸러냅니다.
+      if(!opener&&this.botSpokeRecently(roomId,now,4000))return null;
     }
     if(this.isBotEcho(roomId,text,now))return null; // 방금 봇이 보낸 문구와 같으면(되돌아온 답변) 무시
     if(keywordMatches(s,text))return null; // DJ가 만든 키워드 응답이 우선
     // 스푼 채팅은 답장이 8개 이상 밀려 있으면 AI도 부르지 않고 건너뜁니다. (쓸모없는 호출과 도배 방지)
     if(event.delivery&&this.replyQueueFull(roomId))return null;
     if(this.store.db.prepare('SELECT 1 FROM events WHERE room=? AND id=?').get(roomId,event.id))return null;
-    const plan=this.conversation.plan({roomId,event,settings:s,now,isRegion:token=>!!this.lifestyle.resolveRegion?.(token),lastResponse:event.delivery?0:r.lastResponse}); // 스푼 채팅은 응답 간격에 걸려도 대기열로 보내므로 간격 때문에 건너뛰지 않음
+    const plan=this.conversation.plan({roomId,event,settings:s,now,opener,isRegion:token=>!!this.lifestyle.resolveRegion?.(token),lastResponse:event.delivery?0:r.lastResponse}); // 스푼 채팅은 응답 간격에 걸려도 대기열로 보내므로 간격 때문에 건너뛰지 않음
     if(!plan||plan.kind==='service'&&this.bulkBlocked(roomId,event,now))return null;
-    const context=this.chatContext(roomId,event,s,{natural:true,mayskip:plan.mayskip,song:r.current?.title}),promptKey=JSON.stringify([roomId,user]),started=Date.now();
+    const context=this.chatContext(roomId,event,s,{natural:true,mayskip:plan.mayskip,song:r.current?.title,isDj:fromDj,opener}),promptKey=JSON.stringify([roomId,user]),started=Date.now();
     let parts,request={kind:'chat',arg:''},needsRegion=false;
     if(plan.kind==='service'){
       request=plan.request;needsRegion=['맛집','카페'].includes(request.kind)&&!diningQuery(request.arg,request.kind).region;
@@ -477,7 +478,8 @@ export class Engine {
       const result=this.lifestyle.converse?await this.lifestyle.converse(plan.text,context):{text:null,reason:'unavailable'};
       if(result.reason==='skipped'){this.conversation.record(roomId,user,now,text,{open:false});return null;} // AI가 "내게 한 말이 아니다"라고 판단
       if(result.reason==='error')this.noteAiProblem(roomId,result.message,now);
-      const reply=result.text||plan.fallback;if(!reply)return null;parts=[reply];
+      const reply=result.text||plan.fallback||(plan.trigger==='opener'?'이야기 들려줘서 고마워요. 편하게 이야기 나눠요.':plan.trigger==='call'?fallbackChat:null);
+      if(!reply)return null;parts=[reply];
     }
     this.conversation.record(roomId,user,now,text,{sessionMs:talkOf(s).sessionMs}); // 호출 없이 이어 말하는 시간도 수다 정도에 따라 다름
     return {natural:true,trigger:plan.trigger,assistantRequest:request,assistantText:parts[0],assistantMore:parts.slice(1),promptKey,needsRegion,aiMs:Date.now()-started};
@@ -693,7 +695,7 @@ export class Engine {
       if(preparedLottery?.assistantMore?.length)reply.more=preparedLottery.assistantMore.map(part=>String(part).slice(0,200));
       return reply;
     }
-    if(cmd==='도움말'&&arg==='2')return answer('더보기 | 신청곡 !내순번(내 대기 순서) | 투표 !투표 번호 · !투표 결과 · DJ !투표 시작 보기1 | 보기2 · !투표 종료 | DJ !방송요약(신청·후원 집계) | 게임 !묵찌빠 가위/바위/보 → 묵/찌/빠');
+    if(cmd==='도움말'&&arg==='2')return answer('더보기 | 신청곡 !내순번(내 대기 순서) | 투표 !투표 번호 · !투표 결과 · DJ !투표 시작 보기1 | 보기2 · !투표 종료 | !전체 애청지수 [페이지] | DJ !방송요약(신청·후원 집계) | 게임 !묵찌빠 가위/바위/보 → 묵/찌/빠');
     if(cmd==='도움말')return answer(`시작 !내정보 · !출석 | 신청곡 !신청곡 · !이전곡 · !현재곡 · !다음곡 · DJ !재생 !멈춤 !삭제 | 정보 !랭킹 · !킵 · !스푼 · !운세 · !방송시간 · !출석랭킹 · !보이스카드 | 게임 !복권${s.fishing?' · !낚시':''}${s.odd?' · !홀/!짝':''}${s.roulette?' · !룰렛':''}${s.rps?' · !가위바위보':''}${s.dice?' · !주사위':''}${s.numberGuess?' · !숫자맞히기':''}${s.quiz?' · !퀴즈 → 정답만 입력 · !포기':''} | !도움말 2`);
     if(cmd==='채팅방')return answer(r.chat?.enabled&&r.chat.token?`우리 방송 대화방 ♡ ${this.publicUrl}/chat/${r.chat.token} (스푼과 별도 채팅방)`:'DJ가 아직 앱 채팅방을 열지 않았습니다.');
     if(cmd==='보이스카드')return answer(r.voiceInboxUrl?`음성 보내기(링크를 눌러 녹음): ${r.voiceInboxUrl}\n휴대폰·PC에서 녹음·전송할 수 있습니다. 스푼 앱 내부 자동 녹음은 지원되지 않습니다.`:'DJ가 아직 음성메시지 접수를 열지 않았습니다.');
@@ -712,7 +714,14 @@ export class Engine {
     if(['초이스','초이스조회','방송기록'].includes(cmd))return answer(this.choiceReport(r,now));
     // 넥스트초이스(Choice DJ) 티어별 선정 순위·정산 비율·환전 처리일 안내 (!초이스안내·!초이스등급·!초이스기준)
     if(['초이스안내','초이스등급','초이스기준'].includes(cmd))return answer(this.choiceGuide());
-    if(['랭킹','애청랭킹'].includes(cmd))return answer(chatPage('애청지수 순위',affinityRank(r.users).map((v,i)=>`${i+1}. ${[...v.name].slice(0,25).join('')} ${n(affinityScore(v))}점`),arg,'랭킹','등록된 청취자가 없습니다.'));
+    const allAffinity=cmd==='전체애청지수'||cmd==='전체'&&bits[0]==='애청지수';
+    if(allAffinity||['랭킹','애청랭킹'].includes(cmd)){
+      const ranked=affinityRank(r.users),entries=ranked.map((v,i)=>`${i+1}. ${[...v.name].slice(0,25).join('')} ${n(affinityScore(v))}점`);
+      if(!allAffinity)return answer(chatPage('애청지수 순위',entries,arg,'랭킹','등록된 청취자가 없습니다.'));
+      const total=n(ranked.reduce((sum,user)=>sum+affinityScore(user),0));
+      const page=cmd==='전체'?bits.slice(1).join(' '):arg;
+      return answer(chatPage(`전체 애청지수 · ${total}점`,entries,page,'전체 애청지수','전체 애청지수 0점 · 등록된 청취자가 없습니다.',{showTitle:true}));
+    }
     if(cmd==='경험치랭킹')return answer(chatPage('경험치 순위',Object.values(r.users).sort((a,b)=>b.exp-a.exp||a.id.localeCompare(b.id)).map((v,i)=>`${i+1}. ${[...v.name].slice(0,25).join('')} ${n(v.exp)} EXP`),arg,cmd,'등록된 청취자가 없습니다.'));
     if(['라디오메이트','봇호출'].includes(cmd))return answer('라디오메이트 명령 수신 중입니다. 다른 DJ 방송 연결은 라디오메이트 공용 HTTPS 화면에서 해당 DJ 계정으로 스푼 연결에 동의해 주세요. 방송이 시작되면 봇이 자동 접속합니다.');
     if(cmd==='이전곡'){

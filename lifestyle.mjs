@@ -1,6 +1,6 @@
 import {createHmac} from 'node:crypto';
-import {diningRequest,diningQuery,diningPrompt,diningGuide,normalizeCommand} from './dining.mjs';
-import {foodTypes,cafeTypes} from './public/dining-guide.mjs';
+import {diningRequest,diningQuery,diningPrompt,diningGuide,diningRegion,normalizeCommand} from './dining.mjs';
+import {foodTypes,cafeTypes,diningRegions} from './public/dining-guide.mjs';
 import {parseWeatherQuery,weatherRange,koreaDate,shiftDate,forecastReply,weatherRequest,districtChatPage,districtForecastReply} from './weather-periods.mjs';
 import {districtCatalog,selectDistricts,districtPage,districtLabel,installDistricts} from './weather-districts.mjs';
 import {selectDongs,collapseDongs,nearbyCells,nearbyDistricts,distanceText,distanceKm,placeLabel,installDongs} from './weather-places.mjs';
@@ -238,8 +238,44 @@ export class Lifestyle {
   const decorated=items.map((item,index)=>{const km=distanceKm(center,item);return {item:km===null?item:{...item,distanceKm:Math.round(km*100)/100,distance:distanceText(km)},km,index};});
   return decorated.sort((a,b)=>(a.km??Infinity)-(b.km??Infinity)||a.index-b.index).map(x=>x.item);
  }
+ async placeItems(matchedQuery){
+  const {url,headers}=naverSearchRequest({provider:this.provider,clientId:this.clientId,clientSecret:this.clientSecret,query:matchedQuery});
+  const data=await this.json(url,headers);
+  if(!Array.isArray(data.items))throw Error('장소 검색 응답을 확인하지 못했습니다.');
+  return data.items.slice(0,5).filter(item=>item&&typeof item.title==='string').map(item=>{
+   const title=cleanText(item.title),address=cleanText(item.roadAddress||item.address);
+   return {title,category:cleanText(item.category),address,telephone:phoneOf(item.telephone),...coordsOf(item),
+    originalUrl:/^https?:\/\//i.test(String(item.link||''))?String(item.link):'',
+    url:'https://map.naver.com/p/search/'+encodeURIComponent(title+' '+address),matchedQuery};
+  });
+ }
+
+ async nationwideDining(kind,{meal,foodType}){
+  const guide=`지역 목록: !${kind}추천 전국 1`;
+  if(!this.configured)return `전국 ${kind} 추천에는 네이버 검색 키가 필요해요. ${guide}`;
+  // 채팅 한 건에 담을 수 있는 세 지역을 한국 날짜가 바뀔 때마다 바꿉니다.
+  const day=Math.floor((this.now()+32400000)/86400000),terms=[kind==='맛집'?meal:'',foodType,kind].filter(Boolean).join(' ');
+  const selections=[0,6,12].map(offset=>diningRegions[(day+offset)%diningRegions.length]);
+  const rows=await this.cached('nationwide-dining:'+JSON.stringify([day,terms]),300000,async()=>{
+   const results=await Promise.allSettled(selections.map(async ({name,areas})=>{
+    const area=areas[0],items=await this.placeItems(`${name} ${area} ${terms}`);
+    // 검색어와 다른 지역의 검색 결과는 채팅 추천에 넣지 않습니다.
+    const match=items.find(item=>{
+     const prefix=item.address.trim().split(/\s+/u)[0];
+     const province=PROVINCE_NAME[prefix]||aliases[prefix]||prefix.replace(/(?:특별자치[시도]|특별시|광역시)$/u,'');
+     return item.title.trim()&&(province===name||province==='전남광주'&&['전남','광주'].includes(name)&&item.address.includes(area));
+    });
+    return match?`${name} · ${match.title.trim().slice(0,25)} (${match.address.slice(0,16)})`:'';
+   }));
+   if(results.every(result=>result.status==='rejected'))throw results[0].reason;
+   return results.flatMap(result=>result.status==='fulfilled'&&result.value?[result.value]:[]);
+  });
+  if(!rows.length)return `오늘 선택된 지역의 ${kind} 검색 결과가 없어요. ${guide}`;
+  return [`전국 ${kind} 추천 · 네이버 지역 검색`,...rows,guide].join('\n');
+ }
  async places({region='',kind='맛집',meal='',foodType='',extended=false}={}){
-  region=String(region).trim();if(!region||region.length>60||/[\r\n]/.test(region))throw Error('지역을 입력해주세요. 예: 광주 동명동');
+  region=String(region).trim();if(/[\r\n]/.test(region))throw Error('지역을 입력해주세요. 예: 광주 동명동');
+  region=diningRegion(region);if(!region||region.length>60)throw Error('지역을 입력해주세요. 예: 광주 동명동');
   if(!['맛집','카페'].includes(kind)||!['','아침','점심','저녁'].includes(meal))throw Error('검색 종류와 식사 시간을 확인해주세요.');
   if(typeof extended!=='boolean')throw Error('확장 검색 설정을 확인해주세요.');
   if(typeof foodType!=='string'||foodType&&!(kind==='카페'?cafeTypes:foodTypes).includes(foodType))throw Error('음식·카페 종류를 확인해주세요.');
@@ -248,14 +284,13 @@ export class Lifestyle {
   const query=`${region} ${kind==='카페'?[foodType,'카페'].filter(Boolean).join(' '):[meal,'식사',foodType,'맛집'].filter(Boolean).join(' ')}`,searchUrl='https://map.naver.com/p/search/'+encodeURIComponent(query);
   if(!this.configured)return {configured:false,query,searchUrl,items:[],message:'운영 PC에서 네이버 검색 API 키를 설정해주세요. 지도 검색은 바로 이용할 수 있습니다.'};
   return this.cached('places:'+JSON.stringify([this.provider,query,extended]),300000,async()=>{
-   const search=async matchedQuery=>{const {url,headers}=naverSearchRequest({provider:this.provider,clientId:this.clientId,clientSecret:this.clientSecret,query:matchedQuery});const data=await this.json(url,headers);if(!Array.isArray(data.items))throw Error('장소 검색 응답을 확인하지 못했습니다.');return data.items.slice(0,5).filter(item=>item&&typeof item.title==='string').map(item=>({title:cleanText(item.title),category:cleanText(item.category),address:cleanText(item.roadAddress||item.address),telephone:phoneOf(item.telephone),...coordsOf(item),originalUrl:/^https?:\/\//i.test(String(item.link||''))?String(item.link):'',url:'https://map.naver.com/p/search/'+encodeURIComponent(cleanText(item.title)+' '+cleanText(item.address)),matchedQuery}));};
    // Authenticate the primary search first; a denied key must not look like an empty result.
    const alternatives=kind==='카페'?[`${region} ${foodType||'디저트'} 카페`,`${region} ${foodType||'베이커리'} 카페 추천`]:foodType?[`${region} ${foodType} 전문점`,`${region} ${foodType} 음식점`]:[`${region} 한식 맛집`,`${region} 식당`];
    // 기준 지점이 한 곳으로 정해지면 동네예보 격자가 다른 가까운 동(시·군·구 기준이면 가까운 시·군·구) 2곳도 함께 검색해 근거리 장소까지 보여 줍니다.
    const terms=kind==='카페'?[foodType,'카페'].filter(Boolean).join(' '):[foodType,'맛집'].filter(Boolean).join(' ');
    const nearQueries=center?(center.level==='dong'?nearbyCells(center,{limit:2}).map(x=>`${x.place.sigungu} ${x.place.name.replace(/[0-9]+(?=동$)/u,'')} ${terms}`):nearbyDistricts(center,{limit:2}).map(x=>`${x.place.id.replace(x.place.province,PROVINCE_NAME[x.place.province]||x.place.province)} ${terms}`)):[];
    const queries=[...new Set([query,...(extended?alternatives:[]),...nearQueries])];
-   const primary=await search(query),extra=await Promise.allSettled(queries.slice(1).map(search));
+   const primary=await this.placeItems(query),extra=await Promise.allSettled(queries.slice(1).map(query=>this.placeItems(query)));
    const items=[],seen=new Set();for(const item of [...primary,...extra.flatMap(result=>result.status==='fulfilled'?result.value:[])]){const key=(item.title+'|'+item.address).normalize('NFKC').replace(/\s/gu,'').toLocaleLowerCase('ko');if(item.title.trim()&&!seen.has(key)){seen.add(key);items.push(item);}}
    const ranked=this.rankByDistance(items,center);
    return {configured:true,source:'네이버 지역 검색',query,searchUrl,queries,expanded:extended,fetchedAt:new Date(this.now()).toISOString(),items:ranked,center:center?{label:center.level==='dong'?placeLabel(center):districtLabel(center),lat:center.lat,lon:center.lon}:null,nearby:nearQueries.length>0,partial:extra.some(result=>result.status==='rejected'),note:extended?'최대 3개 검색어의 결과를 합쳐 중복을 제외했습니다. 최대 15곳이며 통합 인기 순위가 아닙니다. 영업시간·가격은 방문 전 확인하세요. 영업시간·전화번호는 각 장소의 지도 보기에서 확인할 수 있습니다.':'네이버 검색 관련도 순입니다. 영업시간·가격은 방문 전 확인하세요. 영업시간·전화번호는 각 장소의 지도 보기에서 확인할 수 있습니다.'};
@@ -370,6 +405,7 @@ export class Lifestyle {
 
   const guide=diningGuide(arg,kind);if(guide)return guide;
   const query=diningQuery(arg,kind);if(!query.region)return diningPrompt(kind);
+  if(query.region==='전국')return await this.nationwideDining(kind,query);
   let result;try{result=await this.places({...query,kind});}catch(error){if(context?.strict)throw error;return '장소 검색을 완료하지 못했어요. '+error.message+'\n!'+kind+' '+query.region+' 으로 다시 시도해주세요.';}
   if(!result.configured)return result.searchUrl.length<=160?'네이버 검색 키 설정이 필요해요. 지도에서 직접 찾아보세요.\n'+result.searchUrl:'네이버 검색 키 설정이 필요해요. 앱의 날씨·맛집 메뉴에서 지도 검색을 열어주세요. 검색어: '+result.query;
   if(!result.items.length)return '검색 결과가 없어요. 지역명을 조금 더 자세히 입력해주세요.';

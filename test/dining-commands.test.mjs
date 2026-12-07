@@ -21,6 +21,25 @@ test('all restaurant and cafe aliases canonicalize including fullwidth input and
  assert.equal(diningQuery('광주 아침고요동','맛집').region,'광주 아침고요동');
 });
 
+test('cafe and restaurant commands preserve ordered administrative areas with commas or spaces',async t=>{
+ const f=fixture(t);
+ const commands=[
+  ['!맛집추천 카페 광주 동구 동명동','카페','광주 동구 동명동'],
+  ['!카페추천 광주','카페','광주'],
+  ['!카페추천 광주, 동구，동명동','카페','광주 동구 동명동'],
+  ['!맛집추천 경기, 수원시, 영통구, 이의동','맛집','경기 수원시 영통구 이의동'],
+  ['!맛집추천 전남, 담양군, 담양읍','맛집','전남 담양군 담양읍'],
+  ['!맛집추천 지역명, 시, 구, 군, 동','맛집','지역명 시 구 군 동'],
+  ['!맛집추천 전국','맛집','전국'],
+  ['!카페추천 전국','카페','전국']
+ ];
+ for(const [input,kind,arg] of commands){
+  f.advance(30000);
+  assert.equal((await f.say(input)).text,'확인된 장소 검색 결과');
+  assert.deepEqual(f.calls.at(-1),{kind,arg});
+ }
+});
+
 test('registered listener can answer cafe region immediately despite normal command cooldown, once only',async t=>{
  const f=fixture(t);await f.say('!내정보 생성');f.advance(30000);
  assert.match((await f.say('!카페추천')).text,/지역을 입력/);assert.equal(f.calls.length,0);
