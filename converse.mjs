@@ -17,6 +17,16 @@ export const TALK={
 };
 export const talkOf=settings=>TALK[settings?.chatTalk]||TALK.quiet;
 export const SKIP='SKIP';
+const OPENERS=[
+ 'DJ님, 오늘 방송은 어떤 분위기로 가볼까요?',
+ '여러분은 오늘 어떤 노래에 손이 가나요? 한 곡씩 들려주세요.',
+ '오늘 하루에 웃었던 순간이 있었나요? 작은 이야기라도 좋아요.',
+ 'DJ님, 요즘 방송에서 듣고 싶은 신청곡이 있어요?',
+ '여러분, 지금 방송 들으면서 뭐 하고 계세요?',
+ '오늘을 노래 제목 하나로 표현한다면 뭐가 어울릴까요?'
+];
+
+const canOpen=settings=>settings?.chatOpenerEnabled&&settings.chatMode!=='off'&&!settings.quiet;
 
 // NFKC는 ㅎㅇ·ㅂㅂ 같은 호환 자모를 다른 문자로 바꿔 버리므로, 전각 문자(！？)만 따로 반각으로 바꿉니다.
 const halfWidth=text=>text.replace(/[！-～]/gu,ch=>String.fromCharCode(ch.charCodeAt(0)-0xFEE0)).replace(/　/gu,' ');
@@ -142,7 +152,33 @@ export function naturalRequest(message,{isRegion=()=>false,now=Date.now()}={}){
 // 방 단위 설정(chatMode)에 따라 부르는 말·이어 말하기·인사·질문·감정 표현에 답하고, 청취자끼리의 수다에는 끼어들지 않습니다.
 // 메모리 상태만 가집니다(재시작하면 초기화). 한 사람이나 한 방이 대화를 독점해 채팅이 도배되지 않도록 횟수도 제한합니다.
 export class Conversation{
- constructor({int=randomIndex}={}){this.int=int;this.sessions=new Map();this.logs=new Map();this.rooms=new Map();this.texts=new Map();}
+ constructor({int=randomIndex}={}){this.int=int;this.sessions=new Map();this.logs=new Map();this.rooms=new Map();this.texts=new Map();this.openers=new Map();}
+ openerState(room,now){
+  if(!this.openers.has(room))this.openers.set(room,{lastActivity:now,nextAt:now,index:this.int(0,OPENERS.length-1)});
+  return this.openers.get(room);
+ }
+ noteActivity(room,now){this.openerState(room,now).lastActivity=now;}
+ resetOpener(room){this.openers.delete(room);}
+ takeOpener(room,now){
+  if(!room.live||!canOpen(room.settings))return null;
+  const state=this.openerState(room.id,now),interval=room.settings.chatOpenerMinutes*60000;
+  if(now-state.lastActivity<interval||now<state.nextAt)return null;
+  const text=OPENERS[state.index];
+  state.index=(state.index+1)%OPENERS.length;
+  state.nextAt=now+interval;
+  return text;
+ }
+ canDeliverOpener(room,created,now){
+  const state=this.openers.get(room?.id);
+  return !!(room?.live&&canOpen(room.settings)&&state&&state.lastActivity<created&&now-created<30000);
+ }
+ openerDelivered(room,text,now){
+  const state=this.openers.get(room);if(state)state.prompt={text,expires:now+90000};
+ }
+ recentOpener(room,settings,now){
+  const prompt=this.openers.get(room)?.prompt;
+  return canOpen(settings)&&prompt?.expires>now?prompt.text:'';
+ }
  inSession(room,user,now){return (this.sessions.get(room+'|'+user)??0)>now;}
  allow(room,user,now,{fast=false,talk=TALK.lively}={}){
   const key=room+'|'+user,mine=(this.logs.get(key)||[]).filter(time=>time>now-300000),theirs=(this.rooms.get(room)||[]).filter(time=>time>now-300000);
@@ -158,7 +194,7 @@ export class Conversation{
   if(this.rooms.size>500)this.rooms.delete(this.rooms.keys().next().value);
  }
  // 반환: null(가만히 있기) 또는 {kind:'service'|'chat', request, text, trigger, mayskip, fallback}
- plan({roomId,event,settings,now,names=botNames(settings),isRegion=()=>false,lastResponse=0}){
+ plan({roomId,event,settings,now,names=botNames(settings),isRegion=()=>false,lastResponse=0,opener=''}){
   const talk=talkOf(settings);
   // 조용히 모드에서는 "모든 채팅에 대답"을 "자유 대화"처럼 줄여, 평범한 말에는 끼어들지 않습니다.
   let mode=settings?.chatMode??'auto';if(mode==='all'&&!talk.plainAll)mode='auto';
@@ -176,14 +212,14 @@ export class Conversation{
   const social=c.bye||c.thanks||c.identity||c.help||c.howAreYou||(c.greeting&&[...text].length<=30);
   const guess=talk.guess&&(c.question||c.emotion||c.address); // 부르지 않은 질문·감정 표현에 끼어드는 것도 조용히 모드에서는 하지 않음
   // all(모든 채팅에 대답)은 위에 해당하지 않는 평범한 말에도 대답합니다. (그래도 아래 횟수 제한과 도배 방지는 적용)
-  const trigger=called?'call':session?'session':service?'service':social?'social':guess?'guess':mode==='all'?'all':null;
+  const trigger=called?'call':session?'session':service?'service':social?'social':opener?'opener':guess?'guess':mode==='all'?'all':null;
   if(!trigger)return null;
-  if(mode==='call'&&trigger!=='call'&&trigger!=='session')return null;
+  if(mode==='call'&&!opener&&trigger!=='call'&&trigger!=='session')return null;
   if(!this.allow(roomId,user,now,{fast:trigger!=='guess'&&trigger!=='social'&&trigger!=='all',talk}))return null;
-  const wantsService=!!service&&(mode==='auto'||called||session);
+  const wantsService=!!service&&(mode==='auto'||mode==='all'||called||session||!!opener);
   return {kind:wantsService?'service':'chat',request:wantsService?service:null,text,trigger,
-   // 직접 부르지 않았는데 질문·감정 표현만 보고 끼어드는 경우에는 AI가 "내게 한 말이 아니다"라고 판단하면 SKIP으로 입을 다물 수 있습니다.
-   mayskip:trigger==='guess',
+   // 방 전체에 질문한 뒤에도 청취자끼리 나누는 말은 AI가 SKIP으로 건너뛸 수 있습니다.
+   mayskip:trigger==='guess'||trigger==='opener',
    fallback:((reply)=>talk.trim?firstSentence(reply):reply)(smallTalk(text,{name:event.user.nickname,botName:settings?.chatName||DEFAULT_CHAT_NAME,hour:new Date(now+32400000).getUTCHours(),int:this.int,emotion:true}))};
  }
 }

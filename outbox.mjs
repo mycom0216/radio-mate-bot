@@ -22,14 +22,14 @@ export class Outbox {
       if(!row)return;
       // Reserve before awaiting: a crash or ambiguous delivery never silently resends a message.
       this.db.prepare("UPDATE outbox SET status='sending',attempts=attempts+1 WHERE id=?").run(row.id);
-      let result;try{result=await send(row.text);}catch{result={kind:'ambiguous'};}
+      let result;try{result=await send(row.text,row);}catch{result={kind:'ambiguous'};}
       // 전송 확인, 지연, 확인 불가를 다른 상태로 저장한다. 확인할 수 없는 결과를 자동으로 성공이나 실패라 단정하지 않아 중복 발송을 피한다.
       const kind=result?.kind||'ambiguous';
       if(kind==='sent')this.db.prepare("UPDATE outbox SET status='sent' WHERE id=? AND status='sending'").run(row.id);
       else if(kind==='deferred')this.db.prepare("UPDATE outbox SET status='pending',attempts=attempts-1,due=? WHERE id=? AND status='sending'").run(now+5000,row.id);
       else if(kind==='retry'&&row.attempts<4)this.db.prepare("UPDATE outbox SET status='pending',due=? WHERE id=? AND status='sending'").run(now+Math.min(60000,5000*2**row.attempts),row.id);
-      else this.db.prepare("UPDATE outbox SET status=? WHERE id=? AND status='sending'").run(kind==='ambiguous'?'uncertain':'failed',row.id);
-      if(kind!=='sent')return;
+      else this.db.prepare("UPDATE outbox SET status=? WHERE id=? AND status='sending'").run(kind==='ambiguous'?'uncertain':kind==='cancelled'?'cancelled':'failed',row.id);
+      if(kind!=='sent'&&kind!=='cancelled')return;
      }
     }finally{this.locks.delete(room);}
   }
