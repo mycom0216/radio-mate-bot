@@ -21,10 +21,15 @@ export function parseTicketGrant(arg){
 // DJ가 연결하려는 스푼 프로필의 @아이디를 검사해 저장용 글자(앞의 @ 제거)로 돌려줍니다.
 // 웹 관리 화면의 '계정 ID 연결'과 채팅의 !계정연결 명령이 같은 규칙을 쓰도록 한곳에 모았습니다.
 // 글자·숫자·_ . - 만 1~100자까지 허용하고, 다른 청취자의 고유 ID·닉네임·연결한 아이디와 겹치면 거부합니다.
+export function spoonHandle(raw){
+ const value=String(raw??'').trim().replace(/^@/u,'');
+ return /^[\p{L}\p{N}_.-]{1,100}$/u.test(value)?value:null;
+}
 export function cleanAccountAlias(users,user,raw){
- const alias=String(raw||'').trim().replace(/^@/u,'');
+ const alias=spoonHandle(raw);
+ if(!alias)fail('계정 ID가 중복되었거나 형식이 올바르지 않습니다.');
  const taken=Object.values(users).some(other=>other.id!==user.id&&(other.id===alias||nicknameKey(other.name)===nicknameKey(alias)||other.accountAlias&&nicknameKey(other.accountAlias)===nicknameKey(alias)));
- if(!/^[\p{L}\p{N}_.-]{1,100}$/u.test(alias)||taken)fail('계정 ID가 중복되었거나 형식이 올바르지 않습니다.');
+ if(taken)fail('계정 ID가 중복되었거나 형식이 올바르지 않습니다.');
  return alias;
 }
 export function resolveTarget(users,target,{identityKey='',room=''}={}){

@@ -13,6 +13,7 @@ import {PlaybackPosition} from './playback-position.mjs';
 import {groupKeeps,songVideoId,keepExpiryLabel} from './song-utils.mjs';
 import {requestJSON} from './request-json.mjs';
 import {diagnosticsHTML} from './diagnostics-ui.mjs';
+import {DonationVoicePlayer} from './donation-voice.mjs';
 const $=s=>document.querySelector(s),esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),num=v=>Number(v||0).toLocaleString('ko-KR');
 let session,room,page=location.pathname==='/player'?'songs':'dashboard',chats=[],toastTimer,dirty=false,savedRoom,busy=false;
 let voiceInbox=null,historyRoom=null,navigationVersion=0,diagnostics=null;
@@ -23,6 +24,32 @@ let testIdentity={user:'listener-1',name:'청취자1',dj:false};
 const titles={ai:'AI와 다정한 대화',chat:'방송 채팅방',lifestyle:'날씨 · 여행 · 교통',dashboard:'방송 대시보드',games:'게임 설정',shop:'아이템 상점',songs:'신청곡 관리',fans:'청취자 · 팬랭킹',notices:'공지 · 자동 안내',records:'기록 · 보상 관리',settings:'운영 · 백업',autoChat:'자동채팅',voice:'음성메시지 수신함',test:'명령어 테스트',help:'명령어 안내'};
 const rarities=['일반','고급','희귀','영웅','전설'];
 async function api(path,data){return requestJSON(path,data,{csrf:session?.csrf||'',timeoutMs:(path.startsWith('/api/test')||path.startsWith('/api/ai-talk')||path.startsWith('/api/lifestyle'))?30000:15000,onUnauthorized:()=>{if($('#session-alert'))$('#session-alert').hidden=false;}});}
+const donationVoiceButton=$('#donation-voice');
+function showDonationVoiceState(enabled){
+ donationVoiceButton.setAttribute('aria-pressed',String(enabled));
+ donationVoiceButton.classList.toggle('primary',enabled);
+}
+const donationVoice=new DonationVoicePlayer({
+ read(after,roomId){
+  const query=new URLSearchParams({room:roomId});
+  if(after)query.set('after',after);
+  return api('/api/donation-voice?'+query);
+ },
+ onStop:()=>showDonationVoiceState(false),
+ onError:message=>toast(message)
+});
+donationVoiceButton.onclick=()=>void run(async()=>{
+ if(donationVoice.enabled){donationVoice.stop();toast('후원 채팅 낭독을 껐습니다.');return;}
+ donationVoiceButton.disabled=true;
+ try{
+  await donationVoice.start(session.room);
+  if(donationVoice.enabled){
+   showDonationVoiceState(true);
+   toast('10스푼 이상 후원 알림과 채팅 낭독을 이 탭에서 재생합니다.');
+  }
+ }finally{donationVoiceButton.disabled=false;}
+});
+addEventListener('pagehide',()=>donationVoice.stop());
 function toast(text){$('#toast').textContent=text;$('#toast').hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('#toast').hidden=true,5000);}
 function card(title,body,extra=''){return `<section class="card"><div class="section-head"><h2>${title}</h2>${extra}</div>${body}</section>`;}
 function toggle(key,label,value=room.settings[key]){return `<label class="switch"><input type="checkbox" data-setting="${key}" ${value?'checked':''}>${label}</label>`;}
@@ -69,7 +96,7 @@ function render(){
  if(page==='dashboard'){
   const stats=[['등록 청취자',users.length,'방송별 독립 프로필'],['누적 애청지수',num(users.reduce((a,u)=>a+affinityScore(u),0)),'청취 시간 + 시간별 채팅 참여'],['대기 신청곡',room.songs.length,'1인 연속 최대 2곡'],['보상 확인 대기',room.special.filter(x=>['pending','policy-pending'].includes(x.status)).length,'전설 물고기 · 황금주사위']];
   const waiting=room.special.filter(x=>['pending','policy-pending'].includes(x.status)).length;
-  html=`<div class="dashboard-intro"><div><span class="eyebrow">MY BROADCAST</span><h2>${esc(room.name)}</h2><p>${room.id==='demo'?'테스트 공간입니다. 실제 방송에는 전송되지 않아요.':'방송 상태와 자주 쓰는 기능을 한곳에서 관리하세요.'}</p></div><button data-page="${room.id==='demo'?'test':'settings'}" class="primary">${room.id==='demo'?'명령어 테스트하기 →':'방송 연결 관리 →'}</button></div>
+  html=`<div class="dashboard-intro"><div><span class="eyebrow">MY BROADCAST</span><h2>${esc(room.name)}</h2>${room.spoonHandle?`<p class="small">입력한 스푼 아이디 · @${esc(room.spoonHandle)}</p>`:''}<p>${room.id==='demo'?'테스트 공간입니다. 실제 방송에는 전송되지 않아요.':'방송 상태와 자주 쓰는 기능을 한곳에서 관리하세요.'}</p></div><button data-page="${room.id==='demo'?'test':'settings'}" class="primary">${room.id==='demo'?'명령어 테스트하기 →':'방송 연결 관리 →'}</button></div>
   ${card('방송 중에도 봇 호출',`<p>이 DJ 방송에 봇을 연결하거나 다른 DJ에게 호출 링크를 보내세요. 처음 연결하는 DJ는 본인 계정으로 동의해야 합니다.</p><div class="actions"><button data-action="reconnect" class="primary">내 방송에 봇 호출</button><button data-action="copy-invite">다른 DJ 호출 링크 복사</button><button data-action="copy-bot-call">로그인 없는 내 방송 호출 링크</button><a href="/mobile">휴대폰 연결 →</a><a href="/invite" target="_blank" rel="noopener">호출 안내 열기 ↗</a></div>`)}
   <div class="grid stats">${stats.map(([l,v,n],i)=>`<button class="card stat-card" data-page="${['fans','fans','songs','records'][i]}"><span class="small">${l}</span><div class="stat-value">${v}</div><span class="stat-note">${n} <span aria-hidden="true">↗</span></span></button>`).join('')}</div>
   <div class="grid two"><div class="stack">${card('방송 빠른 설정',`<p class="small">스위치를 바꾼 후 저장해 주세요.</p><div class="line"><div><strong>조용 모드</strong><div class="small">게임 명령과 자동 안내 응답을 잠시 멈춥니다.</div></div>${toggle('quiet','조용 모드')}</div><div class="line"><strong>낚시 게임</strong>${toggle('fishing','낚시')}</div><div class="line"><strong>홀짝 게임</strong>${toggle('odd','홀짝')}</div><div class="line"><strong>신청곡 접수</strong>${toggle('requests','신청곡 접수')}</div>${saveButton()}`)}
@@ -97,7 +124,7 @@ function render(){
   html=searchBox('records','청취자, 기록 종류, 내역 검색')+`<div class="grid two">${card('오늘의 100만 PT 달성자',ach.length?ach.map((a,i)=>`<div class="line"><span>${i+1}. ${esc(a.name)}</span><span class="small">${new Date(a.time).toLocaleTimeString('ko-KR',{timeZone:'Asia/Seoul'})}</span></div>`).join(''):empty('아직 달성자가 없습니다.'))}${card('전설 특별 보상 · 확인 대기',room.special.filter(x=>['pending','policy-pending'].includes(x.status)).map(x=>`<div class="line"><div><strong>${esc(x.name)} (@${esc(x.user)}) · ${esc(x.fish)}</strong><div class="small">${esc(x.day)} ${x.die?`/ ${num(x.base)} × ${x.die} = ${num(x.amount)} PT`:''}</div></div><div class="inline"><button data-special="${esc(x.id)}" data-amount="${x.amount}">지급</button><button data-reject="${esc(x.id)}">제외</button></div></div>`).join('')||empty('확인할 보상이 없습니다.'))}</div><div class="card" style="margin-top:20px"><div class="section-head"><h2>지급 · 구매 · 사용 기록</h2></div>${table(['시간 (한국)','청취자','종류','내역'],room.logs.map(l=>`<tr data-search="${esc((room.users[l.user]?.name||l.user)+' '+l.user+' '+(logNames[l.type]||l.type)+' '+JSON.stringify(l.data))}"><td>${new Date(l.time).toLocaleString('ko-KR',{timeZone:'Asia/Seoul'})}</td><td>${esc(room.users[l.user]?.name||l.user)}${room.users[l.user]?`<div class="small mono">@${esc(l.user)}</div>`:''}</td><td>${esc(logNames[l.type]||l.type)}</td><td>${logDetail(l)}</td></tr>`))}</div>`;
  }
  if(page==='records')html=screenCapturePanel()+html;
- if(page==='settings')html=`<div class="grid two">${card('운영 설정',`${field('방송 표시 이름','roomName',room.name,'text')}${field('개인별 명령어 대기시간 (초)','cooldown')}${field('방송 전체 응답 최소 간격 (초)','responseGap')}${field('레벨당 필요 EXP (임시)','levelStep')}${toggle('attendance','출석 ON — 하루 복권 20장')}${toggle('pauseItems','아이템 시간 일시정지 — 게임 OFF·방송 종료·조용 모드')}<p class="small">이 설정을 켜면 관련 게임을 쓸 수 있는 동안만 효과 시간이 줄어듭니다. 기존 운영과의 호환을 위해 기본 OFF입니다.</p><label class="field" style="margin-top:15px">금칙어 — 한 줄에 하나<textarea id="banned" rows="3">${esc(s.bannedWords.join('\n'))}</textarea></label><p class="small">금칙어는 감지·기록하며 해당 명령은 처리하지 않습니다. 공식 봇 API에 채팅 삭제·강퇴 기능이 없어 스푼에서 직접 조치해야 합니다. 기록 메뉴에서 banned-word로 검색하세요.</p>${saveButton()}`)}${card('백업 · 복원',`<p class="small">물고기·상점·방송 설정만 복원합니다. 청취자의 잔액이나 EXP는 변경하지 않습니다.</p><button data-action="backup">지금 설정 백업</button><div style="margin-top:18px">${room.backups.map(b=>`<div class="line"><span class="small">${new Date(b.time).toLocaleString('ko-KR',{timeZone:'Asia/Seoul'})}</span><button data-restore="${esc(b.id)}">복원</button></div>`).join('')||empty('설정을 저장하면 자동 백업됩니다.')}</div>`)}</div><div class="card" style="margin-top:20px"><h2>스푼 연결 · 월간 순위</h2><p class="small">넥스트초이스 월 순위 API는 확인되지 않아 DJ가 직접 등록합니다. 지난달 순위는 이번 달에 표시하지 않습니다.</p><div class="fields">${field('이번 달 순위','monthlyRank',s.monthlyRank,'text')}${field('순위 기준 월','monthlyRankMonth',s.monthlyRankMonth||new Date(Date.now()+9*3600000).toISOString().slice(0,7),'month')}</div><div class="actions"><button data-action="save" class="primary">설정 저장</button><button data-action="reconnect">내 방송에 봇 호출</button><a href="/invite" target="_blank" rel="noopener">다른 DJ 호출 안내 ↗</a><a href="/oauth/start"><button>스푼 계정 연결 ↗</button></a></div></div>`;
+ if(page==='settings')html=`<div class="grid two">${card('운영 설정',`${field('방송 표시 이름','roomName',room.name,'text')}${field('개인별 명령어 대기시간 (초)','cooldown')}${field('방송 전체 응답 최소 간격 (초)','responseGap')}${field('레벨당 필요 EXP (임시)','levelStep')}${toggle('attendance','출석 ON — 하루 복권 20장')}${toggle('pauseItems','아이템 시간 일시정지 — 게임 OFF·방송 종료·조용 모드')}<p class="small">이 설정을 켜면 관련 게임을 쓸 수 있는 동안만 효과 시간이 줄어듭니다. 기존 운영과의 호환을 위해 기본 OFF입니다.</p><label class="field" style="margin-top:15px">금칙어 — 한 줄에 하나<textarea id="banned" rows="3">${esc(s.bannedWords.join('\n'))}</textarea></label><p class="small">금칙어는 감지·기록하며 해당 명령은 처리하지 않습니다. 공식 봇 API에 채팅 삭제·강퇴 기능이 없어 스푼에서 직접 조치해야 합니다. 기록 메뉴에서 banned-word로 검색하세요.</p>${saveButton()}`)}${card('백업 · 복원',`<p class="small">물고기·상점·방송 설정만 복원합니다. 청취자의 잔액이나 EXP는 변경하지 않습니다.</p><button data-action="backup">지금 설정 백업</button><div style="margin-top:18px">${room.backups.map(b=>`<div class="line"><span class="small">${new Date(b.time).toLocaleString('ko-KR',{timeZone:'Asia/Seoul'})}</span><button data-restore="${esc(b.id)}">복원</button></div>`).join('')||empty('설정을 저장하면 자동 백업됩니다.')}</div>`)}</div><div class="card" style="margin-top:20px"><h2>스푼 연결 · 월간 순위</h2><p class="small">넥스트초이스 월 순위 API는 확인되지 않아 DJ가 직접 등록합니다. 지난달 순위는 이번 달에 표시하지 않습니다.</p><div class="fields">${field('이번 달 순위','monthlyRank',s.monthlyRank,'text')}${field('순위 기준 월','monthlyRankMonth',s.monthlyRankMonth||new Date(Date.now()+9*3600000).toISOString().slice(0,7),'month')}</div><div class="actions"><button data-action="save" class="primary">설정 저장</button><button data-action="reconnect">내 방송에 봇 호출</button><a href="/invite" target="_blank" rel="noopener">다른 DJ 호출 안내 ↗</a></div><form class="actions" method="get" action="/oauth/start"><label>스푼 @아이디 (선택) <input name="handle" value="${esc(room.spoonHandle||'')}" placeholder="@spoon_id" maxlength="101" autocomplete="username" spellcheck="false"></label><button type="submit">스푼 계정 연결 ↗</button></form></div>`;
  if(page==='settings')html=botProfilePanel(room,esc)+html+operationsPanel(room,esc);
  if(page==='settings')html=card('방송 운영 준비 점검',`<div id="diagnostics-panel">${diagnosticsHTML(diagnostics,esc)}</div>`)+html;
  if(page==='autoChat')html=extraUI.autoChat(room.settings);
@@ -345,10 +372,9 @@ await api('/api/backup',{});await reload();toast('백업했습니다.');}
  if(a==='copy-invite'){const link=new URL('/invite',location.origin).href;try{await navigator.clipboard.writeText(link);toast('다른 DJ에게 보낼 호출 링크를 복사했습니다.');}catch{toast('호출 링크: '+link);}return;}
  if(a==='reconnect'){const result=await api('/api/reconnect',{});toast(result.preview?'테스트 공간입니다. 실제 방송에는 호출되지 않습니다.':result.connected?'이미 방송에 연결되어 있습니다.':'봇 연결을 요청했습니다. 방송 중이면 연결을 시도합니다.');}
 });});
-$('#connect-login').onclick=()=>location.assign('/oauth/start');
 $('#demo-login').onclick=()=>void run(async()=>{await api('/api/demo',{});await init();});
 $('#refresh').onclick=()=>{if(mayLeave())void run(reload);};
-$('#logout').onclick=()=>mayLeave()&&void run(async()=>{playback.stop();checkpoint.clear();await api('/api/logout',{});location.reload();});
+$('#logout').onclick=()=>mayLeave()&&void run(async()=>{donationVoice.stop();playback.stop();checkpoint.clear();await api('/api/logout',{});location.reload();});
 async function init(){session=await api('/api/session');$('#login').hidden=session.loggedIn;$('#shell').hidden=!session.loggedIn;$('#demo-login').hidden=!session.demo;$('#connect-login').disabled=!session.configured;$('#demo-login').classList.toggle('primary',!session.configured);$('#demo-login').classList.toggle('secondary',session.configured);$('#connect-login').classList.toggle('primary',session.configured);$('#connect-login').classList.toggle('secondary',!session.configured);$('#login').classList.toggle('demo-first',!session.configured);$('#login-note').textContent=session.publicDemo?'테스트는 방문자별 독립 공간에서 진행돼요. 1시간 후 또는 서버 재시작 시 초기화됩니다. 실제 방송에는 연결되지 않아요.':session.configured?'방송 중에도 DJ 본인 계정으로 동의하면 봇 연결을 시도합니다. 다른 DJ는 호출 안내 링크를 이용하세요.':'방송 연결 설정이 아직 완료되지 않았습니다. 테스트 화면은 바로 사용할 수 있어요.';if(session.loggedIn)await reload();}
 
 

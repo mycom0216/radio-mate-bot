@@ -3,6 +3,7 @@ import {Outbox} from './outbox.mjs';
 import {expireQuizRounds,autoQuizCandidate,autoQuizDelivered} from './quiz.mjs';
 import {autoChatCandidate} from './extras.mjs';
 import {ScreenCapture} from './screen-capture.mjs';
+import {DonationVoice} from './donation-voice.mjs';
 import {expandWeatherTokens,hasWeatherTokens} from './weather-extras.mjs';
 import { createCipheriv, createDecipheriv, randomBytes, createHash } from 'node:crypto';
 const REGIONS={kr:'https://kr-openapi.spooncast.net',jp:'https://jp-openapi.spooncast.net'};
@@ -17,7 +18,7 @@ export async function* frames(body){
   finally{await reader.cancel().catch(()=>{});reader.releaseLock();}
 }
 export class Spoon {
-  constructor(store,engine,env){this.store=store;this.engine=engine;this.env=env;this.base=apiBase(env);this.outbox=new Outbox(store);this.captures=new ScreenCapture(store);this.store.db.exec("UPDATE outbox SET status='uncertain' WHERE status='sending'");this.running=new Map();this.status=new Map();this.refreshes=new Map();this.authEpochs=new Map();this.sendTimes=new Map();this.sendEpochs=new Map();this.greeted=new Set();this.timers=new Map();}
+  constructor(store,engine,env){this.store=store;this.engine=engine;this.env=env;this.base=apiBase(env);this.outbox=new Outbox(store);this.captures=new ScreenCapture(store);this.donationVoice=new DonationVoice();this.store.db.exec("UPDATE outbox SET status='uncertain' WHERE status='sending'");this.running=new Map();this.status=new Map();this.refreshes=new Map();this.authEpochs=new Map();this.sendTimes=new Map();this.sendEpochs=new Map();this.greeted=new Set();this.timers=new Map();}
   configured(){return !!(this.env.SPOON_CLIENT_ID&&this.env.SPOON_CLIENT_SECRET&&/^[a-fA-F0-9]{64}$/.test(this.env.TOKEN_KEY||''));}
   async tokenRequest(fields){const res=await fetch(`${this.base}/v1/oauth/token`,{method:'POST',headers:{Authorization:`Basic ${Buffer.from(`${this.env.SPOON_CLIENT_ID}:${this.env.SPOON_CLIENT_SECRET}`).toString('base64')}`,'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams(fields),signal:AbortSignal.timeout(15000)});if(!res.ok)throw Error(`Spoon 인증 실패 (${res.status}). 새로 연결해주세요.`);return {...await res.json(),expiresAt:Date.now()+3600000};}
   saveToken(room,t){t.region=spoonRegion(this.env);t.expiresAt=Date.now()+(t.expires_in||3600)*1000;this.store.db.prepare('INSERT INTO tokens VALUES(?,?) ON CONFLICT(room) DO UPDATE SET data=excluded.data').run(room,seal(t,this.env.TOKEN_KEY));this.refreshes.delete(room);}
@@ -40,7 +41,21 @@ export class Spoon {
     for(const key of this.timers.keys())if(key.startsWith(room+':'))this.timers.delete(key);
     return {revoked};
   }
-  async connect(code){const token=await this.tokenRequest({grant_type:'authorization_code',code,redirect_uri:`${this.env.PUBLIC_URL}/oauth/callback`});const res=await fetch(`${this.base}/v1/me`,{headers:{Authorization:`Bearer ${token.access_token}`},signal:AbortSignal.timeout(15000)});if(!res.ok)throw Error('DJ 정보를 확인할 수 없습니다. me.read 권한을 확인하세요.');const {userId}=await res.json();if(!userId)throw Error('DJ ID가 없습니다.');this.store.create(userId,`DJ ${userId.slice(0,6)}`);if(this.env.AUTO_OPERATIONS==='1'&&this.store.load(userId).automation===undefined)this.store.transaction(userId,r=>setAutomation(r,true));this.stop(userId);this.saveToken(userId,token);this.start(userId);return userId;}
+  async connect(code,{handle}={}){
+    const token=await this.tokenRequest({grant_type:'authorization_code',code,redirect_uri:`${this.env.PUBLIC_URL}/oauth/callback`});
+    const res=await fetch(`${this.base}/v1/me`,{headers:{Authorization:`Bearer ${token.access_token}`},signal:AbortSignal.timeout(15000)});
+    if(!res.ok)throw Error('DJ 정보를 확인할 수 없습니다. me.read 권한을 확인하세요.');
+    const {userId}=await res.json();
+    if(!userId)throw Error('DJ ID가 없습니다.');
+    this.store.create(userId,`DJ ${userId.slice(0,6)}`);
+    const enableAutomation=this.env.AUTO_OPERATIONS==='1'&&this.store.load(userId).automation===undefined;
+    // @아이디는 DJ가 입력한 표시용 값입니다. 연결 권한과 방송은 스푼에서 확인한 userId로 결정합니다.
+    if(handle||enableAutomation)this.store.transaction(userId,r=>{
+      if(handle)r.spoonHandle=handle;
+      if(enableAutomation)setAutomation(r,true);
+    });
+    this.stop(userId);this.saveToken(userId,token);this.start(userId);return userId;
+  }
   async send(room,message){return (await this.sendDetailed(room,message)).kind==='sent';}
   async summon(room){
     if(!this.configured())throw Error('서버의 스푼 연결 설정을 확인해주세요.');
@@ -87,7 +102,7 @@ export class Spoon {
       if(!res.ok)this.store.log(room,'system','chat-send-failed',{status:res.status});return {kind:res.ok?'sent':res.status===429?'retry':res.status>=500?'ambiguous':'failed'};
     }catch{if((this.sendEpochs.get(room)||0)===epoch)this.store.log(room,'system','chat-send-failed',{reason:'connection-or-authentication'});return {kind:'ambiguous'};}
   }
-  stop(room){this.sendEpochs.set(room,(this.sendEpochs.get(room)||0)+1);this.running.get(room)?.abort();this.running.delete(room);if(this.store.load(room))this.setLive(room,false);this.status.set(room,'연결 중지');}
+  stop(room){this.sendEpochs.set(room,(this.sendEpochs.get(room)||0)+1);this.running.get(room)?.abort();this.running.delete(room);this.donationVoice.clear(room);if(this.store.load(room))this.setLive(room,false);this.status.set(room,'연결 중지');}
   start(room){if(this.running.has(room)||!this.configured()||!this.store.db.prepare('SELECT 1 FROM tokens WHERE room=?').get(room))return;const controller=new AbortController();this.running.set(room,controller);void this.loop(room,controller).catch(()=>{});}
   async loop(room,controller){let backoff=5000;const signal=controller.signal;
     try{while(!signal.aborted){
@@ -104,6 +119,7 @@ export class Spoon {
           for await(const f of frames(res.body)){
             if(signal.aborted)return;
             if(f.event==='end'){
+              this.donationVoice.clear(room);
               if(f.data.reason==='DUPLICATE_CONNECTION'){this.status.set(room,'다른 서버가 연결됨 — 재연결 중지');return;}
               if(f.data.reason==='LIVE_ENDED'){for(const k of this.greeted)if(k.startsWith(room+':'))this.greeted.delete(k);this.store.transaction(room,r=>r.introDueAt=null);}
               break;
@@ -112,7 +128,11 @@ export class Spoon {
               const {data}=f;const cfg=this.store.load(room).settings;
               const banned=cfg.bannedWords.some(w=>String(data.message).includes(w));
               if(banned)this.store.log(room,data.user.id,'banned-word',{message:data.message});
-              if(!banned){this.engine.noteSeen(room,data.user);await this.runChatEvent(room,{...data,id:createHash('sha256').update(f.id||`${data.sentTime}:${data.user.id}:${data.message}`).digest('hex'),delivery:true});}
+              if(!banned){
+                const chat={...data,id:createHash('sha256').update(f.id||`${data.sentTime}:${data.user.id}:${data.message}`).digest('hex'),delivery:true};
+                this.donationVoice.chat(room,chat);
+                this.engine.noteSeen(room,data.user);await this.runChatEvent(room,chat);
+              }
             }else if(f.event==='presence'){
               this.engine.recordSpoonTemperature(room,f.data);
               this.engine.noteSeen(room,f.data.user);const key=`${room}:${f.data.user.id}`;if(!this.greeted.has(key)){this.greeted.add(key);const s=this.store.load(room).settings;if(s.welcome){this.outbox.enqueue(room,'presence:'+createHash('sha256').update(f.id||`${f.data.time}:${f.data.user.id}`).digest('hex'),s.welcome.replaceAll('{name}',f.data.user.nickname||'청취자'));if(!s.quiet)this.kickOutbox(room);}}
@@ -125,6 +145,7 @@ export class Spoon {
               const s=this.store.load(room).settings;
               // 후원 한 건의 처리(대결 합산·감사 인사·후원 보상·큰 후원 복권)는 로컬 테스트의 '모의 후원'과 같은 코드(engine.processDonation)를 씁니다.
               const result=this.engine.processDonation(room,{id:f.id,data:f.data});
+              this.donationVoice.donation(room,f,s.bannedWords);
               for(const message of result.messages)this.outbox.enqueue(room,message.key,message.text);
               // 조용 모드가 꺼져 있으면 쌓인 메시지를 간격을 지키며 이어서 보냅니다. (기다리지 않아 다음 이벤트 처리를 막지 않음)
               if(!s.quiet&&result.messages.length)this.kickOutbox(room);

@@ -70,11 +70,15 @@ test('OAuth login, SSE chat event and chat reply work end to end against a mock 
       proc.stdout.on('data', c => { text += c; const m = text.match(/http:\/\/127\.0\.0\.1:\d+/); if (m) { clearTimeout(timer); resolve(m[0]); } });
       proc.on('exit', code => reject(Error('server exited ' + code)));
     });
-    let res = await fetch(address + '/oauth/start', { redirect: 'manual' });
+    assert.equal((await fetch(address + '/api/donation-voice')).status, 401);
+    assert.equal((await fetch(address + '/donation-voice.mjs')).status, 200);
+    assert.equal((await fetch(address + '/oauth/start?handle=%40bad%21', {redirect:'manual'})).status,400);
+    let res = await fetch(address + '/oauth/start?handle=%40radio_dj', { redirect: 'manual' });
     assert.equal(res.status, 302);
     const location = new URL(res.headers.get('location'));
     assert.equal(location.pathname, '/jp/oauth/authorize');
     assert.equal(location.searchParams.get('client_id'), 'cid');
+    assert.equal(location.searchParams.has('handle'), false,'the display ID stays in Radio Mate OAuth state');
     assert.equal(location.searchParams.get('redirect_uri'), 'http://localhost:4310/oauth/callback');
     assert.match(location.searchParams.get('scope'), /chat\.send/);
     const state = location.searchParams.get('state');
@@ -96,6 +100,7 @@ test('OAuth login, SSE chat event and chat reply work end to end against a mock 
     const room = await res.json();
     assert.equal(res.status, 200);
     assert.equal(room.users.u1.name, '청취자');
+    assert.equal(room.spoonHandle, 'radio_dj');
     assert.equal(room.connection, '방송 연결됨');
     const dj={id:'dj-e2e-12345',nickname:'DJ'};
     const listener={id:'u2',nickname:'후원자'};
@@ -114,9 +119,15 @@ test('OAuth login, SSE chat event and chat reply work end to end against a mock 
     chat('menu-list',listener,'!메뉴판');
     await expectReply(3,/10스푼 · 하트 💖/);
     // 10스푼을 보내면 등록된 문구가 나오고, 항목을 지운 뒤에는 기본 감사 인사가 나와야 합니다.
+    const voice = async after => (await (await fetch(address + '/api/donation-voice?after=' + encodeURIComponent(after), {headers:{Cookie:session}})).json());
+    const initialVoice = await voice('');
+    assert.deepEqual(initialVoice.events, []);
     await waitForSendGap();
-    emit('gift-10','donation',{user:listener,amount:10});
+    emit('gift-10','donation',{user:listener,amount:10,message:'응원해요'});
     await expectReply(4,/^하트 💖 후원자님 10스푼$/);
+    const spoken = await voice(initialVoice.cursor);
+    assert.deepEqual(spoken.events,[{kind:'donation',text:'후원자님, 응원해요'}]);
+    assert.deepEqual((await voice(spoken.cursor)).events,[]);
     await waitForSendGap();
     chat('menu-delete',dj,'!메뉴판 삭제 10');
     await expectReply(5,/10스푼 리액션을 삭제/);
