@@ -79,9 +79,21 @@ export class Spoon {
     running.add(task);
   }
   // 전송 대기열을 기다리지 않고 비우기 시작합니다. 이벤트 처리를 막지 않으려고 await 없이 두며, 쌓인 메시지는 간격을 지키며 이어서 보냅니다.
-  kickOutbox(room){void this.outbox.flush(room,text=>this.sendDetailed(room,text,{wait:true}),Date.now(),{max:8}).catch(()=>{});}
+  kickOutbox(room){void this.outbox.flush(room,(text,row)=>this.deliverOutbox(room,text,row),Date.now(),{max:8}).catch(()=>{});}
+  async deliverOutbox(room,text,row){
+    if(!row.event_key.startsWith('chat-opener:'))return this.sendDetailed(room,text,{wait:true});
+    const conversation=this.engine.conversation;
+    if(!conversation.canDeliverOpener(this.store.load(room),row.created,Date.now()))return {kind:'cancelled'};
+    const result=await this.sendDetailed(room,text,{openerCreated:row.created});
+    if(result.kind==='sent'&&this.store.load(room)?.live){
+      const now=Date.now();
+      conversation.openerDelivered(room,text,now);
+      this.store.transaction(room,r=>{r.lastResponse=now;this.store.log(room,'system','chat-opener',{},now);});
+    }
+    return result;
+  }
   // wait가 true이면 앞 메시지와의 최소 간격(응답 간격)이 지날 때까지 잠깐 기다렸다가 보냅니다. (쌓인 답장을 버리거나 5초씩 미루지 않고 바로 이어서 내보내기 위해)
-  async sendDetailed(room,message,{wait=false}={}){
+  async sendDetailed(room,message,{wait=false,openerCreated}={}){
     if(!message)return {kind:'failed'};
     let now=Date.now(),r;
     for(let guard=0;guard<6;guard++){
@@ -98,6 +110,7 @@ export class Spoon {
     try{
       const token=await this.access(room);
       if((this.sendEpochs.get(room)||0)!==epoch||!this.store.load(room)?.live)return {kind:'deferred'};
+      if(openerCreated!==undefined&&!this.engine.conversation.canDeliverOpener(this.store.load(room),openerCreated,Date.now()))return {kind:'cancelled'};
       const res=await fetch(`${this.base}/v1/live/chat`,{method:'POST',headers:{Authorization:`Bearer ${token}`,'Content-Type':'application/json'},body:JSON.stringify({message:clipped}),signal:AbortSignal.timeout(10000)});
       if(!res.ok)this.store.log(room,'system','chat-send-failed',{status:res.status});return {kind:res.ok?'sent':res.status===429?'retry':res.status>=500?'ambiguous':'failed'};
     }catch{if((this.sendEpochs.get(room)||0)===epoch)this.store.log(room,'system','chat-send-failed',{reason:'connection-or-authentication'});return {kind:'ambiguous'};}
@@ -129,6 +142,8 @@ export class Spoon {
               const banned=cfg.bannedWords.some(w=>String(data.message).includes(w));
               if(banned)this.store.log(room,data.user.id,'banned-word',{message:data.message});
               if(!banned){
+                const fromDj=data.isDj===true||String(data.user.id)===String(room);
+                if(cfg.chatOpenerEnabled&&(!fromDj||!this.engine.isBotEcho(room,data.message,Date.now())))this.engine.conversation.noteActivity(room,Date.now());
                 const chat={...data,id:createHash('sha256').update(f.id||`${data.sentTime}:${data.user.id}:${data.message}`).digest('hex'),delivery:true};
                 this.donationVoice.chat(room,chat);
                 this.engine.noteSeen(room,data.user);await this.runChatEvent(room,chat);
@@ -158,7 +173,7 @@ export class Spoon {
       await new Promise(resolve=>{const timer=setTimeout(done,backoff);function done(){clearTimeout(timer);signal.removeEventListener('abort',done);resolve();}signal.addEventListener('abort',done,{once:true});});backoff=Math.min(60000,backoff*1.5);
     }}finally{if(this.running.get(room)===controller&&this.store.load(room)){this.setLive(room,false);this.running.delete(room);}}
   }
-  setLive(room,live){this.store.transaction(room,r=>{this.engine.syncBuffs(r);if(r.live!==live)r.listenerSnapshot={};if(live&&r.live!==true)for(const key of this.timers.keys())if(key.startsWith(room+':'))this.timers.set(key,Date.now()); /* 방송 시작 때 공지가 한꺼번에 나가지 않도록 */ r.live=live;this.engine.syncBuffs(r);if(live&&!r.introDueAt)r.introDueAt=Date.now()+600000;
+  setLive(room,live){this.store.transaction(room,r=>{this.engine.syncBuffs(r);if(r.live!==live){r.listenerSnapshot={};this.engine.conversation.resetOpener(room);}if(live&&r.live!==true)for(const key of this.timers.keys())if(key.startsWith(room+':'))this.timers.set(key,Date.now()); /* 방송 시작 때 공지가 한꺼번에 나가지 않도록 */ r.live=live;this.engine.syncBuffs(r);if(live&&!r.introDueAt)r.introDueAt=Date.now()+600000;
     // 방송일수·방송시간 집계: 연결되면 방송 세션을 열고, 끊기면 닫습니다.
     if(live)this.engine.liveStart(r,Date.now());else this.engine.liveEnd(r,Date.now());});}
   async pollListeners(room){
@@ -197,6 +212,12 @@ export class Spoon {
           const key=`${id}:${a.id}`,last=this.timers.get(key);
           if(last===undefined){this.timers.set(key,Date.now());continue;}
           if(a.enabled&&Date.now()-last>=a.minutes*60000){notice=a.text;announcement={key,id:a.id,text:a.text,minutes:a.minutes};break;}
+        }
+        const now=Date.now();
+        if(!notice&&r.settings.chatOpenerEnabled&&!(r.autoQuizRound?.expiresAt>now)&&
+           !this.store.db.prepare("SELECT 1 FROM outbox WHERE room=? AND status IN ('pending','sending') LIMIT 1").get(id)){
+          const text=this.engine.conversation.takeOpener(r,now);
+          if(text)this.outbox.enqueue(id,'chat-opener:'+now,text,now);
         }
       });
       const current=this.store.load(id);if(current?.live&&!current.settings.quiet)this.kickOutbox(id);

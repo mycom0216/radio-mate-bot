@@ -10,6 +10,39 @@ test('nationwide guide covers 17 provinces, 136 distinct regional searches and b
  for(let page=1;page<=5;page++){const text=await service.answer({kind:'맛집',arg:`전국 ${page}`});assert.ok(text.length<=200);assert.match(text,new RegExp(`${page}/5`));}
  assert.match(diningGuideReply(6),/1~5/);assert.match(await service.answer({kind:'맛집',arg:''}),/전국 맛집 탐색/);
 });
+
+test('bare nationwide recommendations search three regions, cache results and exclude businesses outside each region',async()=>{
+ const queries=[],now=Date.UTC(2026,11,8);
+ const service=new Lifestyle({clientId:'id',clientSecret:'secret',now:()=>now,fetcher:async url=>{
+  const query=url.searchParams.get('query'),[region]=query.split(' ');
+  queries.push(query);
+  return {ok:true,json:async()=>({items:[item('다른 지역 업체','외국 다른 곳'),item(region+' 추천 장소',region+' 시험 주소')]})};
+ }});
+ for(const kind of ['카페','맛집']){
+  const answer=await service.answer({kind,arg:'전국'});
+  assert.match(answer,new RegExp('전국 '+kind+' 추천'));
+  assert.doesNotMatch(answer,/다른 지역 업체/);
+  assert.equal(answer.split('\n').filter(line=>line.includes('추천 장소')).length,3);
+  assert.ok([...answer].length<=200);
+  assert.equal(await service.answer({kind,arg:'전국'}),answer);
+ }
+ assert.equal(queries.length,6);
+ assert.equal(new Set(queries.slice(0,3).map(query=>query.split(' ')[0])).size,3);
+ assert.ok(queries.slice(0,3).every(query=>query.endsWith(' 카페')));
+ assert.ok(queries.slice(3).every(query=>query.endsWith(' 맛집')));
+ assert.match(await new Lifestyle().answer({kind:'카페',arg:'전국'}),/네이버 검색 키/);
+});
+
+test('detailed comma-separated regions reach the place provider as one ordered query',async()=>{
+ const queries=[];
+ const service=new Lifestyle({clientId:'id',clientSecret:'secret',fetcher:async url=>{
+  queries.push(url.searchParams.get('query'));return {ok:true,json:async()=>({items:[]})};
+ }});
+ await service.places({kind:'카페',region:'광주, 동구, 동명동'});
+ await service.answer({kind:'맛집',arg:'경기, 수원시, 영통구, 이의동, 한식, 점심'});
+ assert.equal(queries[0],'광주 동구 동명동 카페');
+ assert.ok(queries.includes('경기 수원시 영통구 이의동 점심 식사 한식 맛집'));
+});
 test('expanded searches stay within provider limit, merge distinct restaurants and coalesce concurrent requests',async()=>{
  let calls=0;const queries=[];
  const service=new Lifestyle({clientId:'id',clientSecret:'secret',fetcher:async url=>{const batch=++calls;queries.push(url.searchParams.get('query'));assert.equal(url.searchParams.get('display'),'5');return {ok:true,json:async()=>({items:[item('공통 식당'),...Array.from({length:4},(_,i)=>item(`검색${batch} 식당${i}`))]})};}});
