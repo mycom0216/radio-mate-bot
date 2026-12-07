@@ -14,7 +14,7 @@ import {oauthCookieName,oauthCookieMatches,oauthProviderError,oauthFailurePage} 
 import {MobileLink} from './mobile-link.mjs';
 import {captureExtensionZip} from './capture-extension-zip.mjs';
 import {updateRequestedRules,RULES_VERSION} from './rules-update.mjs';
-import {emailAlias,nicknameKey,cleanAccountAlias} from './targets.mjs';
+import {emailAlias,nicknameKey,cleanAccountAlias,spoonHandle} from './targets.mjs';
 import {YouTubeSearch} from './youtube-search.mjs';
 import {savedSongVideo,rememberSongVideo} from './song-library.mjs';
 import {youtubeId} from './public/song-utils.mjs';
@@ -236,8 +236,10 @@ const server=createServer(async(req,res)=>{
       if(!spoon.configured())throw Error('서버의 SPOON_CLIENT_ID와 SPOON_CLIENT_SECRET을 설정해주세요.');
       const appChallenge=url.searchParams.get('app_challenge')||'';
       if(appChallenge&&!AndroidAuth.validChallenge(appChallenge))throw Error('올바르지 않은 앱 연결 요청입니다.');
+      const rawHandle=(url.searchParams.get('handle')||'').trim(),handle=spoonHandle(rawHandle);
+      if(rawHandle&&!handle)throw Error('스푼 @아이디를 확인해주세요. 글자, 숫자, _, ., -를 사용할 수 있습니다.');
       if(oauth.size>=2000)throw Object.assign(Error('연결 요청이 많습니다. 잠시 후 다시 시도해주세요.'),{status:429});
-      const state=randomBytes(32).toString('hex');oauth.set(digest(state),{expires:Date.now()+10*60000,appChallenge,returnTo:url.searchParams.get('return_to')==='invite'?'/invite':'/'});res.setHeader('Set-Cookie',`${oauthCookieName(state)}=${state}; HttpOnly; SameSite=Lax; Path=/oauth; Max-Age=600${production?'; Secure':''}`);console.log('oauth: authorization-started');
+      const state=randomBytes(32).toString('hex');oauth.set(digest(state),{expires:Date.now()+10*60000,appChallenge,handle,returnTo:url.searchParams.get('return_to')==='invite'?'/invite':'/'});res.setHeader('Set-Cookie',`${oauthCookieName(state)}=${state}; HttpOnly; SameSite=Lax; Path=/oauth; Max-Age=600${production?'; Secure':''}`);console.log('oauth: authorization-started');
       const q=new URLSearchParams({response_type:'code',client_id:env.SPOON_CLIENT_ID,redirect_uri:`${env.PUBLIC_URL}/oauth/callback`,scope:'me.read listeners.read events.chat chat.send events.presence events.like events.donation',state});res.writeHead(302,{Location:`https://developers.spooncast.net/${spoonRegion(env)}/oauth/authorize?${q}`});res.end();return;
     }
     if(path==='/oauth/callback'&&req.method==='GET'){
@@ -248,7 +250,7 @@ const server=createServer(async(req,res)=>{
       oauth.delete(digest(state));
       if(url.searchParams.has('error'))throw oauthProviderError(url.searchParams.get('error'));
       const code=url.searchParams.get('code');if(!code)throw Error('스푼 연결이 취소되었습니다.');
-      const room=await spoon.connect(code);
+      const room=await spoon.connect(code,{handle:pending.handle});
       console.log('oauth: DJ-authorized');
       if(pending.appChallenge){
         const appCode=androidAuth.issue(room,pending.appChallenge);
@@ -302,6 +304,11 @@ const server=createServer(async(req,res)=>{
         res.writeHead(200,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','Content-Disposition':'attachment; filename="radiomate-room.json"'});res.end(JSON.stringify(data));return;
       }
       if(req.method==='GET'&&path==='/api/profile-sync-status'){reply(res,200,isDemo(roomId)?{enabled:false,state:'disabled'}:profileBridge.status(roomId));return;}
+      if(req.method==='GET'&&path==='/api/donation-voice'){
+        const expectedRoom=url.searchParams.get('room');
+        if(expectedRoom&&expectedRoom!==roomId){reply(res,409,{error:'DJ 계정이 바뀌었습니다. 화면을 새로고침해 주세요.'});return;}
+        reply(res,200,spoon.donationVoice.read(roomId,url.searchParams.get('after')));return;
+      }
       if(req.method==='GET'&&path==='/api/room'){store.transaction(roomId,r=>engine.reset(r));reply(res,200,safeRoom(roomId));return;}
       if(req.method==='GET'&&path==='/api/voice-inbox'){
         const link=voice.link(roomId);reply(res,200,{preview:!!sandbox?.has(roomId),enabled:link.enabled,url:voice.url(roomId,env.PUBLIC_URL),cards:voice.list(roomId)});return;
@@ -343,7 +350,7 @@ const server=createServer(async(req,res)=>{
       if(path==='/api/disconnect'){mobileLink.revoke(roomId);profileBridge.forget(roomId);const result=await spoon.disconnect(roomId);reply(res,200,{ok:true,...result});return;}
       if(path==='/api/listener-delete'){
         if(b.confirm!=='청취자 삭제')throw Error('삭제 확인 문구가 일치하지 않습니다.');
-        deleteListener(store,roomId,b.user);reply(res,200,{ok:true});return;
+        deleteListener(store,roomId,b.user);spoon.donationVoice.forget(roomId,b.user);reply(res,200,{ok:true});return;
       }
       if(path==='/api/account-delete'){
         if(b.confirm!=='방송 데이터 영구 삭제')throw Error('삭제 확인 문구가 일치하지 않습니다.');
@@ -368,13 +375,17 @@ const server=createServer(async(req,res)=>{
         if(!Number.isSafeInteger(amount)||amount<1||amount>100000000)throw Error('후원 스푼은 1 이상의 정수로 입력하세요.');
         const userId=String(b.user||'listener-1').slice(0,100);
         if(sandbox?.has(roomId)&&!Object.hasOwn(store.load(roomId).users,userId)&&Object.keys(store.load(roomId).users).length>=100)throw Error('테스트 공간은 청취자 100명까지 만들 수 있습니다.');
-        const result=engine.processDonation(roomId,{id:randomUUID(),data:{amount,user:{id:userId,nickname:String(b.name||'청취자').slice(0,40)}}});
+        const donation={id:randomUUID(),data:{amount,user:{id:userId,nickname:String(b.name||'청취자').slice(0,40)},time:Date.now()}};
+        const result=engine.processDonation(roomId,donation);
+        spoon.donationVoice.donation(roomId,donation,store.load(roomId).settings.bannedWords);
         reply(res,200,{messages:result.messages.map(message=>message.text),battleCounted:result.battleCounted});return;
       }
       if(path==='/api/test'){
         if(!isDemo(roomId))throw Error('실제 방송에서는 테스트 명령을 실행할 수 없습니다.');
         if(sandbox?.has(roomId)&&!Object.hasOwn(store.load(roomId).users,String(b.user||'listener-1').slice(0,100))&&Object.keys(store.load(roomId).users).length>=100)throw Error('테스트 공간은 청취자 100명까지 만들 수 있습니다.');
-        const result=await engine.handleAsync(roomId,{id:randomUUID(),user:{id:String(b.user||'listener-1').slice(0,100),nickname:String(b.name||'청취자').slice(0,40)},message:String(b.message||'').slice(0,500),isDj:b.dj===true});reply(res,200,result);return;
+        const chat={id:randomUUID(),user:{id:String(b.user||'listener-1').slice(0,100),nickname:String(b.name||'청취자').slice(0,40)},message:String(b.message||'').slice(0,500),isDj:b.dj===true};
+        if(!chat.isDj&&!store.load(roomId).settings.bannedWords.some(word=>chat.message.includes(word)))spoon.donationVoice.chat(roomId,chat);
+        const result=await engine.handleAsync(roomId,chat);reply(res,200,result);return;
       }
       if(path==='/api/song-resolve'){
         const snapshot=store.load(roomId),song=[snapshot.current,...snapshot.songs].find(x=>x&&x.id===b.id);
@@ -473,7 +484,7 @@ const server=createServer(async(req,res)=>{
       if(path==='/api/reconnect'){const result=isDemo(roomId)?{preview:true}:await spoon.summon(roomId);reply(res,200,{ok:true,...result});return;}
       throw Object.assign(Error('기능을 찾을 수 없습니다.'),{status:404});
     }
-    const files={'/bot-profile-ui.mjs':'bot-profile-ui.mjs','/mobile':'mobile.html','/mobile/':'mobile.html','/mobile.mjs':'mobile.mjs','/call':'invite.html','/call/':'invite.html','/invite.css':'invite.css','/invite-tools.mjs':'invite-tools.mjs','/invite/':'invite.html','/invite':'invite.html','/invite.mjs':'invite.mjs','/manifest.webmanifest':'manifest.webmanifest','/sw.js':'sw.js','/offline.html':'offline.html','/app-icon.svg':'app-icon.svg','/pwa.css':'pwa.css','/pwa.mjs':'pwa.mjs','/playback-position.mjs':'playback-position.mjs','/affinity.mjs':'affinity.mjs','/spoon-charge.mjs':'spoon-charge.mjs','/weather-ui.mjs':'weather-ui.mjs','/travel-ui.mjs':'travel-ui.mjs','/dining-ui.mjs':'dining-ui.mjs','/dining-guide.mjs':'dining-guide.mjs','/community.mjs':'community.mjs','/community.css':'community.css','/sugar.css':'sugar.css','/bloom.css':'bloom.css','/radio-bloom.webp':'radio-bloom.webp','/radio-bloom-mini.webp':'radio-bloom-mini.webp','/operations-ui.mjs':'operations-ui.mjs','/diagnostics-ui.mjs':'diagnostics-ui.mjs','/request-json.mjs':'request-json.mjs','/petal.css':'petal.css','/radio-petal.png':'radio-petal.png','/radio-mini.png':'radio-mini.png','/minimi.js':'minimi.js','/':'index.html','/player':'index.html','/app.js':'app.js','/studio-state.mjs':'studio-state.mjs','/style.css':'style.css','/workspace.css':'workspace.css','/song-utils.mjs':'song-utils.mjs','/playback.mjs':'playback.mjs','/youtube-player.mjs':'youtube-player.mjs','/voice.js':'voice.js','/extra-ui.mjs':'extra-ui.mjs','/studio.css':'studio.css','/studio-icons.mjs':'studio-icons.mjs'};if(req.method!=='GET'||!Object.hasOwn(files,path)){reply(res,404,{error:'페이지를 찾을 수 없습니다.'});return;}
+    const files={'/donation-voice.mjs':'donation-voice.mjs','/bot-profile-ui.mjs':'bot-profile-ui.mjs','/mobile':'mobile.html','/mobile/':'mobile.html','/mobile.mjs':'mobile.mjs','/call':'invite.html','/call/':'invite.html','/invite.css':'invite.css','/invite-tools.mjs':'invite-tools.mjs','/invite/':'invite.html','/invite':'invite.html','/invite.mjs':'invite.mjs','/manifest.webmanifest':'manifest.webmanifest','/sw.js':'sw.js','/offline.html':'offline.html','/app-icon.svg':'app-icon.svg','/pwa.css':'pwa.css','/pwa.mjs':'pwa.mjs','/playback-position.mjs':'playback-position.mjs','/affinity.mjs':'affinity.mjs','/spoon-charge.mjs':'spoon-charge.mjs','/weather-ui.mjs':'weather-ui.mjs','/travel-ui.mjs':'travel-ui.mjs','/dining-ui.mjs':'dining-ui.mjs','/dining-guide.mjs':'dining-guide.mjs','/community.mjs':'community.mjs','/community.css':'community.css','/sugar.css':'sugar.css','/bloom.css':'bloom.css','/radio-bloom.webp':'radio-bloom.webp','/radio-bloom-mini.webp':'radio-bloom-mini.webp','/operations-ui.mjs':'operations-ui.mjs','/diagnostics-ui.mjs':'diagnostics-ui.mjs','/request-json.mjs':'request-json.mjs','/petal.css':'petal.css','/radio-petal.png':'radio-petal.png','/radio-mini.png':'radio-mini.png','/minimi.js':'minimi.js','/':'index.html','/player':'index.html','/app.js':'app.js','/studio-state.mjs':'studio-state.mjs','/style.css':'style.css','/workspace.css':'workspace.css','/song-utils.mjs':'song-utils.mjs','/playback.mjs':'playback.mjs','/youtube-player.mjs':'youtube-player.mjs','/voice.js':'voice.js','/extra-ui.mjs':'extra-ui.mjs','/studio.css':'studio.css','/studio-icons.mjs':'studio-icons.mjs'};if(req.method!=='GET'||!Object.hasOwn(files,path)){reply(res,404,{error:'페이지를 찾을 수 없습니다.'});return;}
     res.writeHead(200,{'Content-Type':path.endsWith('.webmanifest')?'application/manifest+json; charset=utf-8':path.endsWith('.webp')?'image/webp':path.endsWith('.png')?'image/png':path.endsWith('.svg')?'image/svg+xml':(/\.m?js$/).test(path)?'text/javascript; charset=utf-8':path.endsWith('.css')?'text/css; charset=utf-8':'text/html; charset=utf-8','Cache-Control':'no-cache'});res.end(readFileSync(join(ROOT,'public',files[path])));
   }catch(e){
     if(req.url?.split('?')[0]==='/oauth/callback'){
@@ -487,7 +498,7 @@ const server=createServer(async(req,res)=>{
 server.headersTimeout=15000;server.requestTimeout=120000;server.keepAliveTimeout=5000;
 for(const id of store.ids())if(id!==demoId){store.transaction(id,r=>{if(env.AUTO_OPERATIONS==='1'&&r.automation===undefined&&store.db.prepare('SELECT 1 FROM tokens WHERE room=?').get(id)){store.backup(id);setAutomation(r,true);}if((r.rulesVersion||0)<RULES_VERSION){store.backup(id);updateRequestedRules(r);}r.voiceInboxUrl=voice.url(id,env.PUBLIC_URL);if(r.settings.pauseItems){for(const u of Object.values(r.users)){u.buffPaused??={};for(const item of r.settings.items)u.buffPaused[item.id]??=r.itemCheckedAt||Date.now();}}r.live=false;r.listenerSnapshot={};engine.syncBuffs(r);});spoon.start(id);}
 const timer=setInterval(()=>spoon.tick().catch(e=>console.error('scheduler:',e.message)),5000);
-const cleanup=setInterval(()=>{sandbox?.expire();sandbox?.services.store.prune({eventsKeep:2000,backupsKeep:5,auditDays:1});androidAuth.prune();mobileLink.prune();spoon.captures.prune();const now=Date.now();for(const [k,s] of sessions)if(s.expires<now)sessions.delete(k);for(const [k,t]of oauth)if(t.expires<now)oauth.delete(k);for(const [k,a]of attempts)if(now-a.time>60000)attempts.delete(k);},60000);
+const cleanup=setInterval(()=>{sandbox?.expire();sandbox?.services.store.prune({eventsKeep:2000,backupsKeep:5,auditDays:1});sandbox?.services.spoon.donationVoice.prune();androidAuth.prune();mobileLink.prune();spoon.captures.prune();spoon.donationVoice.prune();const now=Date.now();for(const [k,s] of sessions)if(s.expires<now)sessions.delete(k);for(const [k,t]of oauth)if(t.expires<now)oauth.delete(k);for(const [k,a]of attempts)if(now-a.time>60000)attempts.delete(k);},60000);
 server.listen(Number(env.PORT||4310),env.HOST||'127.0.0.1',()=>console.log(`Spoon Studio: http://${env.HOST||'127.0.0.1'}:${server.address().port} (${production?'production':'local demo'})`));
 const maintenance=setInterval(runMaintenance,6*3600000);
 function runMaintenance(){

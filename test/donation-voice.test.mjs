@@ -1,0 +1,65 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {DonationVoice} from '../donation-voice.mjs';
+import {DonationVoicePlayer} from '../public/donation-voice.mjs';
+
+const donor = {id: 'donor', nickname: '청취자'};
+const donation = (id, amount, message, time) => ({id, data: {amount, message, user: donor, time}});
+
+test('voice alerts apply only to a single gift of at least 10 spoons in the connected DJ room', () => {
+  const alerts = new DonationVoice();
+  const {cursor} = alerts.read('dj');
+  alerts.donation('dj', donation('d9', 9, '작은 선물'));
+  alerts.donation('other-dj', donation('d10', 10, '다른 방송'));
+  alerts.donation('dj', donation('d10', 10, '응원해요'));
+  alerts.donation('dj', donation('d10', 10, '중복'));
+  assert.deepEqual(alerts.read('dj', cursor).events, [{kind: 'donation', text: '청취자님, 응원해요'}]);
+  assert.deepEqual(alerts.read('other-dj', cursor).events, [{kind: 'donation', text: '청취자님, 다른 방송'}]);
+  assert.deepEqual(alerts.read('dj').events, []);
+  assert.deepEqual(alerts.read('dj', 'old-server:0').events, []);
+});
+
+test('an empty or filtered donation message reads one eligible subsequent chat from its donor', () => {
+  let now = 100_000;
+  const alerts = new DonationVoice(() => now);
+  const {cursor} = alerts.read('dj');
+  const chat = {id: 'c1', user: donor, message: '반가워요', sentTime: now + 1};
+  alerts.donation('dj', donation('d1', 10, '금칙어', new Date(now).toISOString()), ['금칙어']);
+  alerts.chat('dj', {...chat, sentTime: now - 1});
+  alerts.chat('other-dj', chat);
+  alerts.chat('dj', {...chat, user: {id: 'other', nickname: donor.nickname}});
+  alerts.chat('dj', {...chat, message: '!내정보'});
+  assert.deepEqual(alerts.read('dj', cursor).events, [{kind: 'donation', text: ''}]);
+  alerts.chat('dj', chat);
+  alerts.donation('dj', donation('d2', 20));
+  alerts.chat('dj', chat);
+  alerts.chat('dj', {...chat, id: 'c2', message: '두 번째 후원'});
+  alerts.chat('dj', {...chat, id: 'c3', message: '일반 채팅'});
+  assert.deepEqual(alerts.read('dj', cursor).events, [
+    {kind: 'donation', text: ''}, {kind: 'chat', text: '청취자님, 반가워요'},
+    {kind: 'donation', text: ''}, {kind: 'chat', text: '청취자님, 두 번째 후원'}
+  ]);
+  alerts.donation('dj', donation('d3', 10));
+  now += 60_000;
+  alerts.chat('dj', {...chat, id: 'late', sentTime: now});
+  assert.deepEqual(alerts.read('dj', cursor).events, []);
+  alerts.prune();
+  assert.equal(alerts.rooms.size, 0);
+});
+
+test('browser queues a donation tone before its text and stops queued speech when disabled', async () => {
+  const output = [];
+  const player = new DonationVoicePlayer({onStop: () => output.push('stop')});
+  const audio = {close: async () => {}};
+  player.audio = audio;
+  player.tone = () => output.push('tone');
+  player.speak = async text => { output.push(text); };
+  player.queue.push({kind: 'donation', text: '응원해요'}, {kind: 'chat', text: '반가워요'});
+  await player.play(audio);
+  assert.deepEqual(output, ['tone', '응원해요', '반가워요']);
+  player.queue.push({kind: 'donation', text: '취소'});
+  const playing = player.play(audio);
+  player.stop();
+  await playing;
+  assert.deepEqual(output.slice(3), ['tone', 'stop']);
+});
