@@ -7,6 +7,7 @@ import {DEFAULT_CHARGE_NOTICE,LEGACY_CHARGE_NOTICE,spoonChargeReply} from './pub
 import {touchQueue,applySongAction} from './song-queue.mjs';
 import {rewardListening} from './listening.mjs';
 import {recordLiveSlot,autoRegularSchedule,nextRegularBroadcast,untilText} from './regular-schedule.mjs';
+import {pickBalance,BALANCE_MINUTES} from './balance.mjs';
 import {addStory,takeStory,cancelStory,storyPreview,storyCount,clearStories} from './stories.mjs';
 import {parseTimer,durationText,addTimer,timerList,cancelTimers,parseOffDay,addOffDay,removeOffDay,upcomingOffDays,offDayLabel,offDayNotice} from './dj-tools.mjs';
 import {recordVisit,welcomeText,visitSummary} from './visits.mjs';
@@ -246,11 +247,11 @@ function tallyDonation(r,hash,amount,user,now){
   if(!rep.donors[id]&&Object.keys(rep.donors).length>=300)return;
   const d=rep.donors[id]??={name:String(user?.nickname||'청취자').slice(0,20),spoons:0};d.spoons+=amount;
 }
-const pollText=poll=>`🗳 ${poll.options.map((o,i)=>`${i+1}.${o.text} ${o.votes}표`).join(' · ')}`;
+const pollText=poll=>`🗳 ${poll.title?`${poll.title} · `:''}${poll.options.map((o,i)=>`${i+1}.${o.text} ${o.votes}표`).join(' · ')}`;
 const freshUser=(id,name,month)=>({id,name,month,exp:0,pt:0,tickets:0,attendance:'',daily:{day:'',fishExp:0,fishPt:0,oddPt:0,totalPt:0},bag:{},buffs:{},book:{},keeps:[],lastCommand:0});
 const n=x=>Number(x).toLocaleString('ko-KR');
 // 느낌표 뒤 첫 낱말이 이 목록에 있으면 진짜 명령어입니다. "!간호사"처럼 정답만 입력한 말과 구분하는 데 쓰며, 겹치면 명령어가 우선입니다.
-const KNOWN_COMMANDS=['사연','익명사연','타이머','휴방','방문','생일','다음방송','정규시간','채팅방','전국날씨','날씨','맛집','카페','채팅','대화','내정보','출석','낚시','홀','짝','홀짝','복권','랭킹','랭킹조회','애청랭킹','경험치랭킹','애청지수','애청온도','온도','라디오메이트','봇호출','랭크','랭크조회','랭킹등록','랭크등록','초이스','초이스조회','초이스안내','초이스등급','초이스기준','방송기록','신청곡','신청취소','신청곡취소','신청곡목록','현재곡','다음곡','이전곡','재생','멈춤','삭제','도감','아이템','가방','버프','킵','룰렛','가위바위보','묵찌빠','주사위','숫자맞히기','퀴즈','정답','보이스카드','운세','방송시간','출석랭킹','내순번','순번','투표','방송요약','스푼','도움말','공지','낚시정보'];
+const KNOWN_COMMANDS=['밸런스','밸런스게임','사연','익명사연','타이머','휴방','방문','생일','다음방송','정규시간','채팅방','전국날씨','날씨','맛집','카페','채팅','대화','내정보','출석','낚시','홀','짝','홀짝','복권','랭킹','랭킹조회','애청랭킹','경험치랭킹','애청지수','애청온도','온도','라디오메이트','봇호출','랭크','랭크조회','랭킹등록','랭크등록','초이스','초이스조회','초이스안내','초이스등급','초이스기준','방송기록','신청곡','신청취소','신청곡취소','신청곡목록','현재곡','다음곡','이전곡','재생','멈춤','삭제','도감','아이템','가방','버프','킵','룰렛','가위바위보','묵찌빠','주사위','숫자맞히기','퀴즈','정답','보이스카드','운세','방송시간','출석랭킹','내순번','순번','투표','방송요약','스푼','도움말','공지','낚시정보'];
 // 여러 낱말로 된 명령도 퀴즈 정답보다 먼저 인식합니다.
 KNOWN_COMMANDS.push('메뉴판','전체','전체애청지수');
 // DJ 상태(자리비움·화장실 등)입니다. DJ가 '!화장실'처럼 바로가기로 정하고, 청취자가 같은 말을 입력하면 지금 상태를 알려 줍니다.
@@ -881,6 +882,17 @@ export class Engine {
       const parts=[];if(playing)parts.push(`▶ 재생 중: ${[...r.current.title].slice(0,30).join('')}`);
       for(const o of mine.slice(0,3))parts.push(`${o.i+1}번째(앞에 ${o.i}곡) ${[...o.x.title].slice(0,30).join('')}`);
       return answer(`🎵 ${parts.join(' · ')}${mine.length>3?` 외 ${mine.length-3}곡`:''} / 전체 대기 ${r.songs.length}곡`);
+    }
+    // DJ: !밸런스 → 둘 중 하나를 고르는 질문으로 10분짜리 투표를 엽니다. (참여·결과·종료는 !투표 와 같음)
+    if(cmd==='밸런스'||cmd==='밸런스게임'){
+      if(arg)fail('사용법: !밸런스 (직접 보기를 정하려면 !투표 시작 보기1 | 보기2)');
+      const open=r.poll?.status==='open'&&r.poll.expiresAt>now;
+      if(!dj){if(open)return answer(`진행 중 ${pollText(r.poll)} · !투표 번호 로 참여하세요`);fail('밸런스 게임은 DJ가 !밸런스 로 시작해요.');}
+      if(open)fail('이미 진행 중인 투표가 있어요. !투표 종료 후 다시 시작해 주세요.');
+      const [a,b]=pickBalance(r,(min,max)=>this.int(min,max));
+      r.poll={id:randomUUID(),status:'open',startedAt:now,expiresAt:now+BALANCE_MINUTES*60000,title:'⚖️ 밸런스 게임',options:[{text:a,votes:0},{text:b,votes:0}],votes:{}};
+      this.store.log(r.id,e.user.id,'balance-game',{},now);
+      return answer(`⚖️ 밸런스 게임! 둘 중 하나만 고른다면? 1. ${a} vs 2. ${b} · !투표 1 또는 !투표 2 (${BALANCE_MINUTES}분)`);
     }
     if(cmd==='투표'){
       const text=arg.trim(),poll=r.poll;
