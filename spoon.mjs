@@ -2,6 +2,7 @@ import {setAutomation} from './automation.mjs';
 import {Outbox} from './outbox.mjs';
 import {expireQuizRounds,autoQuizCandidate,autoQuizDelivered} from './quiz.mjs';
 import {autoChatCandidate} from './extras.mjs';
+import {takeDueTimers,timerDoneText} from './dj-tools.mjs';
 import {ScreenCapture} from './screen-capture.mjs';
 import {DonationVoice} from './donation-voice.mjs';
 import {expandWeatherTokens,hasWeatherTokens} from './weather-extras.mjs';
@@ -235,6 +236,8 @@ export class Spoon {
         // 시간이 다 된 후원 대결을 끝내고 순위별 보상을 지급합니다. 방송 중이고 조용 모드가 아니면 결과를 채팅으로 알립니다.
         const battleEnded=this.engine.battleTick(r,Date.now());
         if(battleEnded&&r.live&&!r.settings.quiet)this.outbox.enqueue(id,'battle-end:'+battleEnded.id,battleEnded.text);
+        // DJ 타이머: 시간이 되면 방송 중일 때 알립니다. (방송이 끝났거나 봇이 꺼져 있으면 조용히 지움)
+        for(const timer of takeDueTimers(r,Date.now()))if(r.live&&!r.settings.botOff)this.outbox.enqueue(id,'timer:'+timer.id,timerDoneText(timer));
         if(r.live&&!r.settings.quiet)for(const expired of expireQuizRounds(this.engine,r,Date.now()))this.outbox.enqueue(id,expired.key,expired.text);
         if(!r.live||!r.settings.quiz||!r.settings.autoQuizEnabled)autoQuizCandidate(this.engine,r,Date.now());
         if(!r.live||r.settings.quiet||r.settings.botOff||Date.now()-r.lastResponse<r.settings.responseGap*1000)return;

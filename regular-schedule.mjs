@@ -52,7 +52,8 @@ export function autoRegularSchedule(slots,now=Date.now()){
 
 // 자동으로 알아낸 정규 요일·시작 시각으로 '다음 정규 방송'이 언제인지 계산합니다. 자료가 부족하면 null.
 // 반환: {at: 시작 시각(ms), day: '수', clock: '밤 10시'}
-export function nextRegularBroadcast(slots,now=Date.now()){
+// offDays: 휴방일('YYYY-MM-DD') 목록 · 그날 방송은 건너뛰고 그다음 정규 방송을 찾습니다.
+export function nextRegularBroadcast(slots,now=Date.now(),{offDays=[]}={}){
   const recent=(Array.isArray(slots)?slots:[]).filter(s=>s&&now-s.start<=AUTO_WINDOW_DAYS*DAY&&s.end-s.start>=AUTO_MIN_MINUTES*60000);
   const byDay=new Map();
   for(const s of recent){
@@ -65,9 +66,9 @@ export function nextRegularBroadcast(slots,now=Date.now()){
   for(const [day,starts] of byDay){
     if(starts.length<AUTO_MIN_PER_DAY)continue;
     const rounded=round30(median(starts)),start=rounded>=1440?rounded-1440:rounded; // 요일은 실제 시작한 날 기준
-    for(let ahead=0;ahead<=7;ahead++){
+    for(let ahead=0;ahead<=35;ahead++){
       const date=new Date(todayStart+ahead*DAY+KST);
-      if(date.getUTCDay()!==day)continue;
+      if(date.getUTCDay()!==day||offDays.includes(date.toISOString().slice(0,10)))continue;
       const at=todayStart+ahead*DAY+start*60000;
       if(at>now&&(!best||at<best.at))best={at,day:WEEKDAYS[day],clock:koreanClock(start)};
     }
