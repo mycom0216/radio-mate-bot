@@ -61,7 +61,7 @@ test('OAuth login, SSE chat event and chat reply work end to end against a mock 
   writeFileSync(join(data,'profile-bridge.json'),JSON.stringify({botId:'10220867',key:'cd'.repeat(32)}));
   const proc = spawn(process.execPath, ['server.mjs'], {
     cwd: new URL('..', import.meta.url),
-    env: { ...process.env, HOST: '127.0.0.1', PORT: '0', DATA_DIR: data, NODE_ENV: 'development', PUBLIC_URL: 'http://localhost:4310', SPOON_REGION: 'jp', SPOON_CLIENT_ID: 'cid', SPOON_CLIENT_SECRET: 'secret', TOKEN_KEY: 'ab'.repeat(32), SPOON_API_BASE: `http://127.0.0.1:${mock.address().port}` },
+    env: { ...process.env, HOST: '127.0.0.1', PORT: '0', DATA_DIR: data, NODE_ENV: 'development', PUBLIC_URL: 'http://localhost:4310', SPOON_REGION: 'jp', SPOON_CLIENT_ID: 'cid', SPOON_CLIENT_SECRET: 'secret', TOKEN_KEY: 'ab'.repeat(32), SPOON_API_BASE: `http://127.0.0.1:${mock.address().port}`, SPOON_USER_API: `http://127.0.0.1:${mock.address().port}/users/` },
     stdio: ['ignore', 'pipe', 'pipe']
   });
   try {
@@ -222,7 +222,7 @@ test('OAuth login, SSE chat event and chat reply work end to end against a mock 
     const profileRoom=await(await fetch(address+'/api/room',{headers})).json();
     assert.equal(profileRoom.profileSync.enabled,true);
     const avatar='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a4i8AAAAASUVORK5CYII=';
-    const profilePayload={settings:profileRoom.settings,expectedRevision:profileRoom.settingsRevision||0,botProfile:{name:'별이봇',avatar},syncSpoonProfile:true};
+    const profilePayload={settings:profileRoom.settings,expectedRevision:profileRoom.settingsRevision||0,botProfile:{name:'별이봇',avatar},photoChanged:true};
     res=await fetch(address+'/api/settings',{method:'POST',headers,body:JSON.stringify({...profilePayload,expectedRevision:-1})});assert.equal(res.status,409);
     const claim=key=>fetch(address+'/api/profile-bridge/claim',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+key},body:'{}'});
     assert.equal((await claim('bad')).status,401);

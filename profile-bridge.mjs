@@ -39,6 +39,6 @@ export class ProfileBridge {
     if(!job||job.id!==input.id||job.status!=='applying')throw fail('처리 중인 프로필 요청이 아닙니다.',409);
     const result=input.ok===true;
     // Do not persist raw browser/network errors, which may include authentication headers.
-    this.write({...job,profile:undefined,status:result?'succeeded':'failed',message:result?'스푼에서 이름과 사진 저장을 확인했습니다.':'스푼 저장을 확인하지 못했습니다. 운영 PC의 확장 기능에서 연결 상태를 확인해주세요.',updated:this.now()});
+    this.write({...job,profile:undefined,status:result?'succeeded':'failed',message:result?'스푼에서 저장을 확인했습니다.':'스푼 저장을 확인하지 못했습니다. 운영 PC의 확장 기능에서 연결 상태를 확인해주세요.',updated:this.now()});
   }
 }

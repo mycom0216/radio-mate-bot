@@ -978,6 +978,8 @@ export class Engine {
       if(/^표시/u.test(arg))fail('사용법: !봇이름 표시 on/off');
       const name=rule(()=>parseBotName(arg));
       s.chatName=name;r.settingsRevision=(r.settingsRevision||0)+1;this.store.log(r.id,e.user.id,'bot-name',{name},now);
+      // 운영 PC의 스푼 프로필 연결이 켜져 있으면 스푼 닉네임과 모든 방송의 봇 이름도 함께 바뀝니다.
+      if(this.onBotRename){this.onBotRename(r.id,name);return answer(`🤖 이제 제 이름은 ${name}예요! 스푼 닉네임도 1분 안에 ${name}(으)로 바뀌어요.`);}
       return answer(`🤖 이제 제 이름은 ${name}예요!${s.botNameTag?'':' 채팅 앞에도 이름을 붙이려면 !봇이름 표시 on'}`);
     }
     // 채팅왕: !채팅순위 · !내채팅 · DJ: !채팅왕 (1위 발표 + 룰렛 보상) · !채팅순위 초기화

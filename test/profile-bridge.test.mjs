@@ -44,7 +44,9 @@ test('Spoon adapter checks the account before upload, updates only name and phot
     assert.deepEqual(await applySpoonProfile(config.botId,null,load),{ok:true,probe:true,name:'라봇이'});assert.equal(calls.length,1);calls.length=0;
     owner='wrong';assert.deepEqual(await applySpoonProfile(config.botId,profile,load),{ok:false,reason:'wrong-account'});assert.equal(calls.length,1);calls.length=0;owner=config.botId;
     assert.deepEqual(await applySpoonProfile(config.botId,profile,load),{ok:true});assert.deepEqual(calls.map(c=>c[0]),['get','upload','put','get']);assert.deepEqual(calls[2][2],{nickname:'별이봇',profile_key:'new-image-key'});
+    calls.length=0;assert.deepEqual(await applySpoonProfile(config.botId,{name:'별이봇',avatar:null},load),{ok:true},'사진 없이 이름만');assert.deepEqual(calls.map(c=>c[0]),['get','put','get']);assert.deepEqual(calls[1][2],{nickname:'별이봇'});
     readName='not-saved';assert.equal((await applySpoonProfile(config.botId,profile,load)).reason,'verification-failed');
+    assert.equal((await applySpoonProfile(config.botId,{name:'별이봇',avatar:'data:text/plain;base64,AA=='},load)).reason,'invalid-profile');
     globalThis.document={querySelectorAll:()=>[{src:'https://www.spooncast.net/assets/new-version.js'}]};assert.equal((await applySpoonProfile(config.botId,profile,load)).reason,'web-version-changed');
   }finally{globalThis.document=previous.document;globalThis.location=previous.location;}
 });
