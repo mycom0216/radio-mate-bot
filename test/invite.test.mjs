@@ -73,7 +73,15 @@ test('invite connects a second DJ during a live broadcast and summon preserves b
     for(const userAgent of ['Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Version/17.0 Mobile Safari/604.1','Mozilla/5.0 (Linux; Android 14) Chrome/131.0.0.0 Mobile Safari/537.36','Mozilla/5.0 (Windows NT 10.0; Win64; x64) Edg/131.0.0.0']){
       response=await fetch(origin+publicEndpoint,{headers:{'User-Agent':userAgent}});assert.equal(response.status,200);assert.equal((await response.json()).connected,true,'a second device needs no DJ session cookie');
     }
-    response=await fetch(origin+publicEndpoint);assert.deepEqual(Object.keys(await response.json()).sort(),['connected','dj','state'],'public capability must not expose dashboard or user data');
+    response=await fetch(origin+publicEndpoint);assert.deepEqual(Object.keys(await response.json()).sort(),['connected','dj','phase','state','waitingSeconds'],'public capability must not expose dashboard or user data');
+    assert.equal((await fetch(origin+'/connect-ui.mjs')).status,200);
+    assert.equal((await fetch(origin+'/api/connect-status')).status,401);
+    response=await fetch(origin+'/api/connect-status',{headers:first});assert.equal(response.status,200);let view=await response.json();assert.equal(view.phase,'connected');assert.equal(view.connected,true);
+    response=await fetch(origin+'/api/spoon-handle',{method:'POST',headers:first,body:JSON.stringify({handle:'bad handle!'})});assert.equal(response.status,400);
+    response=await fetch(origin+'/api/spoon-handle',{method:'POST',headers:first,body:JSON.stringify({handle:'@nrnyrzj'})});assert.equal(response.status,200);assert.deepEqual(await response.json(),{ok:true,handle:'nrnyrzj',dj:'@nrnyrzj'});
+    view=await(await fetch(origin+'/api/connect-status',{headers:first})).json();assert.equal(view.dj,'@nrnyrzj');assert.equal(view.handle,'nrnyrzj');
+    response=await fetch(origin+'/api/spoon-handle',{method:'POST',headers:first,body:JSON.stringify({handle:''})});assert.equal((await response.json()).handle,'');
+    response=await fetch(origin+'/oauth/start?return_to=invite&handle=bad%20handle',{redirect:'manual'});assert.notEqual(response.status,302,'invalid handle must not start consent');
     response=await fetch(origin+publicEndpoint,{method:'POST',headers:{'Content-Type':'application/json',Origin:'https://untrusted.example'},body:'{}'});assert.equal(response.status,403);
     response=await fetch(origin+publicEndpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});assert.equal(response.status,403);
     const call=()=>fetch(origin+publicEndpoint,{method:'POST',headers:{'Content-Type':'application/json',Origin:'http://localhost:4310'},body:JSON.stringify({room:'first-dj'})});

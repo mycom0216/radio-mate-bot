@@ -6,6 +6,10 @@ import {ScreenCapture} from './screen-capture.mjs';
 import {DonationVoice} from './donation-voice.mjs';
 import {expandWeatherTokens,hasWeatherTokens} from './weather-extras.mjs';
 import { createCipheriv, createDecipheriv, randomBytes, createHash } from 'node:crypto';
+// 방송 시작 전(404)에는 최대 10초 간격으로 다시 확인해 DJ가 방송을 켜면 10초 안에 연결합니다.
+// 오류로 실패한 경우에만 간격을 최대 60초까지 늘립니다.
+export const LIVE_WAIT_MAX=10000;
+export function liveRetryDelay(backoff,waitingForLive){return waitingForLive?Math.min(backoff,LIVE_WAIT_MAX):backoff;}
 const REGIONS={kr:'https://kr-openapi.spooncast.net',jp:'https://jp-openapi.spooncast.net'};
 export function spoonRegion(env={}){const region=String(env.SPOON_REGION||'kr').toLowerCase();if(!REGIONS[region])throw Error('SPOON_REGION은 kr 또는 jp여야 합니다.');return region;}
 // SPOON_API_BASE exists only so tests can point at a local mock; it is ignored in production.
@@ -18,7 +22,7 @@ export async function* frames(body){
   finally{await reader.cancel().catch(()=>{});reader.releaseLock();}
 }
 export class Spoon {
-  constructor(store,engine,env){this.store=store;this.engine=engine;this.env=env;this.base=apiBase(env);this.outbox=new Outbox(store);this.captures=new ScreenCapture(store);this.donationVoice=new DonationVoice();this.store.db.exec("UPDATE outbox SET status='uncertain' WHERE status='sending'");this.running=new Map();this.status=new Map();this.refreshes=new Map();this.authEpochs=new Map();this.sendTimes=new Map();this.sendEpochs=new Map();this.greeted=new Set();this.timers=new Map();}
+  constructor(store,engine,env){this.store=store;this.engine=engine;this.env=env;this.base=apiBase(env);this.outbox=new Outbox(store);this.captures=new ScreenCapture(store);this.donationVoice=new DonationVoice();this.store.db.exec("UPDATE outbox SET status='uncertain' WHERE status='sending'");this.running=new Map();this.status=new Map();this.phases=new Map();this.refreshes=new Map();this.authEpochs=new Map();this.sendTimes=new Map();this.sendEpochs=new Map();this.greeted=new Set();this.timers=new Map();}
   configured(){return !!(this.env.SPOON_CLIENT_ID&&this.env.SPOON_CLIENT_SECRET&&/^[a-fA-F0-9]{64}$/.test(this.env.TOKEN_KEY||''));}
   async tokenRequest(fields){const res=await fetch(`${this.base}/v1/oauth/token`,{method:'POST',headers:{Authorization:`Basic ${Buffer.from(`${this.env.SPOON_CLIENT_ID}:${this.env.SPOON_CLIENT_SECRET}`).toString('base64')}`,'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams(fields),signal:AbortSignal.timeout(15000)});if(!res.ok)throw Error(`Spoon 인증 실패 (${res.status}). 새로 연결해주세요.`);return {...await res.json(),expiresAt:Date.now()+3600000};}
   saveToken(room,t){t.region=spoonRegion(this.env);t.expiresAt=Date.now()+(t.expires_in||3600)*1000;this.store.db.prepare('INSERT INTO tokens VALUES(?,?) ON CONFLICT(room) DO UPDATE SET data=excluded.data').run(room,seal(t,this.env.TOKEN_KEY));this.refreshes.delete(room);}
@@ -116,24 +120,35 @@ export class Spoon {
     }catch{if((this.sendEpochs.get(room)||0)===epoch)this.store.log(room,'system','chat-send-failed',{reason:'connection-or-authentication'});return {kind:'ambiguous'};}
   }
   stop(room){this.sendEpochs.set(room,(this.sendEpochs.get(room)||0)+1);this.running.get(room)?.abort();this.running.delete(room);this.donationVoice.clear(room);if(this.store.load(room))this.setLive(room,false);this.status.set(room,'연결 중지');}
+  // 연결 단계(waiting·connected·reconsent·blocked·replaced·retrying)와 그 단계가 시작된 시각·마지막 확인 시각을 기억합니다.
+  setPhase(room,phase){const prev=this.phases.get(room),now=Date.now();this.phases.set(room,{phase,since:prev?.phase===phase?prev.since:now,lastCheck:now});}
+  connectionInfo(room){return this.phases.get(room)||null;}
+  // 방송 채팅에 DJ 본인이 말하면 스푼이 보내 준 닉네임(과 @아이디가 있으면 그것)을 기억해, 어떤 계정이 연결됐는지 화면에 보여 줍니다.
+  rememberDj(room,user){
+    if(String(user?.id)!==String(room))return;
+    const nickname=typeof user.nickname==='string'?user.nickname.trim().slice(0,40):'',tag=typeof user.tag==='string'?user.tag.trim().replace(/^@/,'').slice(0,40):'';
+    if(!nickname&&!tag)return;const r=this.store.load(room);if(!r||(r.djProfile?.nickname||'')===nickname&&(r.djProfile?.tag||'')===tag)return;
+    this.store.transaction(room,x=>{x.djProfile={...(nickname?{nickname}:{}),...(tag?{tag}:{})};});
+  }
   start(room){if(this.running.has(room)||!this.configured()||!this.store.db.prepare('SELECT 1 FROM tokens WHERE room=?').get(room))return;const controller=new AbortController();this.running.set(room,controller);void this.loop(room,controller).catch(()=>{});}
   async loop(room,controller){let backoff=5000;const signal=controller.signal;
     try{while(!signal.aborted){
+      let waitingForLive=false;
       try{
         this.status.set(room,'방송 대기 / 연결 중');
         const token=await this.access(room);if(signal.aborted)return;
         const res=await fetch(`${this.base}/v1/live/events`,{headers:{Authorization:`Bearer ${token}`,Accept:'text/event-stream'},signal:AbortSignal.any([signal,AbortSignal.timeout(65*60*1000)])});
         if(signal.aborted)return;
-        if(res.status===404){this.setLive(room,false);this.status.set(room,'방송 시작 대기');}
-        else if(res.status===401||res.status===403){this.setLive(room,false);this.status.set(room,`재연결 또는 권한 확인 필요 (${res.status})`);return;}
+        if(res.status===404){this.setLive(room,false);this.status.set(room,'방송 시작 대기');this.setPhase(room,'waiting');waitingForLive=true;}
+        else if(res.status===401||res.status===403){let body='';try{body=(await res.text()).slice(0,2000);}catch{}const blocked=res.status===403&&body.includes('OAPI_MNGR_0209');this.setLive(room,false);this.setPhase(room,blocked?'blocked':'reconsent');this.status.set(room,blocked?'봇 차단됨 — 스푼 방송 설정 확인 필요':`재연결 또는 권한 확인 필요 (${res.status})`);return;}
         else if(!res.ok)throw Error(`API ${res.status}`);
         else {
-          this.setLive(room,true);this.status.set(room,'방송 연결됨');backoff=5000;
+          this.setLive(room,true);this.status.set(room,'방송 연결됨');this.setPhase(room,'connected');backoff=5000;
           for await(const f of frames(res.body)){
             if(signal.aborted)return;
             if(f.event==='end'){
               this.donationVoice.clear(room);
-              if(f.data.reason==='DUPLICATE_CONNECTION'){this.status.set(room,'다른 서버가 연결됨 — 재연결 중지');return;}
+              if(f.data.reason==='DUPLICATE_CONNECTION'){this.status.set(room,'다른 서버가 연결됨 — 재연결 중지');this.setLive(room,false);this.setPhase(room,'replaced');return;}
               if(f.data.reason==='LIVE_ENDED'){for(const k of this.greeted)if(k.startsWith(room+':'))this.greeted.delete(k);this.store.transaction(room,r=>r.introDueAt=null);}
               break;
             }
@@ -146,7 +161,7 @@ export class Spoon {
                 if(cfg.chatOpenerEnabled&&(!fromDj||!this.engine.isBotEcho(room,data.message,Date.now())))this.engine.conversation.noteActivity(room,Date.now());
                 const chat={...data,id:createHash('sha256').update(f.id||`${data.sentTime}:${data.user.id}:${data.message}`).digest('hex'),delivery:true};
                 this.donationVoice.chat(room,chat);
-                this.engine.noteSeen(room,data.user);await this.runChatEvent(room,chat);
+                this.engine.noteSeen(room,data.user);if(fromDj)this.rememberDj(room,data.user);await this.runChatEvent(room,chat);
               }
             }else if(f.event==='presence'){
               this.engine.recordSpoonTemperature(room,f.data);
@@ -169,8 +184,9 @@ export class Spoon {
           if(signal.aborted)return;
           this.setLive(room,false);
         }
-      }catch(e){if(signal.aborted)return;this.setLive(room,false);this.status.set(room,'연결 재시도 중');this.store.log(room,'system','connection-error',{message:e.message});}
-      await new Promise(resolve=>{const timer=setTimeout(done,backoff);function done(){clearTimeout(timer);signal.removeEventListener('abort',done);resolve();}signal.addEventListener('abort',done,{once:true});});backoff=Math.min(60000,backoff*1.5);
+      }catch(e){if(signal.aborted)return;this.setLive(room,false);this.status.set(room,'연결 재시도 중');this.setPhase(room,'retrying');this.store.log(room,'system','connection-error',{message:e.message});}
+      const wait=liveRetryDelay(backoff,waitingForLive);
+      await new Promise(resolve=>{const timer=setTimeout(done,wait);function done(){clearTimeout(timer);signal.removeEventListener('abort',done);resolve();}signal.addEventListener('abort',done,{once:true});});backoff=Math.min(60000,backoff*1.5);
     }}finally{if(this.running.get(room)===controller&&this.store.load(room)){this.setLive(room,false);this.running.delete(room);}}
   }
   setLive(room,live){this.store.transaction(room,r=>{this.engine.syncBuffs(r);if(r.live!==live){r.listenerSnapshot={};this.engine.conversation.resetOpener(room);}if(live&&r.live!==true)for(const key of this.timers.keys())if(key.startsWith(room+':'))this.timers.set(key,Date.now()); /* 방송 시작 때 공지가 한꺼번에 나가지 않도록 */ r.live=live;this.engine.syncBuffs(r);if(live&&!r.introDueAt)r.introDueAt=Date.now()+600000;
