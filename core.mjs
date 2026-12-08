@@ -6,7 +6,7 @@ import {travelKinds,travelQuery,travelPrompt} from './travel.mjs';
 import {DEFAULT_CHARGE_NOTICE,LEGACY_CHARGE_NOTICE,spoonChargeReply} from './public/spoon-charge.mjs';
 import {touchQueue,applySongAction} from './song-queue.mjs';
 import {rewardListening} from './listening.mjs';
-import {parseTicketGrant,resolveTarget,cleanAccountAlias} from './targets.mjs';
+import {parseTicketGrant,resolveTarget,cleanAccountAlias,userTag} from './targets.mjs';
 import {deleteSongCommand} from './song-deletion.mjs';
 import {affinityScore,affinityRank,creditChat,collectAffinityNotices} from './public/affinity.mjs';
 import {temperatureEvent,officialTemperature,temperatureSummary} from './public/affinity.mjs';
@@ -1023,11 +1023,11 @@ ${top===0?'참여한 사람이 없어요.':winners.length>1?`동점: ${winners.m
   }
   // 최근에 채팅·후원한 청취자 중에서 찾습니다. 한 명으로 정해지면 프로필을 만들어 그 고유 ID를 돌려주고, 아니면 null입니다.
   seenTarget(r,target){
-    const pool=Object.entries(r.seen||{}).filter(([id])=>!r.users[id]).map(([id,seen])=>({id,name:seen.name}));
+    const pool=Object.entries(r.seen||{}).filter(([id])=>!r.users[id]).map(([id,seen])=>({id,name:seen.name,...(seen.tag?{accountAlias:seen.tag}:{})}));
     if(!pool.length)return null;
     try{
       const id=resolveTarget(Object.fromEntries(pool.map(user=>[user.id,user])),target,{}),found=pool.find(user=>user.id===id);
-      r.users[id]=freshUser(id,found.name,dates(this.now()).month);
+      r.users[id]=freshUser(id,found.name,dates(this.now()).month);if(found.accountAlias)try{r.users[id].accountAlias=cleanAccountAlias(r.users,r.users[id],found.accountAlias);}catch{}
       return id;
     }catch(error){
       // 최근 본 청취자 중에 여러 명이 겹치면 '없다'가 아니라 겹친다는 안내를 그대로 보여 줍니다.
@@ -1038,15 +1038,20 @@ ${top===0?'참여한 사람이 없어요.':winners.length>1?`동점: ${winners.m
   // 채팅·후원으로 본 청취자의 고유 ID와 닉네임을 기억합니다. (프로필이 없어도 !복권지급 닉네임 으로 지급할 수 있도록)
   // 같은 사람은 10분에 한 번만 기록하고, 방당 최근 300명까지만 보관하며, 방 주인(DJ) 본인은 제외합니다.
   noteSeen(roomId,user,now=this.now()){
-    const id=user?.id,name=String(user?.nickname||'').trim().slice(0,40);
+    const id=user?.id,name=String(user?.nickname||'').trim().slice(0,40),tag=userTag(user);
     if(id===undefined||id===null||String(id)===''||!name||String(id)===String(roomId))return;
     this.seenAt??=new Map();
     const key=roomId+'|'+id,last=this.seenAt.get(key);
     if(last&&now-last<600000)return;
     this.seenAt.set(key,now);if(this.seenAt.size>5000)this.seenAt.delete(this.seenAt.keys().next().value);
     if(!this.store.load(roomId))return;
+    // 스푼이 보낸 사람 정보에 어떤 항목을 주는지(값이 아닌 항목 이름만) 방마다 한 번 기록해, @아이디 자동 인식이 되는지 확인할 수 있게 합니다.
+    this.userFieldsLogged??=new Set();
+    if(!this.userFieldsLogged.has(roomId)&&user&&typeof user==='object'){this.userFieldsLogged.add(roomId);this.store.log(roomId,'system','chat-user-fields',{keys:Object.keys(user).sort().slice(0,30),tag:!!tag},now);}
     this.store.transaction(roomId,r=>{
-      r.seen??={};r.seen[String(id)]={name,at:now};
+      r.seen??={};r.seen[String(id)]={name,at:now,...(tag?{tag}:{})};
+      // 이미 프로필이 있는 청취자는 @아이디를 자동으로 연결합니다. (DJ가 직접 연결한 아이디는 바꾸지 않음, 다른 사람과 겹치면 건너뜀)
+      const known=r.users?.[String(id)];if(tag&&known&&!known.accountAlias)try{known.accountAlias=cleanAccountAlias(r.users,known,tag);}catch{}
       const ids=Object.keys(r.seen);
       if(ids.length>300)for(const old of ids.sort((a,b)=>r.seen[a].at-r.seen[b].at).slice(0,ids.length-300))delete r.seen[old];
     });

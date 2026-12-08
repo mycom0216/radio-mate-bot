@@ -19,11 +19,11 @@ function setup() {
   return { store, say, user: id => store.load('a').users[id] };
 }
 
-test('아이디를 연결하기 전에는 @아이디로 지급할 수 없고, 연결 방법을 안내합니다', () => {
+test('스푼이 @아이디를 알려 주지 않은 청취자는 @아이디로 찾지 못하고, 닉네임 지급을 안내합니다', () => {
   const f = setup();
   const out = f.say('!복권지급 @kang_1 4', { dj: true });
   assert.match(out.text, /일치하는 청취자가 없습니다/);
-  assert.match(out.text, /!계정연결 닉네임 @아이디/);
+  assert.match(out.text, /닉네임 일부로 지급/);
   assert.equal(f.user('u1').tickets, 0);
 });
 
