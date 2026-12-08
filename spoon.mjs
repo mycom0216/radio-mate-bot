@@ -142,7 +142,9 @@ export class Spoon {
         const res=await fetch(`${this.base}/v1/live/events`,{headers:{Authorization:`Bearer ${token}`,Accept:'text/event-stream'},signal:AbortSignal.any([signal,AbortSignal.timeout(65*60*1000)])});
         if(signal.aborted)return;
         if(res.status===404){this.setLive(room,false);this.status.set(room,'방송 시작 대기');this.setPhase(room,'waiting');waitingForLive=true;}
-        else if(res.status===401||res.status===403){let body='';try{body=(await res.text()).slice(0,2000);}catch{}const blocked=res.status===403&&body.includes('OAPI_MNGR_0209');this.setLive(room,false);this.setPhase(room,blocked?'blocked':'reconsent');this.status.set(room,blocked?'봇 차단됨 — 스푼 방송 설정 확인 필요':`재연결 또는 권한 확인 필요 (${res.status})`);return;}
+        else if(res.status===401||res.status===403){let body='';try{body=(await res.text()).slice(0,2000);}catch{}const blocked=res.status===403&&body.includes('OAPI_MNGR_0209');this.setLive(room,false);this.setPhase(room,blocked?'blocked':'reconsent');this.status.set(room,blocked?'봇 차단됨 — 차단을 풀면 자동으로 다시 연결':`재연결 또는 권한 확인 필요 (${res.status})`);
+          // 강퇴·차단된 봇은 DJ가 차단을 풀 때까지 403이 옵니다. 멈추지 않고 방송 대기와 같은 간격(최대 10초)으로 계속 확인해, 풀리면 바로 다시 붙습니다.
+          if(!blocked)return;waitingForLive=true;}
         else if(!res.ok)throw Error(`API ${res.status}`);
         else {
           this.setLive(room,true);this.status.set(room,'방송 연결됨');this.setPhase(room,'connected');backoff=5000;

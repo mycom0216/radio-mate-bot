@@ -37,3 +37,26 @@ test('chat network failure does not throw out of the SSE loop or change live sta
   assert.equal(store.logs('room').filter(l=>l.type==='chat-send-failed').length,1);
  }finally{store.db.close();}
 });
+test('a kicked and blocked bot keeps checking and reconnects by itself once the DJ unblocks it',{timeout:20000},async t=>{
+ const {store,spoon}=fixture();try{
+  store.db.prepare('INSERT INTO tokens VALUES(?,?)').run('room',seal({access_token:'a',refresh_token:'r',expiresAt:Date.now()+3600000},KEY));
+  spoon.configured=()=>true;spoon.access=async()=>'token';
+  let calls=0,blockedCalls=2,stream;
+  t.mock.method(globalThis,'fetch',async(url,options)=>{
+   if(!String(url).endsWith('/v1/live/events'))return new Response('{}',{status:200});
+   calls++;
+   if(calls<=blockedCalls)return new Response(JSON.stringify({code:'OAPI_MNGR_0209'}),{status:403});
+   stream=new ReadableStream({start(c){options.signal.addEventListener('abort',()=>{try{c.error(Error('aborted'));}catch{}});}});
+   return new Response(stream,{status:200,headers:{'Content-Type':'text/event-stream'}});
+  });
+  spoon.start('room');
+  for(let i=0;i<150&&calls<1;i++)await new Promise(r=>setTimeout(r,20));
+  assert.equal(spoon.connectionInfo('room').phase,'blocked');
+  assert.ok(spoon.running.has('room'),'blocked must not stop the loop');
+  for(let i=0;i<900&&!store.load('room').live;i++)await new Promise(r=>setTimeout(r,20));
+  assert.equal(store.load('room').live,true,'reconnected after unblock');
+  assert.equal(spoon.connectionInfo('room').phase,'connected');
+  assert.equal(calls,3);
+  spoon.stop('room');
+ }finally{spoon.stop('room');store.db.close();}
+});
