@@ -385,11 +385,25 @@ export class Engine {
   reset(r){
     this.syncBuffs(r);
     const {day,month}=dates(this.now());
+    this.resetKeeps(r,month);
     for(const u of Object.values(r.users)) {
       if(u.month!==month){u.pt=0;u.tickets=0;u.ticketRevision=(u.ticketRevision||0)+1;u.keeps=[];u.month=month;}
       if(u.daily.day!==day)u.daily={day,fishExp:0,fishPt:0,oddPt:0,totalPt:0};
     }
     if(r.month!==month){r.month=month;this.store.log(r.id,'system','monthly-reset',{month},this.now());}
+  }
+  // 킵 강제 초기화: 말일 23:59:59(한국 시간)가 지나면 그 방송의 모든 청취자 킵을 사용 여부와 상관없이 비웁니다.
+  // 보유 킵·사용 완료·꽝 기록을 모두 지우고 새 달을 빈 킵으로 시작합니다. 스케줄러(spoon.tick)가 5초마다 모든 방송에 실행하므로
+  // 방송을 켜지 않았거나 그 청취자가 오지 않아도 초기화됩니다. 처음 보는 방(keepMonth 없음)은 이번 달로 표시만 합니다.
+  resetKeeps(r,month=dates(this.now()).month){
+    if(r.keepMonth===month)return false;
+    const first=r.keepMonth===undefined;r.keepMonth=month;
+    if(first)return false;
+    let held=0,history=0;
+    for(const u of Object.values(r.users||{})){held+=(u.keeps||[]).length;history+=(u.keepHistory||[]).length;u.keeps=[];u.keepHistory=[];}
+    if(held||history){try{this.store.backup(r.id);}catch{}}
+    this.store.log(r.id,'system','keep-reset',{month,held,history},this.now());
+    return true;
   }
   credit(r,u,amount,source){
     let allowed=Math.min(amount,Math.max(0,LIMIT.total-u.daily.totalPt));
@@ -1295,7 +1309,7 @@ ${top===0?'참여한 사람이 없어요.':winners.length>1?`동점: ${winners.m
         return answer(`${u.name}님 킵 사용 완료: ${selected.name} · 남은 수량 ${selected.count-1}개\n완료 내역으로 옮겼습니다. !킵 완료 · 되돌리기: !킵 취소`);
       }
       if(bits[0]==='완료')return answer(chatPage('킵 사용 완료', [...(u.keepHistory||[])].filter(k=>k.kind==='used').reverse().map((k,i)=>`${i+1}. ${k.text} · ${new Date(k.time).toLocaleString('ko-KR',{timeZone:'Asia/Seoul'})}`),bits.slice(1).join(' '),'킵 완료','사용 완료한 킵이 없습니다.'));
-      const expiry='유효: '+keepExpiryLabel(now);
+      const expiry='유효: '+keepExpiryLabel(now)+' · 말일이 지나면 보유 킵과 사용 내역 모두 초기화';
       return answer(chatPage('보유 킵',u.keeps.length?[expiry,...groupKeeps(u.keeps).map((k,i)=>`${i+1}. ${k.name} ×${k.count}`)]:[],arg,cmd,`${expiry}\n보관 중인 킵이 없습니다.`));
     }
     if(cmd==='가방')return answer(s.items.map((i,index)=>`${index+1}. ${i.name} ×${u.bag[i.id]||0}`).join('\n'));
