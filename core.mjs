@@ -254,8 +254,9 @@ const NEW_SETTING_KEYS=['donationDonorTicketEvery','djRankDaily','djRankDailyDat
 // '!봇끄기', '!봇 끄기', '!봇 off' → 'off' / '!봇켜기', '!봇 켜기', '!봇 on' → 'on' / 그 밖은 null
 // 명령어(!) 없이 "정규시간", "정규 시간 언제야?", "정규방송 시간 알려줘"처럼 물어봐도 정규시간을 알려 줍니다.
 export function asksRegularSchedule(text){const t=String(text||'').trim();return [...t].length<=25&&/^정규\s*(?:방송\s*)?시간\s*(?:이|은|좀)?\s*(?:언제\S*|몇\s*시\S*|알려\S*|뭐\S*)?\s*[?？!~.ㅎㅋ]*$/u.test(t);}
-export function botPowerCommand(text){const m=/^!\s*봇\s*(끄기|꺼|off|켜기|켜|on)\s*$/iu.exec(String(text||'').trim());return m?(/^(끄기|꺼|off)$/i.test(m[1])?'off':'on'):null;}
-const COMMAND_WORDS=new Set([...KNOWN_COMMANDS,'자동운영','자동퀴즈','복권초기화','복권지급','계정연결','대결','조용','봇','봇끄기','봇켜기','게임','구매','포기','취소']);
+// '!강퇴', '!봇강퇴', '!봇 나가' 도 봇 끄기로 받습니다. (스푼에서 실제로 강퇴하지 않아도 봇이 조용히 물러남 · '!강퇴 닉네임'처럼 뒤에 글이 있으면 해당 없음)
+export function botPowerCommand(text){const t=String(text||'').trim();if(/^!\s*강퇴\s*$/u.test(t))return 'off';const m=/^!\s*봇\s*(끄기|꺼|off|강퇴|나가|켜기|켜|on)\s*$/iu.exec(t);return m?(/^(끄기|꺼|off|강퇴|나가)$/i.test(m[1])?'off':'on'):null;}
+const COMMAND_WORDS=new Set([...KNOWN_COMMANDS,'자동운영','자동퀴즈','복권초기화','복권지급','계정연결','대결','조용','봇','봇끄기','봇켜기','봇강퇴','강퇴','게임','구매','포기','취소']);
 // 0, 음수, 소수는 받지 않습니다. 컴퓨터가 정확하게 기억할 수 있는 양의 정수만 허용합니다.
 const validReactionAmount=amount=>/^[1-9]\d*$/.test(amount)&&Number.isSafeInteger(Number(amount));
 export class Store {
