@@ -1,6 +1,7 @@
 import {botProfilePanel,profilePhoto,profileSyncText} from './bot-profile-ui.mjs';
 import {mountCommunity} from './community.mjs';
 import {spoonChargeUrl} from './spoon-charge.mjs';
+import {parseMenuPaste,mergeMenu} from './menu-paste.mjs';
 import {affinityScore} from './affinity.mjs';
 import {temperatureLabel,temperatureReceivedTime,temperatureRank} from './affinity.mjs';
 import {operationsPanel,runtimeSummary} from './operations-ui.mjs';
@@ -193,7 +194,7 @@ function menuProblem(){
 function menuBoardPanel(){
   const entries=Object.entries(room.settings.donationReactions||{}).sort((a,b)=>Number(a[0])-Number(b[0]));
   const rows=entries.map(([amount,text],i)=>`<tr data-menu-row="${i}"><td><input data-menu="amount" type="number" min="1" step="1" value="${esc(amount)}" aria-label="스푼 금액"></td><td><input data-menu="text" value="${esc(text)}" maxlength="100" style="max-width:none;width:100%;min-width:240px" aria-label="리액션 문구"></td><td><button data-delete-menu="${i}">삭제</button></td></tr>`);
-  return card('후원 메뉴판 · !메뉴판',`<p>후원받은 스푼 금액별로 채팅에 보낼 리액션 문구를 등록합니다. 후원 금액과 같은 줄이 있으면 그 문구를 보내고, 없으면 위 방송 안내의 &quot;후원 반응&quot; 문구를 보냅니다. 문구에는 {name}(후원자 이름)과 {amount}(스푼 금액)를 쓸 수 있습니다.</p><div data-menu-board>${rows.length?table(['스푼 금액','리액션 문구 (100자 이내)',''],rows):'<p class="small">등록된 메뉴가 없습니다. 아래 &quot;메뉴 추가&quot;를 눌러 시작하세요.</p>'}</div><div class="actions"><button data-action="add-menu">+ 메뉴 추가</button></div><p class="small">최대 50개까지 등록할 수 있고, 같은 금액은 한 번만 쓸 수 있습니다. 채팅의 !메뉴판 명령으로 등록한 항목도 여기에 함께 보입니다.</p>${saveButton()}`);
+  return card('후원 메뉴판 · !메뉴판',`<p>후원받은 스푼 금액별로 채팅에 보낼 리액션 문구를 등록합니다. 후원 금액과 같은 줄이 있으면 그 문구를 보내고, 없으면 위 방송 안내의 &quot;후원 반응&quot; 문구를 보냅니다. 문구에는 {name}(후원자 이름)과 {amount}(스푼 금액)를 쓸 수 있습니다.</p><div data-menu-board>${rows.length?table(['스푼 금액','리액션 문구 (100자 이내)',''],rows):'<p class="small">등록된 메뉴가 없습니다. 아래 &quot;메뉴 추가&quot;를 눌러 시작하세요.</p>'}</div><div class="actions"><button data-action="add-menu">+ 메뉴 추가</button></div><p class="small">최대 50개까지 등록할 수 있고, 같은 금액은 한 번만 쓸 수 있습니다. 채팅의 !메뉴판 명령으로 등록한 항목도 여기에 함께 보입니다.</p><label class="field">메뉴판 제목 (비우면 &quot;후원 메뉴판&quot; · 채팅: !메뉴판 제목 ...)<input data-field="donationMenuTitle" maxlength="40" value="${esc(room.settings.donationMenuTitle||'')}" placeholder="예: 🩷 Spoon Reaction 🩷" aria-label="메뉴판 제목"></label><details class="menu-paste"><summary><strong>한 번에 붙여넣기</strong></summary><p class="small">메뉴판 글을 통째로 붙여 넣으세요. <b>10─ 하트</b>, <b>100 - 노래 1절</b>처럼 금액으로 시작하는 줄은 메뉴가 되고, 맨 위 첫 줄(금액 없는 줄)은 제목이 됩니다.</p><textarea id="menu-paste" rows="8" aria-label="붙여 넣을 메뉴판" placeholder="🩷 Spoon Reaction 🩷&#10;10─ 오이데 오이데🩷&#10;15 ─ 힝구 😭"></textarea><label class="switch"><input type="checkbox" id="menu-paste-replace">기존 메뉴를 지우고 이걸로 바꾸기 (끄면 같은 금액만 바꾸고 나머지는 유지)</label><div class="actions"><button data-action="paste-menu">붙여넣은 내용 적용</button></div></details>${saveButton()}`);
 }
 // ── 후원 메뉴판 끝 ──
 // 낚시 결과에 누가 잡았는지 표시하는 방식을 고르는 선택 상자입니다. (게임 설정의 낚시 카드에 들어갑니다)
@@ -346,6 +347,19 @@ document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)r
   while(Object.hasOwn(menu,String(amount)))amount+=10;
   menu[String(amount)]='{name}님, {amount}스푼 감사합니다 💖';
   setDirty(true);render();return;
+ }
+ // 한 번에 붙여넣기: 붙여 넣은 글을 금액별 줄로 나눠 메뉴판에 넣고, 첫 줄(금액 없는 줄)은 제목으로 씁니다. 저장 버튼을 눌러야 반영됩니다.
+ if(a==='paste-menu'){
+  const {title,items,skipped}=parseMenuPaste($('#menu-paste')?.value);
+  if(!items.length)throw Error('"10─ 문구"처럼 금액으로 시작하는 줄을 찾지 못했어요.');
+  const replace=!!$('#menu-paste-replace')?.checked;
+  room.settings=collect();
+  const menu=mergeMenu(room.settings.donationReactions,items,{replace});
+  if(Object.keys(menu).length>50)throw Error('메뉴판에는 최대 50개까지 등록할 수 있습니다. "기존 메뉴를 지우고 바꾸기"를 켜거나 줄을 줄여 주세요.');
+  room.settings.donationReactions=menu;if(title)room.settings.donationMenuTitle=title;
+  setDirty(true);render();
+  toast(`${title?`메뉴 ${items.length}개와 제목을`:`메뉴 ${items.length}개를`}넣었어요. 아래 저장을 눌러 주세요.${skipped.length?` (건너뛴 줄 ${skipped.length}개: ${skipped.slice(0,2).map(x=>x.line.slice(0,15)+'… '+x.reason).join(' / ')})`:''}`);
+  return;
  }
  // 메뉴 삭제: 누른 줄만 빼고 나머지 줄로 메뉴판을 다시 만듭니다.
  if(b.dataset.deleteMenu!==undefined){
