@@ -41,6 +41,15 @@ export function openerFasterMigration(s){
   return s;
 }
 
+// 한 번만: 운영자 요청으로 기본 단계를 '활발'(말 많이 · 1분마다 먼저 말 걸기)로 올렸습니다.
+// 기본 '조용' 단계 그대로인 방만 활발로 바꾸고, 끄기·보통·직접 설정한 방은 그대로 둡니다. (조용 모드 스위치는 건드리지 않음)
+export function chattyMigration(s){
+  if(s.chatChattyApplied!==undefined)return s;
+  if(currentLevel(s)==='조용')applyLevel(s,'활발');
+  s.chatChattyApplied=true;
+  return s;
+}
+
 // 한 번만: 청취자나 DJ가 봇에게 말을 안 걸어도 봇이 먼저 말 걸도록, 먼저 말 걸기가 켜진 방은 '채팅 중에도 말 걸기'를 켭니다.
 // (조용 단계로 바꿀 때 잠깐 꺼 두었던 것을 되돌림. 먼저 말 걸기를 끈 방은 그대로)
 export function openerJoinMigration(s){

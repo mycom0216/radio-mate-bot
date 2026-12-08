@@ -9,7 +9,7 @@ export const DEFAULT_CHAT_NAME='메이트';
 export const SESSION_MS=180000; // 봇이 답한 뒤 3분 동안은 "이어서 말하는 중"으로 봅니다.
 // 수다 정도(설정 chatTalk)별 대답 빈도: 같은 사람에게 다시 대답하기까지의 최소 간격(gap·fastGap=호출·서비스 질문), 5분 동안의 한 사람·한 방 횟수,
 // 호출 없이 이어 말하는 시간(sessionMs), 평범한 말·혼잣말 끼어들기 여부(plainAll·guess), 대답을 첫 문장만으로 줄일지(trim).
-// quiet(기본): 부르거나 인사·고마움·질문 서비스(날씨·맛집)에만 짧게 / normal: 평범한 말에도 가끔 / lively: 예전 동작
+// quiet: 부르거나 인사·고마움·질문 서비스(날씨·맛집)에만 짧게 / normal: 평범한 말에도 가끔 / lively(기본): 모든 평범한 말에도 대답
 export const TALK={
  // quiet: 끼어들지는 않지만, 말을 걸면 잘 대답하도록 한도는 넉넉히 (같은 사람 10초·5분 6번, 방 5분 15번, 이어 말하기 2분)
  quiet:{gap:10000,fastGap:5000,perUser:6,perRoom:15,sessionMs:120000,plainAll:false,guess:false,trim:true},

@@ -1,6 +1,6 @@
 import {defaultQuizQuestions} from './quiz.mjs';
-import {calmMigration,openerJoinMigration,openerFasterMigration} from './chat-level.mjs';
-export function extraDefaults(){return {botNameTag:false,chatRaceEnabled:true,chatRaceNotices:true,chatRaceRoulette:true,hitRunEnabled:false,hitRunMinutes:3,affinityNotices:true,listenRewards:true,listenMinutes:5,listenTickets:1,listenDailyCap:100,rps:false,dice:false,numberGuess:false,quiz:false,autoQuizEnabled:false,autoQuizMinutes:10,quizExp:50,quizTickets:1,quizExpChance:50,quizMinutes:30,quizQuestions:defaultQuizQuestions(),autoReplies:[],autoChatEnabled:false,autoChatMode:'sequential',autoChatMinutes:10,autoChatMessages:['방송에 오신 여러분, 반갑습니다! 명령어는 !도움말로 확인하세요.'],chatMode:'auto',chatTalk:'quiet',chatAllApplied:true,chatDjCall:true,chatDjAll:true,chatName:'메이트',chatPersona:'',chatOpenerEnabled:true,chatOpenerMinutes:5,chatOpenerJoin:true,chatLivelyApplied:true,chatCalmApplied:true,chatJoinApplied:true,chatFastApplied:true};}
+import {calmMigration,openerJoinMigration,openerFasterMigration,chattyMigration} from './chat-level.mjs';
+export function extraDefaults(){return {botNameTag:false,chatRaceEnabled:true,chatRaceNotices:true,chatRaceRoulette:true,hitRunEnabled:false,hitRunMinutes:3,affinityNotices:true,listenRewards:true,listenMinutes:5,listenTickets:1,listenDailyCap:100,rps:false,dice:false,numberGuess:false,quiz:false,autoQuizEnabled:false,autoQuizMinutes:10,quizExp:50,quizTickets:1,quizExpChance:50,quizMinutes:30,quizQuestions:defaultQuizQuestions(),autoReplies:[],autoChatEnabled:false,autoChatMode:'sequential',autoChatMinutes:10,autoChatMessages:['방송에 오신 여러분, 반갑습니다! 명령어는 !도움말로 확인하세요.'],chatMode:'all',chatTalk:'lively',chatAllApplied:true,chatDjCall:true,chatDjAll:true,chatName:'메이트',chatPersona:'',chatOpenerEnabled:true,chatOpenerMinutes:1,chatOpenerJoin:true,chatLivelyApplied:true,chatCalmApplied:true,chatJoinApplied:true,chatFastApplied:true,chatChattyApplied:true};}
 export function normalizeExtras(settings){
   // 이 기능이 생기기 전에 저장된 방은 한 번만 '모든 채팅에 대답'으로 바꿉니다. (이후에 DJ가 고른 방식은 그대로 유지)
   if(settings.chatAllApplied===undefined){if(settings.chatMode===undefined||settings.chatMode==='auto')settings.chatMode='all';settings.chatAllApplied=true;}
@@ -14,6 +14,8 @@ export function normalizeExtras(settings){
   openerJoinMigration(settings);
   // 먼저 말 걸기를 더 자주 (예전 단계 간격 그대로인 방만 한 번)
   openerFasterMigration(settings);
+  // 기본 단계를 활발로 (기본 조용 그대로인 방만 한 번)
+  chattyMigration(settings);
   const d=extraDefaults();for(const [key,value]of Object.entries(d))if(settings[key]===undefined)settings[key]=value;return settings;}
 export function validateExtras(s){
   normalizeExtras(s);
@@ -42,7 +44,7 @@ export function validateExtras(s){
   if(typeof s.chatDjCall!=='boolean')throw Error('DJ가 봇 이름을 부르면 대답하는 설정은 켬/끔이어야 합니다.');
   if(typeof s.chatDjAll!=='boolean')throw Error('DJ 본인의 모든 채팅에 대답하는 설정은 켬/끔이어야 합니다.');
   if(typeof s.chatOpenerJoin!=='boolean')throw Error('대화에 끼어들기 설정은 ON/OFF 값이어야 합니다.');
-  if(typeof s.chatOpenerEnabled!=='boolean'||!Number.isInteger(s.chatOpenerMinutes)||s.chatOpenerMinutes<2||s.chatOpenerMinutes>30)throw Error('먼저 말 걸기는 ON/OFF와 2~30분 사이의 간격을 입력하세요.');
+  if(typeof s.chatOpenerEnabled!=='boolean'||!Number.isInteger(s.chatOpenerMinutes)||s.chatOpenerMinutes<1||s.chatOpenerMinutes>30)throw Error('먼저 말 걸기는 ON/OFF와 1~30분 사이의 간격을 입력하세요.');
   if(typeof s.chatName!=='string'||!/^[^\s@!"'`<>]{2,12}$/u.test(s.chatName))throw Error('봇 이름은 공백 없이 2~12자로 입력하세요.');
   if(typeof s.chatPersona!=='string'||[...s.chatPersona].length>200)throw Error('말투·분위기 설명은 200자 이하로 입력하세요.');
   if(!Array.isArray(s.autoReplies)||s.autoReplies.length>30)throw Error('키워드 응답은 최대 30개입니다.');
