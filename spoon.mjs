@@ -1,3 +1,4 @@
+import {hasScope,followResult,followDone} from './bot-follow.mjs';
 import {setAutomation} from './automation.mjs';
 import {Outbox} from './outbox.mjs';
 import {expireQuizRounds,autoQuizCandidate,autoQuizDelivered} from './quiz.mjs';
@@ -153,7 +154,7 @@ export class Spoon {
           if(!blocked)return;waitingForLive=true;}
         else if(!res.ok)throw Error(`API ${res.status}`);
         else {
-          this.setLive(room,true);this.status.set(room,'방송 연결됨');this.setPhase(room,'connected');backoff=5000;
+          this.setLive(room,true);this.status.set(room,'방송 연결됨');this.setPhase(room,'connected');backoff=5000;void this.ensureFollow(room).catch(()=>{});
           for await(const f of frames(res.body)){
             if(signal.aborted)return;
             if(f.event==='end'){
@@ -211,6 +212,16 @@ export class Spoon {
   setLive(room,live){this.store.transaction(room,r=>{this.engine.syncBuffs(r);if(r.live!==live){r.listenerSnapshot={};this.engine.conversation.resetOpener(room);}if(live&&r.live!==true)for(const key of this.timers.keys())if(key.startsWith(room+':'))this.timers.set(key,Date.now()); /* 방송 시작 때 공지가 한꺼번에 나가지 않도록 */ r.live=live;this.engine.syncBuffs(r);if(live&&!r.introDueAt)r.introDueAt=Date.now()+600000;
     // 방송일수·방송시간 집계: 연결되면 방송 세션을 열고, 끊기면 닫습니다.
     if(live)this.engine.liveStart(r,Date.now());else this.engine.liveEnd(r,Date.now());});}
+  // 봇 계정이 DJ를 팔로우해 두면 DJ가 스푼 앱에서 봇을 고정 매니저로 바로 지정할 수 있습니다. (dj.follow 권한이 있을 때 한 번만)
+  async ensureFollow(room){
+    const r=this.store.load(room);if(!r||followDone(r.botFollow))return;
+    const row=this.store.db.prepare('SELECT data FROM tokens WHERE room=?').get(room);if(!row)return;
+    if(!hasScope(unseal(row.data,this.env.TOKEN_KEY),'dj.follow'))return;
+    const token=await this.access(room),res=await fetch(`${this.base}/v1/live/follow`,{method:'POST',headers:{Authorization:`Bearer ${token}`},signal:AbortSignal.timeout(10000)});
+    let body='';if(res.status!==204){try{body=(await res.text()).slice(0,500);}catch{}}
+    const status=followResult(res.status,body);
+    this.store.transaction(room,rr=>{rr.botFollow={status,at:Date.now()};});
+  }
   async pollListeners(room){
     try{
       const token=await this.access(room),listeners=[],seen=new Set();let cursor=null;

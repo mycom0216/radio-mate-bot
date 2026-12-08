@@ -6,12 +6,14 @@
 
 <div id="inapp-warning" class="connect-warning" hidden><strong>앱 안 브라우저에서는 스푼 로그인이 막힐 수 있어요.</strong><p>카카오톡·인스타그램 같은 앱 안에서 열렸어요. Chrome이나 Safari에서 열어 주세요.</p><div class="actions"><a id="inapp-open" class="primary" href="#">Chrome으로 열기</a><button id="inapp-copy" type="button">주소 복사</button></div></div>
 
-<ol class="connect-steps" aria-label="연결 순서"><li data-step="consent"><span>1</span>스푼 계정 동의</li><li data-step="live"><span>2</span>방송 켜기</li><li data-step="connected"><span>3</span>봇 자동 연결</li></ol>
+<ol class="connect-steps" aria-label="연결 순서"><li data-step="consent"><span>1</span>스푼 계정 동의</li><li data-step="live"><span>2</span>방송 켜기</li><li data-step="connected"><span>3</span>봇 자동 연결</li><li data-step="manager"><span>4</span>매니저 지정 (선택)</li></ol>
 
 <div id="connect-card" class="connect-card" data-phase="starting">
  <p id="invite-account" class="connect-state" role="status" aria-live="polite">연결 상태를 확인하고 있어요.</p>
  <p id="connect-hint" class="connect-hint" hidden></p>
  <p id="connect-meta" class="small"></p>
+ <p id="manager-tip" class="connect-hint" hidden></p>
+ <p class="small"><a href="/guide.pdf" target="_blank" rel="noopener">📘 봇 사용 가이드 (PDF) 열기</a></p>
 </div>
 
 <form id="connect-form" class="connect-form">
