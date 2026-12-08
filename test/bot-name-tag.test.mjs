@@ -24,7 +24,7 @@ test('!봇이름: 누구나 보기, DJ만 이름 바꾸기와 표시 켜기·끄
   assert.match(say('!봇이름'), /봇 이름은 메이트예요\. \(채팅 앞 이름 표시 꺼짐\)$/);
   assert.match(say('!봇이름 해킹봇'), /DJ만/);
   assert.match(say('!봇이름 공 백', 'a'), /2~12자/);
-  assert.match(say('!봇이름 별이봇', 'a'), /이제 제 이름은 별이봇예요! 채팅 앞에도 이름을 붙이려면 !봇이름 표시 on/);
+  assert.match(say('!봇이름 별이봇', 'a'), /이 방송에서 제 이름은 이제 별이봇예요! 채팅 앞에 \[별이봇\]을 붙여서 말할게요/);
   assert.match(say('!봇이름 표시 on', 'a'), /\[별이봇\]을 붙일게요/);
   const r = store.load('a');
   assert.equal(r.settings.chatName, '별이봇'); assert.equal(r.settings.botNameTag, true);

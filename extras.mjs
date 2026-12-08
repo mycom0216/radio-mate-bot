@@ -1,6 +1,7 @@
 import {defaultQuizQuestions} from './quiz.mjs';
+import {toneDefaults,validateTone} from './tone-training.mjs';
 import {calmMigration,openerJoinMigration,openerFasterMigration,chattyMigration} from './chat-level.mjs';
-export function extraDefaults(){return {botNameTag:false,chatRaceEnabled:true,chatRaceNotices:true,chatRaceRoulette:true,hitRunEnabled:false,hitRunMinutes:3,affinityNotices:true,listenRewards:true,listenMinutes:5,listenTickets:1,listenDailyCap:100,rps:false,dice:false,numberGuess:false,quiz:false,autoQuizEnabled:false,autoQuizMinutes:10,quizExp:50,quizTickets:1,quizExpChance:50,quizMinutes:30,quizQuestions:defaultQuizQuestions(),autoReplies:[],autoChatEnabled:false,autoChatMode:'sequential',autoChatMinutes:10,autoChatMessages:['방송에 오신 여러분, 반갑습니다! 명령어는 !도움말로 확인하세요.'],chatMode:'all',chatTalk:'lively',chatAllApplied:true,chatDjCall:true,chatDjAll:true,chatName:'메이트',chatPersona:'',chatOpenerEnabled:true,chatOpenerMinutes:1,chatOpenerJoin:true,chatLivelyApplied:true,chatCalmApplied:true,chatJoinApplied:true,chatFastApplied:true,chatChattyApplied:true};}
+export function extraDefaults(){return {...toneDefaults(),botNameTag:false,chatRaceEnabled:true,chatRaceNotices:true,chatRaceRoulette:true,hitRunEnabled:false,hitRunMinutes:3,affinityNotices:true,listenRewards:true,listenMinutes:5,listenTickets:1,listenDailyCap:100,rps:false,dice:false,numberGuess:false,quiz:false,autoQuizEnabled:false,autoQuizMinutes:10,quizExp:50,quizTickets:1,quizExpChance:50,quizMinutes:30,quizQuestions:defaultQuizQuestions(),autoReplies:[],autoChatEnabled:false,autoChatMode:'sequential',autoChatMinutes:10,autoChatMessages:['방송에 오신 여러분, 반갑습니다! 명령어는 !도움말로 확인하세요.'],chatMode:'all',chatTalk:'lively',chatAllApplied:true,chatDjCall:true,chatDjAll:true,chatName:'메이트',chatPersona:'',chatOpenerEnabled:true,chatOpenerMinutes:1,chatOpenerJoin:true,chatLivelyApplied:true,chatCalmApplied:true,chatJoinApplied:true,chatFastApplied:true,chatChattyApplied:true};}
 export function normalizeExtras(settings){
   // 이 기능이 생기기 전에 저장된 방은 한 번만 '모든 채팅에 대답'으로 바꿉니다. (이후에 DJ가 고른 방식은 그대로 유지)
   if(settings.chatAllApplied===undefined){if(settings.chatMode===undefined||settings.chatMode==='auto')settings.chatMode='all';settings.chatAllApplied=true;}
@@ -18,6 +19,7 @@ export function normalizeExtras(settings){
   chattyMigration(settings);
   const d=extraDefaults();for(const [key,value]of Object.entries(d))if(settings[key]===undefined)settings[key]=value;return settings;}
 export function validateExtras(s){
+  validateTone(s); // 말투 훈련 (예시·피할 말투)
   normalizeExtras(s);
   if(typeof s.botNameTag!=='boolean')throw Error('봇 이름 표시 설정은 ON/OFF 값이어야 합니다.');
   for(const key of ['chatRaceEnabled','chatRaceNotices','chatRaceRoulette'])if(typeof s[key]!=='boolean')throw Error('채팅 순위 설정은 ON/OFF 값이어야 합니다.');
