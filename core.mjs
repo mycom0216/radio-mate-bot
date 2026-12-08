@@ -8,6 +8,7 @@ import {touchQueue,applySongAction} from './song-queue.mjs';
 import {rewardListening} from './listening.mjs';
 import {recordLiveSlot,autoRegularSchedule,nextRegularBroadcast,untilText} from './regular-schedule.mjs';
 import {pickBalance,BALANCE_MINUTES} from './balance.mjs';
+import {parseGoal,setGoal,clearGoal,goalText,addGoalDonation} from './goal.mjs';
 import {noteChatter,parseRaffle,drawRaffle,raffleText,pickMenu} from './raffle.mjs';
 import {addStory,takeStory,cancelStory,storyPreview,storyCount,clearStories} from './stories.mjs';
 import {parseTimer,durationText,addTimer,timerList,cancelTimers,parseOffDay,addOffDay,removeOffDay,upcomingOffDays,offDayLabel,offDayNotice} from './dj-tools.mjs';
@@ -252,7 +253,7 @@ const pollText=poll=>`🗳 ${poll.title?`${poll.title} · `:''}${poll.options.ma
 const freshUser=(id,name,month)=>({id,name,month,exp:0,pt:0,tickets:0,attendance:'',daily:{day:'',fishExp:0,fishPt:0,oddPt:0,totalPt:0},bag:{},buffs:{},book:{},keeps:[],lastCommand:0});
 const n=x=>Number(x).toLocaleString('ko-KR');
 // 느낌표 뒤 첫 낱말이 이 목록에 있으면 진짜 명령어입니다. "!간호사"처럼 정답만 입력한 말과 구분하는 데 쓰며, 겹치면 명령어가 우선입니다.
-const KNOWN_COMMANDS=['추첨','뭐먹지','메뉴추천','밸런스','밸런스게임','사연','익명사연','타이머','휴방','방문','생일','다음방송','정규시간','채팅방','전국날씨','날씨','맛집','카페','채팅','대화','내정보','출석','낚시','홀','짝','홀짝','복권','랭킹','랭킹조회','애청랭킹','경험치랭킹','애청지수','애청온도','온도','라디오메이트','봇호출','랭크','랭크조회','랭킹등록','랭크등록','초이스','초이스조회','초이스안내','초이스등급','초이스기준','방송기록','신청곡','신청취소','신청곡취소','신청곡목록','현재곡','다음곡','이전곡','재생','멈춤','삭제','도감','아이템','가방','버프','킵','룰렛','가위바위보','묵찌빠','주사위','숫자맞히기','퀴즈','정답','보이스카드','운세','방송시간','출석랭킹','내순번','순번','투표','방송요약','스푼','도움말','공지','낚시정보'];
+const KNOWN_COMMANDS=['목표','추첨','뭐먹지','메뉴추천','밸런스','밸런스게임','사연','익명사연','타이머','휴방','방문','생일','다음방송','정규시간','채팅방','전국날씨','날씨','맛집','카페','채팅','대화','내정보','출석','낚시','홀','짝','홀짝','복권','랭킹','랭킹조회','애청랭킹','경험치랭킹','애청지수','애청온도','온도','라디오메이트','봇호출','랭크','랭크조회','랭킹등록','랭크등록','초이스','초이스조회','초이스안내','초이스등급','초이스기준','방송기록','신청곡','신청취소','신청곡취소','신청곡목록','현재곡','다음곡','이전곡','재생','멈춤','삭제','도감','아이템','가방','버프','킵','룰렛','가위바위보','묵찌빠','주사위','숫자맞히기','퀴즈','정답','보이스카드','운세','방송시간','출석랭킹','내순번','순번','투표','방송요약','스푼','도움말','공지','낚시정보'];
 // 여러 낱말로 된 명령도 퀴즈 정답보다 먼저 인식합니다.
 KNOWN_COMMANDS.push('메뉴판','전체','전체애청지수');
 // DJ 상태(자리비움·화장실 등)입니다. DJ가 '!화장실'처럼 바로가기로 정하고, 청취자가 같은 말을 입력하면 지금 상태를 알려 줍니다.
@@ -886,6 +887,15 @@ export class Engine {
       for(const o of mine.slice(0,3))parts.push(`${o.i+1}번째(앞에 ${o.i}곡) ${[...o.x.title].slice(0,30).join('')}`);
       return answer(`🎵 ${parts.join(' · ')}${mine.length>3?` 외 ${mine.length-3}곡`:''} / 전체 대기 ${r.songs.length}곡`);
     }
+    // !목표 → 스푼 목표 진행 상황 · DJ: !목표 1000 이름 / !목표 끝
+    if(cmd==='목표'){
+      if(!arg)return answer(goalText(r.spoonGoal));
+      if(!dj)fail('스푼 목표는 DJ가 정해요. 진행 상황은 !목표 로 볼 수 있어요.');
+      if(/^(끝|종료|지우기|취소)$/u.test(arg)){const old=clearGoal(r);if(!old)fail('진행 중인 스푼 목표가 없어요.');return answer(`스푼 목표를 마쳤어요. 최종 ${goalText(old).replace(/^🎯 /u,'')}`);}
+      const goal=setGoal(r,rule(()=>parseGoal(arg)),now);
+      this.store.log(r.id,e.user.id,'spoon-goal',{target:goal.target},now);
+      return answer(`${goalText(goal)} · 지금부터 들어오는 후원을 모을게요!`);
+    }
     // DJ: !추첨 [명] [분] → 최근 채팅한 청취자 중 무작위 당첨자
     if(cmd==='추첨'){
       if(!dj)fail('추첨은 DJ만 할 수 있어요.');
@@ -1233,7 +1243,10 @@ ${top===0?'참여한 사람이 없어요.':winners.length>1?`동점: ${winners.m
     const reward=[this.donationLevelUp(roomId,event).text,this.donationDonorTickets(roomId,event).text].filter(Boolean).join('\n');
     if(reward)messages.push({key:'donation-reward:'+hash,text:reward});
     // 큰 후원이면 등록된 모든 청취자에게 복권을 지급합니다. (설정에서 켠 경우에만)
-    this.store.transaction(roomId,rr=>tallyDonation(rr,hash,Number(data.amount),data.user,this.now()));
+    let goalNotice=null;
+    this.store.transaction(roomId,rr=>{tallyDonation(rr,hash,Number(data.amount),data.user,this.now());goalNotice=addGoalDonation(rr,hash,Number(data.amount),data.user);});
+    // 스푼 목표(!목표)의 절반·달성 알림
+    if(goalNotice)messages.push({key:'goal:'+hash,text:goalNotice});
     const bonus=this.donationTicketsToAll(roomId,event);
     if(bonus.text)messages.push({key:'donation-tickets:'+hash,text:bonus.text});
     // 이 후원으로 팀 대결의 승부가 났다면 결과 발표를 맨 끝에 붙입니다.
