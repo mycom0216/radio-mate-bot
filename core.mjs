@@ -7,6 +7,7 @@ import {DEFAULT_CHARGE_NOTICE,LEGACY_CHARGE_NOTICE,spoonChargeReply} from './pub
 import {touchQueue,applySongAction} from './song-queue.mjs';
 import {rewardListening} from './listening.mjs';
 import {recordLiveSlot,autoRegularSchedule,nextRegularBroadcast,untilText} from './regular-schedule.mjs';
+import {addStory,takeStory,cancelStory,storyPreview,storyCount,clearStories} from './stories.mjs';
 import {parseTimer,durationText,addTimer,timerList,cancelTimers,parseOffDay,addOffDay,removeOffDay,upcomingOffDays,offDayLabel,offDayNotice} from './dj-tools.mjs';
 import {recordVisit,welcomeText,visitSummary} from './visits.mjs';
 import {parseBirthday,birthdayLabel,setBirthday,birthdayGreeting,birthdaysToday} from './birthday.mjs';
@@ -249,7 +250,7 @@ const pollText=poll=>`🗳 ${poll.options.map((o,i)=>`${i+1}.${o.text} ${o.votes
 const freshUser=(id,name,month)=>({id,name,month,exp:0,pt:0,tickets:0,attendance:'',daily:{day:'',fishExp:0,fishPt:0,oddPt:0,totalPt:0},bag:{},buffs:{},book:{},keeps:[],lastCommand:0});
 const n=x=>Number(x).toLocaleString('ko-KR');
 // 느낌표 뒤 첫 낱말이 이 목록에 있으면 진짜 명령어입니다. "!간호사"처럼 정답만 입력한 말과 구분하는 데 쓰며, 겹치면 명령어가 우선입니다.
-const KNOWN_COMMANDS=['타이머','휴방','방문','생일','다음방송','정규시간','채팅방','전국날씨','날씨','맛집','카페','채팅','대화','내정보','출석','낚시','홀','짝','홀짝','복권','랭킹','랭킹조회','애청랭킹','경험치랭킹','애청지수','애청온도','온도','라디오메이트','봇호출','랭크','랭크조회','랭킹등록','랭크등록','초이스','초이스조회','초이스안내','초이스등급','초이스기준','방송기록','신청곡','신청취소','신청곡취소','신청곡목록','현재곡','다음곡','이전곡','재생','멈춤','삭제','도감','아이템','가방','버프','킵','룰렛','가위바위보','묵찌빠','주사위','숫자맞히기','퀴즈','정답','보이스카드','운세','방송시간','출석랭킹','내순번','순번','투표','방송요약','스푼','도움말','공지','낚시정보'];
+const KNOWN_COMMANDS=['사연','익명사연','타이머','휴방','방문','생일','다음방송','정규시간','채팅방','전국날씨','날씨','맛집','카페','채팅','대화','내정보','출석','낚시','홀','짝','홀짝','복권','랭킹','랭킹조회','애청랭킹','경험치랭킹','애청지수','애청온도','온도','라디오메이트','봇호출','랭크','랭크조회','랭킹등록','랭크등록','초이스','초이스조회','초이스안내','초이스등급','초이스기준','방송기록','신청곡','신청취소','신청곡취소','신청곡목록','현재곡','다음곡','이전곡','재생','멈춤','삭제','도감','아이템','가방','버프','킵','룰렛','가위바위보','묵찌빠','주사위','숫자맞히기','퀴즈','정답','보이스카드','운세','방송시간','출석랭킹','내순번','순번','투표','방송요약','스푼','도움말','공지','낚시정보'];
 // 여러 낱말로 된 명령도 퀴즈 정답보다 먼저 인식합니다.
 KNOWN_COMMANDS.push('메뉴판','전체','전체애청지수');
 // DJ 상태(자리비움·화장실 등)입니다. DJ가 '!화장실'처럼 바로가기로 정하고, 청취자가 같은 말을 입력하면 지금 상태를 알려 줍니다.
@@ -846,6 +847,23 @@ export class Engine {
       return answer(`⏰ ${durationText(parsed.ms)} 타이머 시작!${timer.memo?` (${timer.memo})`:''} 시간이 되면 알려 드릴게요.`);
     }
     // DJ: !휴방 12-10 / !휴방 내일 → 휴방일 등록 · !휴방 취소 12-10 · 누구나 !휴방 → 앞으로의 휴방일
+    // 사연함 · 청취자: !사연 내용 / !익명사연 내용 / !사연 취소 / !사연(대기 수)
+    //        DJ: !사연 → 가장 오래된 사연을 채팅에 띄움 / !사연 목록 / !사연 비우기
+    if(cmd==='사연'||cmd==='익명사연'){
+      const sub=cmd==='사연'?bits[0]:'';
+      if(dj){
+        if(cmd==='익명사연'||(arg&&!['목록','비우기'].includes(sub)))fail('DJ는 !사연 으로 다음 사연을 읽어요. (!사연 목록 · !사연 비우기)');
+        if(sub==='목록')return answer(storyPreview(r));
+        if(sub==='비우기'){const n=clearStories(r);return answer(n?`사연 ${n}개를 비웠어요.`:'비울 사연이 없어요.');}
+        const text=takeStory(r);if(text)this.store.log(r.id,e.user.id,'story-read',{},now);
+        return answer(text||'대기 중인 사연이 없어요. 청취자가 !사연 내용 으로 보낼 수 있어요.');
+      }
+      if(!arg){const n=storyCount(r);return answer(`📮 사연함${n?`에 ${n}개가 기다리고 있어요`:'이 비어 있어요'}. 보내기: !사연 내용 · 이름 없이: !익명사연 내용`);}
+      if(sub==='취소'&&bits.length===1)return answer(cancelStory(r,e.user)?'보낸 사연을 취소했어요.':'취소할 사연이 없어요.');
+      const order=rule(()=>addStory(r,e.user,arg,{anon:cmd==='익명사연',id:e.id||String(now),now}));
+      this.store.log(r.id,e.user.id,'story',{anon:cmd==='익명사연'},now);
+      return answer(`📮 ${cmd==='익명사연'?'익명 ':''}사연이 접수됐어요! (대기 ${order}번째) DJ가 곧 읽어 줄 거예요.`);
+    }
     if(cmd==='휴방'){
       if(!arg){const list=upcomingOffDays(r,now);return answer(list.length?`🌙 휴방 예정: ${list.slice(0,10).map(offDayLabel).join(', ')}`:'예정된 휴방일이 없어요.');}
       if(!dj)fail('휴방일은 DJ만 등록할 수 있어요. 예정된 휴방일은 !휴방 으로 볼 수 있어요.');
