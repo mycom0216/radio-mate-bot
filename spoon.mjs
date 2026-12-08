@@ -127,6 +127,8 @@ export class Spoon {
       if((this.sendEpochs.get(room)||0)!==epoch||!this.store.load(room)?.live)return {kind:'deferred'};
       if(openerCreated!==undefined&&!this.engine.conversation.canDeliverOpener(this.store.load(room),openerCreated,Date.now()))return {kind:'cancelled'};
       const res=await fetch(`${this.base}/v1/live/chat`,{method:'POST',headers:{Authorization:`Bearer ${token}`,'Content-Type':'application/json'},body:JSON.stringify({message:clipped}),signal:AbortSignal.timeout(10000)});
+      // 응답 간격은 스푼에 실제로 도착한 때부터 셉니다. (보내기 시작한 때부터 세면, PC가 느려 앞 전송이 오래 걸릴 때 다음 메시지가 1초도 안 돼 붙어서 도착함)
+      if((this.sendTimes.get(room)||0)===now)this.sendTimes.set(room,Date.now());
       if(!res.ok)this.store.log(room,'system','chat-send-failed',{status:res.status});return {kind:res.ok?'sent':res.status===429?'retry':res.status>=500?'ambiguous':'failed'};
     }catch{if((this.sendEpochs.get(room)||0)===epoch)this.store.log(room,'system','chat-send-failed',{reason:'connection-or-authentication'});return {kind:'ambiguous'};}
   }

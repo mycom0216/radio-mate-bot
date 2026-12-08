@@ -141,6 +141,7 @@ test('chat mode is respected: off is silent, call answers only when called, quie
  assert.equal((await call.say('안녕하세요')).text,null);assert.equal(call.calls.converse.length,0);
  call.advance(10000);assert.equal((await call.say('봄이야 안녕')).text,'네, 들었어요!');assert.equal(call.calls.converse[0].context.botName,'봄이');
  const quiet=chatRoom({quiet:true});assert.equal((await quiet.say('안녕하세요')).text,null);assert.equal(quiet.calls.converse.length,0);
+ quiet.advance(10000);assert.equal((await quiet.say('메이트야 안녕')).text,'네, 들었어요!','조용 모드에서도 이름을 부르면 대답');
 });
 test('keyword auto-replies and commands keep priority over free talk',async()=>{
  const t=chatRoom({autoReplies:[{id:'hi',keyword:'안녕',match:'contains',text:'키워드 응답 {name}',enabled:true,cooldown:60}]});

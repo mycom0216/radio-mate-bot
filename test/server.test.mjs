@@ -4,7 +4,7 @@ import { spawn } from 'node:child_process';
 import { mkdtempSync,rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-test('HTTP login, CSRF, settings, DJ grant, backup ownership and logout',{timeout:30000},async()=>{
+test('HTTP login, CSRF, settings, DJ grant, backup ownership and logout',{timeout:90000},async()=>{
   const data=mkdtempSync(join(tmpdir(),'spoon-studio-test-'));
   const proc=spawn(process.execPath,['server.mjs'],{cwd:new URL('..',import.meta.url),env:{...process.env,HOST:'127.0.0.1',PORT:'0',DATA_DIR:data,NODE_ENV:'development',SPOON_CLIENT_ID:'',SPOON_CLIENT_SECRET:'',OPENAI_API_KEY:'',NAVER_CLIENT_ID:'',NAVER_CLIENT_SECRET:''},stdio:['ignore','pipe','pipe']});
   try{

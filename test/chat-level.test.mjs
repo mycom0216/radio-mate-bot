@@ -129,3 +129,30 @@ test('봇 이름 설정이 "메이트"여도 스푼 계정 이름처럼 "라봇�
   for (const [i, text] of ['라봇아 뭐해', '라봇이 안녕', '라봇이야 심심해', '이은봇님 노래 추천해 줘', '라봇아'].entries()) assert.equal(plan(text, 'u' + i)?.trigger, 'call', text);
   for (const [i, text] of ['로봇이 청소해 줬어요', '청소로봇이 고장났어', '오늘 산책했어요'].entries()) assert.equal(plan(text, 'x' + i), null, text);
 });
+
+test('조용 모드여도 봇을 직접 부르면 대답하고, 평범한 말·인사에는 끼어들지 않습니다', () => {
+  const conversation = new Conversation({ int: a => a }); const now = Date.parse('2026-12-08T12:00:00Z');
+  const settings = { ...defaults(), quiet: true };
+  const plan = (message, user) => conversation.plan({ roomId: 'r', event: { user: { id: user, nickname: '민수' }, message }, settings, now, isRegion: () => false });
+  assert.equal(plan('라봇아 뭐해', 'u1')?.trigger, 'call');
+  assert.equal(plan('메이트야 안녕', 'u2')?.trigger, 'call');
+  assert.equal(plan('안녕하세요', 'u3'), null, '인사에는 끼어들지 않음');
+  assert.equal(plan('서울 날씨 어때?', 'u4'), null, '부르지 않은 질문에도 끼어들지 않음');
+});
+
+test('!봇상태: 대화 중인지, 아니면 왜 조용한지와 켜는 방법을 알려 줍니다', async () => {
+  const { botStatusText } = await import('../chat-level.mjs');
+  const ok = botStatusText({ ...defaults(), chatName: '메이트' });
+  assert.match(ok, /봇 상태: 수다 조용히 · 대화 자유 대화 · 먼저 말 걸기 5분마다 · 조용 모드 OFF · 부르는 말: 메이트아 · 봇아$/);
+  assert.match(botStatusText({ ...defaults(), quiet: true }, { dj: true }), /먼저 말 걸기 꺼짐 .*⚠ 조용 모드라 부를 때만 대답해요 \(끄기: !조용 off\)/);
+  assert.match(botStatusText({ ...defaults(), chatMode: 'off' }), /⚠ 명령어에만 대답해요$/, '청취자에게는 켜는 법을 숨김');
+  assert.match(botStatusText({ ...defaults(), chatMode: 'off' }, { dj: true }), /켜기: !봇수다 조용/);
+  assert.match(botStatusText({ ...defaults(), botOff: true }), /봇이 꺼져 있어요/);
+  for (const s of [{ ...defaults(), quiet: true, chatName: '가'.repeat(12) }]) assert.ok(botStatusText(s, { dj: true }).length <= 200);
+  const store = new Store(); let time = Date.parse('2026-12-08T12:00:00Z'), seq = 0;
+  const engine = new Engine(store, { now: () => time, int: a => a }); store.create('a', 'A');
+  store.transaction('a', r => { r.settings.quiet = true; });
+  const say = (message, user = 'fan') => { time += 21000; return engine.handle('a', { id: 'm' + (++seq), user: { id: user, nickname: user === 'a' ? 'DJ' : '하늘' }, message, isDj: user === 'a' }).text; };
+  assert.match(say('!봇상태'), /조용 모드 ON/, '조용 모드에서도 상태는 알려 줌');
+  assert.match(say('!봇상태', 'a'), /끄기: !조용 off/);
+});
