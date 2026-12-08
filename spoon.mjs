@@ -177,6 +177,7 @@ export class Spoon {
               }
             }else if(f.event==='presence'){
               this.engine.recordSpoonTemperature(room,f.data);
+              try{this.engine.trackJoin(room,{...f.data.user,isManager:f.data.isManager===true},Date.now());}catch{}
               const birthday=this.queueBirthday(room,f.data.user);
               // 방문은 입장 인사보다 먼저, noteSeen보다도 먼저 기록해야 오늘 첫 입장인지·처음 보는 청취자인지 알 수 있습니다.
               let welcome=null;try{welcome=this.engine.visit(room,f.data.user,Date.now());}catch{}
@@ -228,7 +229,7 @@ export class Spoon {
     if(this.ticking)return;this.ticking=true;
     try{for(const id of this.store.ids()){try{ // 한 방의 오류가 뒤따르는 다른 방의 처리를 막지 않도록 방마다 격리합니다.
       const listeningRoom=this.store.load(id);if(!listeningRoom)continue;const pollKey='listeners:'+id;
-      if(this.configured()&&listeningRoom.live&&listeningRoom.settings.listenRewards&&Date.now()-(this.timers.get(pollKey)||0)>=60000){this.timers.set(pollKey,Date.now());await this.pollListeners(id);}
+      if(this.configured()&&listeningRoom.live&&(listeningRoom.settings.listenRewards||listeningRoom.settings.hitRunEnabled)&&Date.now()-(this.timers.get(pollKey)||0)>=60000){this.timers.set(pollKey,Date.now());await this.pollListeners(id);}
       let notice=null,isIntro=false,autoChat=null,announcement=null,quiz=null;
       this.store.transaction(id,r=>{
         this.engine.reset(r);

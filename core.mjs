@@ -11,6 +11,7 @@ import {pickBalance,BALANCE_MINUTES} from './balance.mjs';
 import {compliment,joke} from './cheer.mjs';
 import {startChain,chainStatus,stopChain,playChain,finishIdle} from './word-chain.mjs';
 import {parseGoal,setGoal,clearGoal,goalText,addGoalDonation} from './goal.mjs';
+import {trackJoin,noteGreeting,checkLeavers} from './hit-run.mjs';
 import {noteChatter,parseRaffle,drawRaffle,raffleText,pickMenu} from './raffle.mjs';
 import {addStory,takeStory,cancelStory,storyPreview,storyCount,clearStories} from './stories.mjs';
 import {parseTimer,durationText,addTimer,timerList,cancelTimers,parseOffDay,addOffDay,removeOffDay,upcomingOffDays,offDayLabel,offDayNotice} from './dj-tools.mjs';
@@ -334,8 +335,10 @@ export class Engine {
     if(result.stopped)r.playbackControl={id:randomUUID(),action:'pause',time:now};
     this.store.log(r.id,event.user.id,'song-delete-command',{input,scope:scope||'context',result:result.text},now);r.lastResponse=now;return {text:result.text};
   }
+  // 인사 없이 나간 청취자 기록(설정에서 켠 경우): 입장 이벤트를 받으면 기다리기 시작합니다.
+  trackJoin(room,user,now=this.now()){return this.store.transaction(room,r=>trackJoin(r,user,now));}
   listenerSnapshot(room,listeners,now=this.now()){
-    this.store.transaction(room,r=>{this.reset(r);const rewards=rewardListening(r,listeners,now,(id,name)=>freshUser(id,name,dates(now).month));for(const reward of rewards)this.store.log(room,reward.user,'listening-reward',reward,now);
+    this.store.transaction(room,r=>{this.reset(r);checkLeavers(r,listeners,now);const rewards=rewardListening(r,listeners,now,(id,name)=>freshUser(id,name,dates(now).month));for(const reward of rewards)this.store.log(room,reward.user,'listening-reward',reward,now);
       const notices=collectAffinityNotices(r,now),header='라디오메이트 자체 애청지수 상승',footer='※ 스푼 공식 애청온도와 별개';let lines=[],batch=0;
       const flush=()=>{if(lines.length)new Outbox(this.store).enqueue(room,'affinity-notice:'+now+':'+batch++,[header,...lines,footer].join('\n'),now);lines=[];};
       for(const notice of notices){const line=[...notice.name].slice(0,14).join('')+'님 +'+notice.gain+'점 → '+notice.total+'점';if([header,...lines,line,footer].join('\n').length>200)flush();lines.push(line);this.store.log(room,notice.user,'affinity-notice',{gain:notice.gain,total:notice.total},now);}flush();r.listeningStatus='청취자 목록 확인 중 · 1분 간격으로 접속 시간을 추정합니다.';});
@@ -556,7 +559,7 @@ export class Engine {
         if(String(event.message||'').trim()&&creditChat(r,actor,now))this.store.log(r.id,actor.id,'affinity-chat',{points:5},now);
       }
       // !추첨 후보: 최근에 채팅한 청취자 (DJ 제외)
-      if(event.isDj!==true&&String(event.user?.id)!==String(roomId)&&String(event.message||'').trim())noteChatter(r,{id:event.user?.id,name:event.user?.nickname},now);
+      if(event.isDj!==true&&String(event.user?.id)!==String(roomId)&&String(event.message||'').trim()){noteChatter(r,{id:event.user?.id,name:event.user?.nickname},now);noteGreeting(r,event.user?.id);}
       let result;const checkpoint=JSON.stringify(r);
       this.store.db.exec('SAVEPOINT command_effects');
       // 명령어 없이 입력한 정답은 트랜잭션 안에서 한 번 더 확인합니다(동시에 정답이 들어와 이미 끝난 문제라면 오류 문구 없이 조용히 넘어갑니다).
