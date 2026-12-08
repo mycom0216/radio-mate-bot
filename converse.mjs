@@ -25,7 +25,13 @@ const OPENERS=[
  '오늘 하루에 웃었던 순간이 있었나요? 작은 이야기라도 좋아요.',
  'DJ님, 요즘 방송에서 듣고 싶은 신청곡이 있어요?',
  '여러분, 지금 방송 들으면서 뭐 하고 계세요?',
- '오늘을 노래 제목 하나로 표현한다면 뭐가 어울릴까요?'
+ '오늘을 노래 제목 하나로 표현한다면 뭐가 어울릴까요?',
+ '다들 저녁은 챙겨 드셨어요? 뭐 드셨는지 궁금해요 ㅎㅎ',
+ '요즘 빠져 있는 거 하나씩 얘기해 줄래요? 드라마, 게임, 음식 뭐든 좋아요!',
+ 'DJ님, 오늘 방송에서 꼭 하고 싶은 이야기 있어요?',
+ '지금 듣고 계신 분들 손 들어 주세요 🙋 오늘 몇 분이나 계신지 궁금해요!',
+ '오늘 하루 고생 많으셨어요! 다들 한마디씩 남겨 주세요 ㅎㅎ',
+ '여러분은 스트레스 받을 때 어떤 노래 들어요?'
 ];
 
 // 최근에 채팅한 청취자를 이름으로 불러 말을 거는 문구입니다. {name}은 닉네임으로 바뀝니다.
@@ -35,7 +41,13 @@ const PERSONAL_OPENERS=[
  '{name}님, 요즘 자주 듣는 노래 있어요? 신청곡으로 들려줘요 ♡',
  '{name}님 아직 계시죠? 오늘 방송 분위기 어때요?',
  '{name}님, 오늘 맛있는 거 먹었어요?',
- '{name}님, DJ님한테 궁금한 거 있으면 지금 물어봐요 ㅎㅎ'
+ '{name}님, DJ님한테 궁금한 거 있으면 지금 물어봐요 ㅎㅎ',
+ '{name}님, 오늘 방송 어떤 곡이 제일 좋았어요?',
+ '{name}님은 주말에 보통 뭐 하면서 쉬어요?',
+ '{name}님 반가워요! 오늘 기분은 몇 점이에요? 10점 만점에 ㅎㅎ',
+ '{name}님, 요즘 재밌게 본 거 있으면 추천해 줘요!',
+ '{name}님, 지금 그 얘기 저도 궁금해요 ㅎㅎ 저도 껴도 돼요?',
+ '{name}님, DJ님 목소리 오늘 어때요? 저는 좋은 것 같아요 ♡'
 ];
 export const SPEAKER_MS=900000; // 15분 안에 채팅한 청취자만 이름으로 부릅니다.
 const canOpen=settings=>settings?.chatOpenerEnabled&&settings.chatMode!=='off'&&!settings.quiet;
@@ -175,8 +187,10 @@ export class Conversation{
   this.speakers.set(room,list);if(this.speakers.size>500)this.speakers.delete(this.speakers.keys().next().value);
  }
  // 이름으로 말을 걸 청취자: 봇과 대화한 사람 → 최근에 말한 사람 순. 바로 전에 부른 사람은 다른 사람이 있으면 건너뜁니다.
- pickSpeaker(room,now,last=''){
-  const list=[...(this.speakers.get(room)||new Map()).entries()].filter(([,v])=>now-v.at<=SPEAKER_MS).sort((a,b)=>(b[1].talked-a[1].talked)||(b[1].at-a[1].at));
+ // newcomer=true(채팅은 활발한데 봇과는 얘기하지 않을 때)면 아직 봇과 대화하지 않은 사람을 먼저 부릅니다.
+ pickSpeaker(room,now,last='',{newcomer=false}={}){
+  const order=newcomer?-1:1;
+  const list=[...(this.speakers.get(room)||new Map()).entries()].filter(([,v])=>now-v.at<=SPEAKER_MS).sort((a,b)=>order*(b[1].talked-a[1].talked)||(b[1].at-a[1].at));
   const pick=list.find(([id])=>id!==last)||list[0];return pick?{id:pick[0],name:pick[1].name}:null;
  }
  openerState(room,now){
@@ -185,13 +199,25 @@ export class Conversation{
  }
  noteActivity(room,now){this.openerState(room,now).lastActivity=now;}
  resetOpener(room){this.openers.delete(room);}
+ // 봇이 먼저 말을 거는 때는 두 가지입니다. (둘 다 설정한 간격마다 최대 한 번)
+ //  1) 채팅이 간격 동안 조용할 때 → 방 전체에 거는 말과 최근 채팅한 사람을 이름으로 부르는 말을 번갈아
+ //  2) 채팅은 오가는데 봇이 간격 동안 아무 말도 안 했을 때(아무도 봇에게 말을 걸지 않음) → 최근 채팅한 청취자를 이름으로 불러 대화에 끼어듦
  takeOpener(room,now){
   if(!room.live||!canOpen(room.settings))return null;
   const state=this.openerState(room.id,now),interval=room.settings.chatOpenerMinutes*60000;
-  if(now-state.lastActivity<interval||now<state.nextAt)return null;
-  // 방 전체에 거는 말과 최근 채팅한 사람을 이름으로 부르는 말을 번갈아 합니다.
-  state.personal=!state.personal;
-  const who=state.personal?this.pickSpeaker(room.id,now,state.lastSpeaker):null;
+  if(now<state.nextAt)return null;
+  const quiet=now-state.lastActivity>=interval,botSilent=now-(Number(room.lastResponse)||0)>=interval;
+  let who=null;
+  if(quiet){
+   state.personal=!state.personal;
+   who=state.personal?this.pickSpeaker(room.id,now,state.lastSpeaker):null;
+   state.busyAt=null;
+  }else{
+   if(!botSilent)return null;
+   who=this.pickSpeaker(room.id,now,state.lastSpeaker,{newcomer:true});
+   if(!who)return null;
+   state.busyAt=now; // 채팅 중에 끼어드는 말은 누가 채팅해도 취소하지 않습니다.
+  }
   let text;
   if(who){state.lastSpeaker=who.id;state.personalIndex=((state.personalIndex??this.int(0,PERSONAL_OPENERS.length-1))+1)%PERSONAL_OPENERS.length;text=PERSONAL_OPENERS[state.personalIndex].replaceAll('{name}',who.name);}
   else{text=OPENERS[state.index];state.index=(state.index+1)%OPENERS.length;}
@@ -200,7 +226,7 @@ export class Conversation{
  }
  canDeliverOpener(room,created,now){
   const state=this.openers.get(room?.id);
-  return !!(room?.live&&canOpen(room.settings)&&state&&state.lastActivity<created&&now-created<30000);
+  return !!(room?.live&&canOpen(room.settings)&&state&&(state.busyAt===created||state.lastActivity<created)&&now-created<30000);
  }
  openerDelivered(room,text,now){
   const state=this.openers.get(room);if(state)state.prompt={text,expires:now+90000};

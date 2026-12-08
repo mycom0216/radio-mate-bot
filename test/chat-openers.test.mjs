@@ -69,3 +69,43 @@ test('opener settings default to on every 3 minutes and accept a bounded idle in
  assert.equal(settings.chatOpenerMinutes,3);
  assert.throws(()=>validateSettings({...settings,chatOpenerMinutes:1}),/2~30/);
 });
+
+test('in a busy chat where nobody talks to the bot, it calls a recent listener by name and is not cancelled by chatter',async t=>{
+ const store=new Store();t.after(()=>store.db.close());
+ let now=Date.UTC(2026,11,8,12);
+ t.mock.method(Date,'now',()=>now);
+ const engine=new Engine(store,{now:()=>now,int:min=>min}),spoon=new Spoon(store,engine,{});
+ const sent=[];
+ spoon.sendDetailed=async(id,text)=>{sent.push(text);return {kind:'sent'};};
+ store.create('dj','방송');
+ store.transaction('dj',r=>Object.assign(r.settings,{chatOpenerEnabled:true,chatOpenerMinutes:2,chatMode:'all',quiet:false,introEnabled:false}));
+ spoon.setLive('dj',true);
+ const conv=engine.conversation;
+ const chatter=()=>{conv.noteActivity('dj',now);conv.noteSpeaker('dj','fan','하늘',now);};
+ const tick=async()=>{await spoon.tick();await new Promise(resolve=>setImmediate(resolve));};
+ store.transaction('dj',r=>{r.lastResponse=now;});
+ // 채팅은 30초마다 계속 오가지만 봇은 말이 없음
+ for(let i=0;i<3;i++){now+=30_000;chatter();await tick();}
+ assert.equal(sent.length,0,'봇이 말한 지 2분이 안 됐으면 기다림');
+ now+=30_000;chatter();await tick();
+ assert.equal(sent.length,1);
+ assert.match(sent[0],/^하늘님/);
+ // 봇이 방금 말했으니 2분 동안은 다시 끼어들지 않음
+ for(let i=0;i<3;i++){now+=30_000;chatter();await tick();}
+ assert.equal(sent.length,1);
+ // 봇이 누군가에게 답하고 있으면(최근 응답) 끼어들지 않음
+ now+=30_000;chatter();store.transaction('dj',r=>{r.lastResponse=now-10_000;});await tick();
+ assert.equal(sent.length,1);
+});
+
+test('busy-chat opener needs someone to call: with only the DJ chatting it waits for a quiet chat',()=>{
+ const store=new Store();
+ try{
+  const engine=new Engine(store,{int:min=>min});let now=Date.UTC(2026,11,8,12);
+  const room={id:'dj',live:true,lastResponse:0,settings:{chatOpenerEnabled:true,chatOpenerMinutes:2,chatMode:'all',quiet:false}};
+  const conv=engine.conversation;
+  conv.noteActivity('dj',now);
+  now+=60_000;conv.noteActivity('dj',now);
+  assert.equal(conv.takeOpener(room,now),null);
+ }finally{store.db.close();}
+});
