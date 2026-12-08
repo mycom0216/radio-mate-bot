@@ -6,6 +6,7 @@ import {travelKinds,travelQuery,travelPrompt} from './travel.mjs';
 import {DEFAULT_CHARGE_NOTICE,LEGACY_CHARGE_NOTICE,spoonChargeReply} from './public/spoon-charge.mjs';
 import {touchQueue,applySongAction} from './song-queue.mjs';
 import {rewardListening} from './listening.mjs';
+import {recordLiveSlot,autoRegularSchedule} from './regular-schedule.mjs';
 import {parseTicketGrant,resolveTarget,cleanAccountAlias,userTag} from './targets.mjs';
 import {deleteSongCommand} from './song-deletion.mjs';
 import {affinityScore,affinityRank,creditChat,collectAffinityNotices} from './public/affinity.mjs';
@@ -583,7 +584,7 @@ export class Engine {
       if(s.botOff)return {text:null,suppressed:'bot-off'};
       fail('DJ 전용 명령어입니다.');
     }
-    if(!text.startsWith('!')&&asksRegularSchedule(text)){r.lastResponse=now;return {text:this.regularScheduleReply(r,false)};}
+    if(!text.startsWith('!')&&asksRegularSchedule(text)){r.lastResponse=now;return {text:this.regularScheduleReply(r,false,now)};}
     if(preparedLottery?.natural)return this.naturalCommand(r,e,now,preparedLottery);
     if(!text.startsWith('!')&&!request){
       if(e.isDj&&r.songDeletePrompt?.actor===e.user?.id){
@@ -870,7 +871,7 @@ ${top===0?'참여한 사람이 없어요.':winners.length>1?`동점: ${winners.m
         return answer(value?`정규시간을 등록했어요 📅 ${value}`:'정규시간을 지웠어요.');
       }
       if(arg)fail('사용법: !정규시간 (DJ: !정규시간 설정 시간 / !정규시간 지우기)');
-      return answer(this.regularScheduleReply(r,dj));
+      return answer(this.regularScheduleReply(r,dj,now));
     }
     if(cmd==='방송시간'){if(arg)fail('사용법: !방송시간');return answer(this.broadcastTimeReply(r,now));}
     if(cmd==='출석랭킹'){
@@ -1262,6 +1263,7 @@ ${top===0?'참여한 사람이 없어요.':winners.length>1?`동점: ${winners.m
   // 달을 넘겨도 시작한 달로 셉니다. (예: 1월 31일 23:50 시작 ~ 2월 1일 00:10 종료 → 1월 31일 20분)
   addLiveMinutes(r,start,end){
     if(!(end-start>=300000))return;
+    recordLiveSlot(r,start,end); // 정규시간 자동 계산용 (시작·끝 시각, 최근 5주)
     r.liveStats??={};
     const day=dates(start).day,bucket=(r.liveStats[day.slice(0,7)]??={days:{}});
     bucket.days[day]=(bucket.days[day]||0)+(end-start)/60000;
@@ -1276,10 +1278,13 @@ ${top===0?'참여한 사람이 없어요.':winners.length>1?`동점: ${winners.m
   }
   // !방송시간: 지금 방송 중인지, 이번 방송·오늘·이번 달 방송 시간을 알려 줍니다. 봇이 연결된 동안만 세는 참고용 값이며,
   // 오늘 값은 오늘(한국 시간) 시작한 방송만 더합니다(5분 미만 방송은 집계에서 제외).
-  regularScheduleReply(r,dj=false){
+  // DJ가 직접 정한 정규시간이 있으면 그것을, 없으면 최근 4주 방송 기록으로 자동 계산한 시간을 알려 줍니다.
+  regularScheduleReply(r,dj=false,now=this.now()){
     const value=typeof r.settings.regularSchedule==='string'?r.settings.regularSchedule.trim():'';
     if(value)return `📅 정규 방송 시간: ${value}`;
-    return dj?'아직 정규시간을 등록하지 않았어요. !정규시간 설정 매주 월·수·금 밤 10시~12시 처럼 등록해 주세요.':'DJ가 아직 정규시간을 등록하지 않았어요.';
+    const auto=autoRegularSchedule(r.liveSlots,now);
+    if(auto)return `📅 정규 방송 시간: ${auto} (최근 4주 방송 기준 자동)${dj?' · 직접 정하려면 !정규시간 설정':''}`;
+    return dj?'아직 정규시간을 알 수 없어요. 같은 요일에 2번 이상 방송하면 자동으로 정해지고, 바로 정하려면 !정규시간 설정 매주 월·수·금 밤 10시~12시':'아직 정규시간 정보가 없어요. DJ가 같은 요일에 두 번 이상 방송하면 자동으로 알려 드릴게요.';
   }
   broadcastTimeReply(r,now){
     const temp={liveStats:structuredClone(r.liveStats||{})},session=r.liveSession;
