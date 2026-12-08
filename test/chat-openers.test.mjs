@@ -21,13 +21,9 @@ test('a quiet live room gets an opener, then both the DJ and listeners can answe
  spoon.setLive('dj',true);
  const tick=async()=>{await spoon.tick();await new Promise(resolve=>setImmediate(resolve));};
  await tick();
- now+=119_999;
+ now+=59_999;
  await tick();
- assert.equal(sent.length,0);
- engine.conversation.noteActivity('dj',now);
- now+=119_999;
- await tick();
- assert.equal(sent.length,0);
+ assert.equal(sent.length,0,'첫 말은 방송 연결 후 채팅이 1분 조용할 때');
  now++;
  await tick();
  assert.equal(sent.length,1);
@@ -60,13 +56,13 @@ test('a queued question is cancelled if someone speaks before it is sent',async 
  assert.equal(spoon.outbox.list('dj')[0].status,'cancelled');
 });
 
-test('opener settings default to on every 10 minutes even when nobody talks to the bot, and accept a bounded idle interval',()=>{
+test('opener settings default to on every 5 minutes even when nobody talks to the bot, and accept a bounded idle interval',()=>{
  const settings=defaults();
  delete settings.chatOpenerEnabled;
  delete settings.chatOpenerMinutes;
  validateSettings(settings);
  assert.equal(settings.chatOpenerEnabled,true);
- assert.equal(settings.chatOpenerMinutes,10);
+ assert.equal(settings.chatOpenerMinutes,5);
  assert.equal(settings.chatOpenerJoin,true);
  assert.throws(()=>validateSettings({...settings,chatOpenerMinutes:1}),/2~30/);
 });
@@ -86,8 +82,8 @@ test('in a busy chat where nobody talks to the bot, it calls a recent listener b
  const tick=async()=>{await spoon.tick();await new Promise(resolve=>setImmediate(resolve));};
  store.transaction('dj',r=>{r.lastResponse=now;});
  // 채팅은 30초마다 계속 오가지만 봇은 말이 없음
- for(let i=0;i<3;i++){now+=30_000;chatter();await tick();}
- assert.equal(sent.length,0,'봇이 말한 지 2분이 안 됐으면 기다림');
+ now+=30_000;chatter();await tick();
+ assert.equal(sent.length,0,'봇이 말한 지 1분이 안 됐으면 기다림 (첫 말은 1분, 그다음은 설정 간격)');
  now+=30_000;chatter();await tick();
  assert.equal(sent.length,1);
  assert.match(sent[0],/^하늘님/);
@@ -99,14 +95,16 @@ test('in a busy chat where nobody talks to the bot, it calls a recent listener b
  assert.equal(sent.length,1);
 });
 
-test('busy-chat opener needs someone to call: with only the DJ chatting it waits for a quiet chat',()=>{
+test('busy-chat opener: with only the DJ chatting it talks to the DJ by name',()=>{
  const store=new Store();
  try{
   const engine=new Engine(store,{int:min=>min});let now=Date.UTC(2026,11,8,12);
-  const room={id:'dj',live:true,lastResponse:0,settings:{chatOpenerEnabled:true,chatOpenerMinutes:2,chatMode:'all',quiet:false}};
+  const room={id:'dj',live:true,lastResponse:0,djProfile:{nickname:'달빛'},settings:{chatOpenerEnabled:true,chatOpenerMinutes:2,chatMode:'all',quiet:false,chatOpenerJoin:true}};
   const conv=engine.conversation;
   conv.noteActivity('dj',now);
   now+=60_000;conv.noteActivity('dj',now);
-  assert.equal(conv.takeOpener(room,now),null);
+  assert.match(conv.takeOpener(room,now),/^달빛님, /);
+  room.settings.chatOpenerJoin=false;now+=120_000;conv.noteActivity('dj',now);
+  assert.equal(conv.takeOpener(room,now),null,'끼어들기를 끄면 채팅 중에는 기다림');
  }finally{store.db.close();}
 });

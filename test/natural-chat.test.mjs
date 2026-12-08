@@ -512,20 +512,25 @@ test('옛 기본값(조용히·먼저 말 걸기 끔)인 방은 한 번만 보�
  assert.equal(s.chatTalk, 'quiet', 'DJ가 다시 고른 조용히는 유지'); assert.equal(s.chatOpenerEnabled, false);
 });
 
-test('먼저 말 걸기는 방 전체와, 최근 채팅한 청취자를 이름으로 부르는 말을 번갈아 합니다', () => {
+test('먼저 말 걸기는 한 명 → 방 전체 → DJ → 여러 명을 돌아가며 부릅니다', () => {
  const conversation = new Conversation({ int: a => a }); let now = FRIDAY;
- const room = { id: 'dj', live: true, settings: { chatOpenerEnabled: true, chatOpenerMinutes: 2, chatMode: 'all', quiet: false } };
+ const room = { id: 'dj', live: true, djProfile: { nickname: '별DJ' }, settings: { chatOpenerEnabled: true, chatOpenerMinutes: 2, chatMode: 'all', quiet: false } };
  conversation.noteSpeaker('dj', 'dj', 'DJ', now);
  conversation.noteSpeaker('dj', 'a', '하늘', now);
  conversation.noteSpeaker('dj', 'b', '바다', now, { talked: true });
  conversation.noteActivity('dj', now);
- now += 120000; const first = conversation.takeOpener(room, now);
- assert.match(first, /^바다님/, '봇과 대화한 사람을 먼저 부름');
+ now += 60000; const first = conversation.takeOpener(room, now);
+ assert.match(first, /^바다님/, '첫 말은 1분 뒤, 봇과 대화한 사람을 먼저 부름');
  now += 120000; const second = conversation.takeOpener(room, now);
- assert.doesNotMatch(second, /하늘|바다/, '그다음은 방 전체에');
+ assert.doesNotMatch(second, /하늘|바다|별DJ/, '그다음은 방 전체에');
  now += 120000; const third = conversation.takeOpener(room, now);
- assert.match(third, /^하늘님/, '바로 전에 부른 사람은 건너뜀');
- assert.ok(![first, third].some(text => text.startsWith('DJ님')), 'DJ 본인은 이름으로 부르지 않음');
- now += SPEAKER_MS + 400000; conversation.takeOpener(room, now); const late = conversation.takeOpener(room, now + 120000);
- assert.ok(!/하늘님|바다님/.test(late || ''), '15분이 지난 청취자는 부르지 않음');
+ assert.match(third, /^별DJ님, /, 'DJ를 이름으로');
+ now += 120000; const fourth = conversation.takeOpener(room, now);
+ assert.match(fourth, /^(?:바다님, 하늘님|하늘님, 바다님) /, '최근 채팅한 여러 명을 한 번에');
+ now += 120000; const fifth = conversation.takeOpener(room, now);
+ assert.match(fifth, /^하늘님/, '바로 전에 부른 사람은 건너뜀');
+ assert.ok(![first, fifth].some(text => text.startsWith('DJ님')), 'DJ 본인은 청취자로 세지 않음');
+ now += SPEAKER_MS + 400000; const late = [0, 1, 2, 3].map(i => conversation.takeOpener(room, now + i * 120000)).join(' ');
+ assert.ok(!/하늘님|바다님/.test(late), '15분이 지난 청취자는 부르지 않음');
+ assert.match(late, /별DJ님/, '청취자가 없어도 DJ에게는 말 걸기');
 });

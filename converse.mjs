@@ -50,6 +50,25 @@ const PERSONAL_OPENERS=[
  '{name}님, 지금 그 얘기 저도 궁금해요 ㅎㅎ 저도 껴도 돼요?',
  '{name}님, DJ님 목소리 오늘 어때요? 저는 좋은 것 같아요 ♡'
 ];
+// DJ를 이름으로 부르는 말입니다. {dj}는 DJ 닉네임(모르면 DJ)으로 바뀝니다.
+const DJ_OPENERS=[
+ '{dj}님, 지금 방송 분위기 너무 좋아요! 다음 곡은 뭐예요?',
+ '{dj}님, 오늘 컨디션 어때요? 목소리 좋아요 ㅎㅎ',
+ '{dj}님, 요즘 제일 자주 듣는 노래 하나만 알려 줘요!',
+ '{dj}님, 오늘 방송 끝나고 뭐 할 거예요?',
+ '{dj}님, 청취자분들한테 하나 물어봐도 돼요? 다들 오늘 뭐 먹었는지 궁금해요 ㅎㅎ',
+ '{dj}님, 오늘 기분은 10점 만점에 몇 점이에요? ㅎㅎ'
+];
+// 최근 채팅한 청취자 여러 명을 한 번에 부르는 말입니다. {names}는 '하늘님, 민수님, 별님'처럼 바뀝니다.
+const GROUP_OPENERS=[
+ '{names} 다들 지금 뭐 하면서 듣고 있어요? 한 명씩 얘기해 줘요 ㅎㅎ',
+ '{names} 오늘 하루 어땠어요? 다들 한마디씩!',
+ '{names} 요즘 꽂힌 노래 있으면 신청곡으로 들려줘요 ♡',
+ '{names} 저녁 다들 챙겨 먹었어요? 메뉴 궁금해요!',
+ '{names} 오늘 기분 10점 만점에 몇 점이에요? ㅎㅎ',
+ '{names} DJ님한테 하고 싶은 말 있으면 지금 해요 ㅎㅎ'
+];
+export const FIRST_OPENER_MS=60000; // 방송 연결 후 채팅이 1분 조용하면 첫 말을 겁니다.
 export const SPEAKER_MS=900000; // 15분 안에 채팅한 청취자만 이름으로 부릅니다.
 const canOpen=settings=>settings?.chatOpenerEnabled&&settings.chatMode!=='off'&&!settings.quiet;
 
@@ -61,7 +80,8 @@ const randomIndex=(min,max)=>min+Math.floor(Math.random()*(max-min+1));
 
 // ───────── 봇을 부르는 말 ─────────
 // 설정한 이름 + 라디오메이트 · 라메. "룸메이트"처럼 다른 낱말의 일부는 부른 것으로 보지 않습니다.
-export const botNames=settings=>[...new Set([settings?.chatName||DEFAULT_CHAT_NAME,'라디오메이트','라메'].map(name=>squash(name).toLowerCase()).filter(name=>[...name].length>=2))];
+// '라봇이'처럼 '이'로 끝나는 이름은 부를 때 '라봇아·라봇!'처럼 '이'를 빼고 부르므로 줄기('라봇')도 부르는 말로 봅니다.
+export const botNames=settings=>[...new Set([settings?.chatName||DEFAULT_CHAT_NAME,'라디오메이트','라메'].map(name=>squash(name).toLowerCase()).flatMap(name=>/[가-힣]이$/u.test(name)&&[...name].length>=3?[name,name.slice(0,-1)]:[name]).filter(name=>[...name].length>=2))];
 export function callsBot(text,names){
  if(!names?.length)return false;
  return new RegExp('(?<![가-힣a-z0-9])(?:'+names.map(escapeRe).join('|')+')','u').test(squash(text).toLowerCase());
@@ -196,11 +216,17 @@ export class Conversation{
   const list=[...(this.speakers.get(room)||new Map()).entries()].filter(([,v])=>now-v.at<=SPEAKER_MS).sort((a,b)=>order*(b[1].talked-a[1].talked)||(b[1].at-a[1].at));
   const pick=list.find(([id])=>id!==last)||list[0];return pick?{id:pick[0],name:pick[1].name}:null;
  }
+ // 여러 명을 한 번에 부를 때: 최근 채팅한 청취자 2~3명 (2명이 안 되면 null)
+ pickGroup(room,now){
+  const list=[...(this.speakers.get(room)||new Map()).values()].filter(v=>now-v.at<=SPEAKER_MS).sort((a,b)=>b.at-a.at).slice(0,3);
+  return list.length>=2?list.map(v=>v.name):null;
+ }
  openerState(room,now){
-  if(!this.openers.has(room))this.openers.set(room,{lastActivity:now,nextAt:now,index:this.int(0,OPENERS.length-1)});
+  // 첫 말은 설정 간격을 기다리지 않고, 채팅이 FIRST_OPENER_MS 동안 조용하면 바로 겁니다. (그다음부터는 설정 간격)
+  if(!this.openers.has(room))this.openers.set(room,{lastActivity:now,nextAt:now,index:this.int(0,OPENERS.length-1),turn:0,joinTurn:0});
   return this.openers.get(room);
  }
- noteActivity(room,now){this.openerState(room,now).lastActivity=now;}
+ noteActivity(room,now){const state=this.openerState(room,now);state.lastActivity=now;state.chatted=true;}
  resetOpener(room){this.openers.delete(room);}
  // 봇이 먼저 말을 거는 때는 두 가지입니다. (둘 다 설정한 간격마다 최대 한 번)
  //  1) 채팅이 간격 동안 조용할 때 → 방 전체에 거는 말과 최근 채팅한 사람을 이름으로 부르는 말을 번갈아
@@ -209,21 +235,31 @@ export class Conversation{
   if(!room.live||!canOpen(room.settings))return null;
   const state=this.openerState(room.id,now),interval=room.settings.chatOpenerMinutes*60000;
   if(now<state.nextAt)return null;
-  const quiet=now-state.lastActivity>=interval,botSilent=now-(Number(room.lastResponse)||0)>=interval;
-  let who=null;
+  const wait=state.opened?interval:FIRST_OPENER_MS;
+  const quiet=now-state.lastActivity>=wait,botSilent=now-(Number(room.lastResponse)||0)>=wait;
+  // 말 거는 상대를 돌아가며 바꿉니다. (그 상대가 없으면 다음 차례로)
+  const djName=[...squash(room.djProfile?.nickname||'')].slice(0,12).join('')||'DJ';
+  const next=(key,list)=>{state[key]=state[key]===undefined?this.int(0,list.length-1):(state[key]+1)%list.length;return list[state[key]];};
+  const forms={
+   room:()=>{const text=OPENERS[state.index];state.index=(state.index+1)%OPENERS.length;return text;},
+   dj:()=>next('djIndex',DJ_OPENERS).replaceAll('{dj}',djName),
+   group:()=>{const names=this.pickGroup(room.id,now);return names?next('groupIndex',GROUP_OPENERS).replaceAll('{names}',names.map(name=>name+'님').join(', ')):null;},
+   one:()=>{const who=this.pickSpeaker(room.id,now,state.lastSpeaker,{newcomer:!quiet});if(!who)return null;state.lastSpeaker=who.id;state.personalIndex=((state.personalIndex??this.int(0,PERSONAL_OPENERS.length-1))+1)%PERSONAL_OPENERS.length;return PERSONAL_OPENERS[state.personalIndex].replaceAll('{name}',who.name);}
+  };
+  const pick=(order,key)=>{for(let i=0;i<order.length;i++){const at=(state[key]+i)%order.length,text=forms[order[at]]();if(text){state[key]=(at+1)%order.length;return text;}}return null;};
+  let text;
   if(quiet){
-   state.personal=!state.personal;
-   who=state.personal?this.pickSpeaker(room.id,now,state.lastSpeaker):null;
+   // 채팅이 조용할 때: 최근 채팅한 한 명 → 방 전체 → DJ → 여러 명
+   text=pick(['one','room','dj','group'],'turn');
    state.busyAt=null;
   }else{
-   if(!botSilent||!room.settings.chatOpenerJoin)return null;
-   who=this.pickSpeaker(room.id,now,state.lastSpeaker,{newcomer:true});
-   if(!who)return null;
+   if(!state.chatted||!botSilent||!room.settings.chatOpenerJoin)return null; // 아직 아무도 채팅하지 않았으면 조용해질 때를 기다림
+   // 채팅은 오가는데 아무도 봇에게 말을 걸지 않을 때: 한 명(봇과 아직 얘기 안 한 사람 먼저) → 여러 명 → DJ
+   text=pick(['one','group','dj'],'joinTurn');
+   if(!text)return null;
    state.busyAt=now; // 채팅 중에 끼어드는 말은 누가 채팅해도 취소하지 않습니다.
   }
-  let text;
-  if(who){state.lastSpeaker=who.id;state.personalIndex=((state.personalIndex??this.int(0,PERSONAL_OPENERS.length-1))+1)%PERSONAL_OPENERS.length;text=PERSONAL_OPENERS[state.personalIndex].replaceAll('{name}',who.name);}
-  else{text=OPENERS[state.index];state.index=(state.index+1)%OPENERS.length;}
+  state.opened=true;
   state.nextAt=now+interval;
   return text;
  }
