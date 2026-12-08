@@ -27,14 +27,22 @@ export async function* frames(body){
 export class Spoon {
   constructor(store,engine,env){this.store=store;this.engine=engine;this.env=env;this.base=apiBase(env);this.outbox=new Outbox(store);this.captures=new ScreenCapture(store);this.donationVoice=new DonationVoice();this.store.db.exec("UPDATE outbox SET status='uncertain' WHERE status='sending'");this.running=new Map();this.status=new Map();this.phases=new Map();this.refreshes=new Map();this.authEpochs=new Map();this.sendTimes=new Map();this.sendEpochs=new Map();this.greeted=new Set();this.timers=new Map();}
   configured(){return !!(this.env.SPOON_CLIENT_ID&&this.env.SPOON_CLIENT_SECRET&&/^[a-fA-F0-9]{64}$/.test(this.env.TOKEN_KEY||''));}
-  async tokenRequest(fields){const res=await fetch(`${this.base}/v1/oauth/token`,{method:'POST',headers:{Authorization:`Basic ${Buffer.from(`${this.env.SPOON_CLIENT_ID}:${this.env.SPOON_CLIENT_SECRET}`).toString('base64')}`,'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams(fields),signal:AbortSignal.timeout(15000)});if(!res.ok)throw Error(`Spoon 인증 실패 (${res.status}). 새로 연결해주세요.`);return {...await res.json(),expiresAt:Date.now()+3600000};}
+  // DJ별 봇 계정 앱 (bot-app.mjs). 없으면 서버 공용 앱(공용 봇 계정)을 씁니다.
+  botApp(room){this.store.db.exec('CREATE TABLE IF NOT EXISTS bot_apps(room TEXT PRIMARY KEY,data TEXT NOT NULL)');const row=this.store.db.prepare('SELECT data FROM bot_apps WHERE room=?').get(room);return row?unseal(row.data,this.env.TOKEN_KEY):null;}
+  saveBotApp(room,app){this.botApp(room);this.store.db.prepare('INSERT INTO bot_apps VALUES(?,?) ON CONFLICT(room) DO UPDATE SET data=excluded.data').run(room,seal(app,this.env.TOKEN_KEY));}
+  removeBotApp(room){this.botApp(room);this.store.db.prepare('DELETE FROM bot_apps WHERE room=?').run(room);}
+  creds(room,own){if(!own)return {id:this.env.SPOON_CLIENT_ID,secret:this.env.SPOON_CLIENT_SECRET};const app=this.botApp(room);if(!app)throw Error('내 봇 계정 앱 정보가 없습니다. 관리 화면에서 다시 연결해주세요.');return {id:app.clientId,secret:app.clientSecret};}
+  // 지금 연결이 DJ 봇 계정 앱으로 된 것인지 (토큰에 app:'own' 표시)
+  usesOwnApp(room){const row=this.store.db.prepare('SELECT data FROM tokens WHERE room=?').get(room);if(!row)return false;try{return unseal(row.data,this.env.TOKEN_KEY).app==='own';}catch{return false;}}
+  botAppStatus(room){const app=this.botApp(room);return {saved:!!app,hint:app?app.clientId.slice(0,4)+'…':'',active:this.usesOwnApp(room)};}
+  async tokenRequest(fields,creds={id:this.env.SPOON_CLIENT_ID,secret:this.env.SPOON_CLIENT_SECRET}){const res=await fetch(`${this.base}/v1/oauth/token`,{method:'POST',headers:{Authorization:`Basic ${Buffer.from(`${creds.id}:${creds.secret}`).toString('base64')}`,'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams(fields),signal:AbortSignal.timeout(15000)});if(!res.ok)throw Error(`Spoon 인증 실패 (${res.status}). 새로 연결해주세요.`);return {...await res.json(),expiresAt:Date.now()+3600000};}
   saveToken(room,t){t.region=spoonRegion(this.env);t.expiresAt=Date.now()+(t.expires_in||3600)*1000;this.store.db.prepare('INSERT INTO tokens VALUES(?,?) ON CONFLICT(room) DO UPDATE SET data=excluded.data').run(room,seal(t,this.env.TOKEN_KEY));this.refreshes.delete(room);}
   async access(room){
     if(this.refreshes.has(room))return this.refreshes.get(room);
     const row=this.store.db.prepare('SELECT data FROM tokens WHERE room=?').get(room);if(!row)throw Error('스푼 연결이 필요합니다.');const t=unseal(row.data,this.env.TOKEN_KEY);const authEpoch=this.authEpochs.get(room)||0;if((t.region||'kr')!==spoonRegion(this.env))throw Error('스푼 지역이 변경되었습니다. 계정을 다시 연결하세요.');
     if(Date.now()<t.expiresAt-300000)return t.access_token;
     const replacement=()=>{const current=this.store.db.prepare('SELECT data FROM tokens WHERE room=?').get(room);if(current&&current.data!==row.data){const newer=unseal(current.data,this.env.TOKEN_KEY);if(newer.expiresAt>Date.now())return newer.access_token;}return null;};
-    const p=(async()=>{let next;try{next=await this.tokenRequest({grant_type:'refresh_token',refresh_token:t.refresh_token});}catch(error){const newer=replacement();if(newer)return newer;throw error;}const newer=replacement();if(newer)return newer;if((this.authEpochs.get(room)||0)!==authEpoch||!this.store.db.prepare('SELECT 1 FROM tokens WHERE room=?').get(room))throw Error('스푼 연결이 해제되었습니다.');this.saveToken(room,next);return next.access_token;})();this.refreshes.set(room,p);try{return await p;}finally{if(this.refreshes.get(room)===p)this.refreshes.delete(room);}
+    const p=(async()=>{let next;try{next=await this.tokenRequest({grant_type:'refresh_token',refresh_token:t.refresh_token},this.creds(room,t.app==='own'));}catch(error){const newer=replacement();if(newer)return newer;throw error;}const newer=replacement();if(newer)return newer;if((this.authEpochs.get(room)||0)!==authEpoch||!this.store.db.prepare('SELECT 1 FROM tokens WHERE room=?').get(room))throw Error('스푼 연결이 해제되었습니다.');if(t.app)next.app=t.app;this.saveToken(room,next);return next.access_token;})();this.refreshes.set(room,p);try{return await p;}finally{if(this.refreshes.get(room)===p)this.refreshes.delete(room);}
   }
   async disconnect(room){
     const row=this.store.db.prepare('SELECT data FROM tokens WHERE room=?').get(room);
@@ -43,17 +51,20 @@ export class Spoon {
     if(this.store.load(room))this.store.transaction(room,r=>{delete r.botCall;delete r.screenCapture;});
     this.store.db.prepare("DELETE FROM outbox WHERE room=?").run(room);
     let revoked=!row;
-    if(row)try{const t=unseal(row.data,this.env.TOKEN_KEY);const res=await fetch(this.base+'/v1/oauth/revoke',{method:'POST',headers:{Authorization:'Basic '+Buffer.from(this.env.SPOON_CLIENT_ID+':'+this.env.SPOON_CLIENT_SECRET).toString('base64'),'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({token:t.refresh_token||t.access_token,token_type_hint:t.refresh_token?'refresh_token':'access_token'}),signal:AbortSignal.timeout(10000)});revoked=res.ok;}catch{}
+    if(row)try{const t=unseal(row.data,this.env.TOKEN_KEY),c=this.creds(room,t.app==='own');const res=await fetch(this.base+'/v1/oauth/revoke',{method:'POST',headers:{Authorization:'Basic '+Buffer.from(c.id+':'+c.secret).toString('base64'),'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({token:t.refresh_token||t.access_token,token_type_hint:t.refresh_token?'refresh_token':'access_token'}),signal:AbortSignal.timeout(10000)});revoked=res.ok;}catch{}
     for(const key of this.greeted)if(key.startsWith(room+':'))this.greeted.delete(key);
     for(const key of this.timers.keys())if(key.startsWith(room+':'))this.timers.delete(key);
     return {revoked};
   }
-  async connect(code,{handle}={}){
-    const token=await this.tokenRequest({grant_type:'authorization_code',code,redirect_uri:`${this.env.PUBLIC_URL}/oauth/callback`});
+  // ownRoom: DJ가 자기 봇 계정 앱으로 다시 연결할 때 그 방송 ID (같은 DJ 계정으로 로그인해야 함)
+  async connect(code,{handle,ownRoom=''}={}){
+    const token=await this.tokenRequest({grant_type:'authorization_code',code,redirect_uri:`${this.env.PUBLIC_URL}/oauth/callback`},this.creds(ownRoom,!!ownRoom));
     const res=await fetch(`${this.base}/v1/me`,{headers:{Authorization:`Bearer ${token.access_token}`},signal:AbortSignal.timeout(15000)});
     if(!res.ok)throw Error('DJ 정보를 확인할 수 없습니다. me.read 권한을 확인하세요.');
     const {userId}=await res.json();
     if(!userId)throw Error('DJ ID가 없습니다.');
+    if(ownRoom&&String(userId)!==String(ownRoom))throw Error('내 봇 계정으로 연결하려면 스푼 로그인 창에서 이 방송의 DJ 계정(봇 계정 말고 방송하는 본인 계정)으로 로그인해야 합니다.');
+    if(ownRoom)token.app='own';
     this.store.create(userId,`DJ ${userId.slice(0,6)}`);
     const enableAutomation=this.env.AUTO_OPERATIONS==='1'&&this.store.load(userId).automation===undefined;
     // @아이디는 DJ가 입력한 표시용 값입니다. 연결 권한과 방송은 스푼에서 확인한 userId로 결정합니다.
@@ -61,6 +72,7 @@ export class Spoon {
       if(handle)r.spoonHandle=handle;
       if(enableAutomation)setAutomation(r,true);
     });
+    this.store.transaction(userId,r=>{r.ownBot=!!ownRoom;if(ownRoom)r.settings.botNameTag=false;}); // 내 봇 계정이면 스푼 닉네임이 곧 봇 이름이라 이름표가 필요 없음
     this.stop(userId);this.saveToken(userId,token);this.start(userId);return userId;
   }
   async send(room,message){return (await this.sendDetailed(room,message)).kind==='sent';}

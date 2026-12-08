@@ -1,4 +1,5 @@
 import {setAutomation} from './automation.mjs';
+import {parseMenuPaste} from './public/menu-paste.mjs';
 import {assistantRequest} from './lifestyle.mjs';
 import {Conversation,squash,callsBot,botNames,talkOf,fallbackChat} from './converse.mjs';
 import {diningQuery,diningPrompt,normalizeCommand} from './dining.mjs';
@@ -663,6 +664,22 @@ export class Engine {
       this.store.log(r.id,e.user.id,'donation-menu-settings',{action:'title'},now);
       return answer(reset?'메뉴판 제목을 기본(후원 메뉴판)으로 바꿨어요.':`메뉴판 제목을 "${title}"(으)로 바꿨어요. !메뉴판 으로 확인해 보세요.`);
     }
+    // '!메뉴판 추가 1 힝구 / 5 구구까까 / 30 토리토리도토리' → 여러 개를 한 번에. '1스푼 힝구'처럼 '스푼'을 붙여도 됩니다.
+    if(cmd==='메뉴판'&&bits[0]==='추가'){
+      if(!dj)fail('메뉴판 편집은 DJ 전용입니다.');
+      const {title,items,skipped}=parseMenuPaste(bits.slice(1).join(' ').split(/\s+\/\s*(?=[0-9])/u).join('\n'));
+      if(title||!items.length||skipped.length||items.some(x=>!validReactionAmount(x.amount)))fail('사용법: !메뉴판 추가 10 하트 리액션 / 여러 개는 !메뉴판 추가 1 힝구 / 5 구구까까 / 30 토리토리도토리 (문구 최대 100자)');
+      const reactions=s.donationReactions??={};
+      const added=items.filter(x=>!Object.hasOwn(reactions,x.amount)).length;
+      if(Object.keys(reactions).length+added>50)fail('메뉴판에는 리액션을 최대 50개 등록할 수 있습니다.');
+      this.store.backup(r.id);
+      for(const {amount,text} of items)reactions[amount]=text;
+      r.settingsRevision=(r.settingsRevision||0)+1;
+      this.store.log(r.id,e.user.id,'donation-menu-settings',{action:'추가',amounts:items.map(x=>Number(x.amount))},now);
+      if(items.length===1)return answer(`${items[0].amount}스푼 리액션을 ${added?'등록':'수정'}했습니다.`);
+      return answer(`리액션 ${items.length}개를 메뉴판에 넣었어요: ${items.map(x=>n(Number(x.amount))+'스푼').join('·')} (새로 ${added}개, 수정 ${items.length-added}개) !메뉴판 으로 확인해 보세요.`);
+    }
+    if(cmd==='메뉴판'&&bits[0]==='삭제'&&bits[1])bits[1]=bits[1].replace(/스푼$/u,'').replace(/,/gu,'');
     if(cmd==='메뉴판'&&['추가','삭제'].includes(bits[0])){
       if(!dj)fail('메뉴판 편집은 DJ 전용입니다.');
       // 예를 들어 '추가 10 하트 리액션'을 받으면 할 일은 '추가', 금액은 '10', 문구는 '하트 리액션'입니다.
@@ -999,6 +1016,7 @@ export class Engine {
       const name=rule(()=>parseBotName(arg));
       s.chatName=name;r.settingsRevision=(r.settingsRevision||0)+1;this.store.log(r.id,e.user.id,'bot-name',{name},now);
       // 이름은 이 방송에만 적용됩니다. 스푼 닉네임(공유 봇 계정)과 다르면 채팅 앞에 [이름]을 자동으로 붙여 바로 보이게 합니다.
+      if(r.ownBot){s.botNameTag=false;return answer(`🤖 이제 제 이름은 ${name}예요! 스푼 닉네임도 같게 하려면 스푼에서 내 봇 계정 닉네임을 ${name}(으)로 바꿔 주세요.`);}
       if(this.spoonBotName&&name===this.spoonBotName){s.botNameTag=false;return answer(`🤖 이제 제 이름은 ${name}예요! 스푼 닉네임과 같아서 이름표는 뗄게요.`);}
       s.botNameTag=true;
       return answer(`🤖 이 방송에서 제 이름은 이제 ${name}예요! 채팅 앞에 [${name}]을 붙여서 말할게요. (끄기: !봇이름 표시 off)`);

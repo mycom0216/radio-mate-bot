@@ -51,3 +51,13 @@ test('스푼으로 보내는 채팅에 [봇이름]이 붙고 200자를 넘지 �
   assert.ok(sent[1].startsWith('[별이봇] 가') && sent[1].length === 197 && sent[1].endsWith('…'));
   assert.equal(sent[2], '끄면 그대로');
 });
+
+test('!봇이름: 내 봇 계정이 연결된 방송은 이름표 없이 스푼 닉네임 변경을 안내', () => {
+  const store = new Store(); let time = Date.parse('2026-12-08T12:00:00Z'), seq = 0;
+  const engine = new Engine(store, { now: () => time, int: a => a });
+  store.create('a', 'A'); store.transaction('a', r => { r.ownBot = true; r.settings.botNameTag = true; });
+  time += 21000;
+  const text = engine.handle('a', { id: 'm' + (++seq), user: { id: 'a', nickname: 'DJ' }, message: '!봇이름 별이봇', isDj: true }).text;
+  assert.match(text, /스푼에서 내 봇 계정 닉네임을 별이봇/);
+  const r = store.load('a'); assert.equal(r.settings.chatName, '별이봇'); assert.equal(r.settings.botNameTag, false);
+});

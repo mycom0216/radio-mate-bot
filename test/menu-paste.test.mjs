@@ -68,3 +68,17 @@ test('메뉴판 제목 설정 검사: 40자·한 줄, 예전 방은 빈 제목',
   const old = defaults(); delete old.donationMenuTitle;
   assert.equal(validateSettings(old).donationMenuTitle, '');
 });
+
+test('!메뉴판 추가: 스푼 금액별 리액션을 여러 개 한 번에, "1스푼" 표기도 받습니다', () => {
+  const f = setup();
+  assert.match(f.say('!메뉴판 추가 1 힝구 / 5 구구까까'), /DJ 전용/);
+  assert.match(f.say('!메뉴판 추가 1 힝구 / 5 구구까까 / 30 토리토리도토리', true), /리액션 3개를 메뉴판에 넣었어요: 1스푼·5스푼·30스푼 \(새로 3개, 수정 0개\)/);
+  assert.equal(f.say('!메뉴판'), '1스푼 · 힝구\n5스푼 · 구구까까\n30스푼 · 토리토리도토리');
+  assert.match(f.say('!메뉴판 추가 1스푼 힝구힝구', true), /1스푼 리액션을 수정했습니다/);
+  assert.match(f.say('!메뉴판 추가 1,000스푼 귀요미송', true), /1000스푼 리액션을 등록했습니다/);
+  assert.equal(f.store.load('a').settings.donationReactions['1'], '힝구힝구');
+  assert.match(f.say('!메뉴판 삭제 30스푼', true), /30스푼 리액션을 삭제했습니다/);
+  for (const bad of ['!메뉴판 추가', '!메뉴판 추가 하트', '!메뉴판 추가 10', '!메뉴판 추가 0 영스푼', '!메뉴판 추가 1 힝구 / 5'])
+    assert.match(f.say(bad, true), /사용법/, bad);
+  assert.equal(Object.keys(f.store.load('a').settings.donationReactions).length, 3);
+});

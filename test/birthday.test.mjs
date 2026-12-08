@@ -74,8 +74,10 @@ test('!다음방송은 최근 4주 기록으로 다음 정규 방송 요일·시
 
 test('방송 중 생일 청취자가 보이면 축하 메시지가 전송 대기열에 한 번만 들어갑니다', async () => {
   const { Spoon } = await import('../spoon.mjs');
-  const f = setup();
-  f.say('!생일 12-08');
+  // queueBirthday는 실제 시각(Date.now())을 쓰므로 오늘(한국 시간) 날짜로 등록합니다.
+  const today = new Date(Date.now() + 9 * H).toISOString().slice(5, 10);
+  const f = setup(new Date().toISOString());
+  f.say('!생일 ' + today);
   f.store.transaction('a', r => { r.live = true; });
   const spoon = new Spoon(f.store, f.engine, {});
   spoon.kickOutbox = () => {};
