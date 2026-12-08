@@ -501,7 +501,7 @@ ERD는 실제 SQLite 7개 테이블과 방송 JSON 내부 모델을 구분했습
 
 - 전체 DB 백업은 임시 파일로 생성한 후 교체합니다. 생성 실패 시 이전 백업을 보존하며, 잘못된 보관 수는 정리 전에 거부합니다.
 - 공개 서버의 헤더 대기시간은 15초, 요청 수신은 120초, 유휴 연결은 5초로 제한합니다.
-- GitHub Actions에서 Windows/Linux Node 24 테스트와 Linux Docker 이미지 빌드·운영 모드 기동을 실행하도록 설정했습니다. 워크플로 실행 성공 여부는 Actions에서 별도 확인해야 합니다.
+- GitHub Actions에서 Windows/Linux Node 24 테스트와 Linux Docker 이미지 빌드·운영 모드 기동을 실행하도록 설정했습니다. push·PR 때 자동으로 돌지 않고, Actions 탭의 Verify → Run workflow로 필요할 때 직접 실행합니다(결제 한도 문제로 자동 실행이 실패 표시되던 것을 막기 위함).
 - 고정 도메인 HTTPS 배포 설정은 [배포 안내](deploy/README.md)를 참고하세요. 임시 터널 주소는 다시 실행하면 바뀝니다.
 
 ### 추가된 운영 기능
