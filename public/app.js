@@ -37,15 +37,32 @@ const donationVoice=new DonationVoicePlayer({
   return api('/api/donation-voice?'+query);
  },
  onStop:()=>showDonationVoiceState(false),
- onError:message=>toast(message)
+ onError:message=>toast(message),
+ onUnlock:()=>{voiceUnlockedAt=Date.now();showDonationVoiceState(true);toast('후원 알림음 · 채팅 낭독이 켜졌어요.');}
 });
+// 후원 알림음·채팅 낭독은 기본으로 자동 켜짐입니다. DJ가 버튼으로 끄면 이 브라우저에서는 꺼진 상태를 기억합니다.
+const VOICE_PREF='donation-voice-auto';
+let voiceUnlockedAt=0;
+function voicePref(value){try{if(value===undefined)return localStorage.getItem(VOICE_PREF)!=='0';localStorage.setItem(VOICE_PREF,value?'1':'0');}catch{return true;}}
+async function autoStartDonationVoice(){
+ if(!session?.loggedIn||!session.room||donationVoice.enabled||!voicePref())return;
+ try{
+  await donationVoice.start(session.room,{auto:true});
+  if(!donationVoice.enabled)return;
+  showDonationVoiceState(!donationVoice.locked);
+  if(donationVoice.locked){toast('화면을 한 번 누르면 후원 알림음 · 채팅 낭독이 자동으로 켜져요.');}
+ }catch{}
+}
 donationVoiceButton.onclick=()=>void run(async()=>{
- if(donationVoice.enabled){donationVoice.stop();toast('후원 채팅 낭독을 껐습니다.');return;}
+ // 잠겨 있던 소리를 이 버튼 클릭으로 막 열었으면 끄지 않고 켜진 상태로 둡니다.
+ if(donationVoice.enabled&&Date.now()-voiceUnlockedAt<1500)return;
+ if(donationVoice.enabled&&!donationVoice.locked){donationVoice.stop();voicePref(false);toast('후원 채팅 낭독을 껐습니다. 다시 켤 때까지 자동으로 켜지지 않아요.');return;}
+ if(donationVoice.locked)donationVoice.stop();
  donationVoiceButton.disabled=true;
  try{
   await donationVoice.start(session.room);
   if(donationVoice.enabled){
-   showDonationVoiceState(true);
+   voicePref(true);showDonationVoiceState(true);
    toast('10스푼 이상 후원 알림과 채팅 낭독을 이 탭에서 재생합니다.');
   }
  }finally{donationVoiceButton.disabled=false;}
@@ -400,7 +417,7 @@ await api('/api/backup',{});await reload();toast('백업했습니다.');}
 $('#demo-login').onclick=()=>void run(async()=>{await api('/api/demo',{});await init();});
 $('#refresh').onclick=()=>{if(mayLeave())void run(reload);};
 $('#logout').onclick=()=>mayLeave()&&void run(async()=>{donationVoice.stop();playback.stop();checkpoint.clear();await api('/api/logout',{});location.reload();});
-async function init(){session=await api('/api/session');$('#login').hidden=session.loggedIn;$('#shell').hidden=!session.loggedIn;$('#demo-login').hidden=!session.demo;$('#connect-login').disabled=!session.configured;$('#demo-login').classList.toggle('primary',!session.configured);$('#demo-login').classList.toggle('secondary',session.configured);$('#connect-login').classList.toggle('primary',session.configured);$('#connect-login').classList.toggle('secondary',!session.configured);$('#login').classList.toggle('demo-first',!session.configured);$('#login-note').textContent=session.publicDemo?'테스트는 방문자별 독립 공간에서 진행돼요. 1시간 후 또는 서버 재시작 시 초기화됩니다. 실제 방송에는 연결되지 않아요.':session.configured?'방송 중에도 DJ 본인 계정으로 동의하면 봇 연결을 시도합니다. 다른 DJ는 호출 안내 링크를 이용하세요.':'방송 연결 설정이 아직 완료되지 않았습니다. 테스트 화면은 바로 사용할 수 있어요.';if(session.loggedIn)await reload();}
+async function init(){session=await api('/api/session');$('#login').hidden=session.loggedIn;$('#shell').hidden=!session.loggedIn;$('#demo-login').hidden=!session.demo;$('#connect-login').disabled=!session.configured;$('#demo-login').classList.toggle('primary',!session.configured);$('#demo-login').classList.toggle('secondary',session.configured);$('#connect-login').classList.toggle('primary',session.configured);$('#connect-login').classList.toggle('secondary',!session.configured);$('#login').classList.toggle('demo-first',!session.configured);$('#login-note').textContent=session.publicDemo?'테스트는 방문자별 독립 공간에서 진행돼요. 1시간 후 또는 서버 재시작 시 초기화됩니다. 실제 방송에는 연결되지 않아요.':session.configured?'방송 중에도 DJ 본인 계정으로 동의하면 봇 연결을 시도합니다. 다른 DJ는 호출 안내 링크를 이용하세요.':'방송 연결 설정이 아직 완료되지 않았습니다. 테스트 화면은 바로 사용할 수 있어요.';if(session.loggedIn){await reload();void autoStartDonationVoice();}}
 
 
 const descriptions={ai:'OpenAI와 자유롭게 대화하고 앞선 이야기를 이어가세요.',chat:'우리 방송의 별도 채팅방을 열고 메시지를 관리하세요.',lifestyle:'전국 시·군·구 주간 날씨, 관광·숙박·교통과 계절별 옷차림을 확인하세요.',autoChat:'키워드 자동응답과 순차·무작위 주기 채팅을 설정하세요.',voice:'팬 관계 없이 접수한 음성메시지를 듣고 관리하세요. 스푼 앱 보이스카드와 별개입니다.',dashboard:'방송 상태를 확인하고 자주 쓰는 기능을 빠르게 조작하세요.',games:'게임 사용 여부와 보상 규칙을 설정하세요. 변경 후 저장이 필요합니다.',shop:'상품 가격, 재고, 판매 여부를 관리하세요.',songs:'접수 설정과 현재곡, 다음 곡을 한곳에서 관리하세요.',fans:'청취자를 찾고 포인트·복권과 킵을 관리하세요.',notices:'방송 안내 문구를 작성하고 자동 안내 간격을 설정하세요.',records:'보상 대기 목록과 최근 200건의 활동 기록을 확인하세요.',settings:'방송 연결과 기본 설정, 설정 백업을 관리하세요.',test:'실제 방송에 전송하지 않고 청취자 명령을 확인하세요.',help:'명령을 확인한 뒤 테스트 공간에서 직접 사용해 보세요.'};

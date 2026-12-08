@@ -2,16 +2,20 @@ const INTERVAL_MS = 2000;
 const MAX_QUEUE = 30;
 
 export class DonationVoicePlayer {
-  constructor({read, onStop, onError}) {
+  constructor({read, onStop, onError, onUnlock}) {
     this.read = read;
     this.onStop = onStop;
     this.onError = onError;
+    this.onUnlock = onUnlock;
     this.queue = [];
+    this.locked = false;
   }
 
   get enabled() { return !!this.audio; }
 
-  async start(room) {
+  // auto=true: 화면을 열자마자 자동으로 켭니다. 브라우저는 사용자가 화면을 한 번 누르기 전에는 소리를 막으므로,
+  // 그때까지는 후원 소식을 받기만 하고(소리 없이 넘김) 첫 클릭·키 입력에 소리를 엽니다.
+  async start(room, {auto = false} = {}) {
     const AudioContext = globalThis.AudioContext || globalThis.webkitAudioContext;
     if (!AudioContext || !globalThis.speechSynthesis || !globalThis.SpeechSynthesisUtterance) {
       throw Error('이 브라우저에서는 후원 채팅 낭독을 지원하지 않습니다.');
@@ -21,10 +25,13 @@ export class DonationVoicePlayer {
     this.room = room;
     try {
       // 클릭에서 바로 오디오를 재개해야 브라우저 자동재생 제한을 통과합니다.
-      const [, {cursor}] = await Promise.all([audio.resume(), this.read(null, room)]);
+      const resumed = audio.resume();
+      const [, {cursor}] = await Promise.all([auto ? null : resumed, this.read(null, room)]);
+      if (auto) void Promise.resolve(resumed).catch(() => {});
       if (this.audio !== audio) return;
       this.cursor = cursor;
-      this.tone(audio);
+      if (auto && audio.state !== 'running') this.waitForGesture(audio);
+      else this.tone(audio);
       this.schedule(audio);
     } catch (error) {
       this.stop();
@@ -32,8 +39,31 @@ export class DonationVoicePlayer {
     }
   }
 
+  waitForGesture(audio) {
+    this.locked = true;
+    const target = globalThis;
+    const events = ['pointerdown', 'keydown', 'touchstart'];
+    const unlock = () => {
+      if (this.audio !== audio) return this.releaseGesture?.();
+      void Promise.resolve(audio.resume()).then(() => {
+        if (this.audio !== audio || audio.state === 'suspended') return;
+        this.releaseGesture?.();
+        this.locked = false;
+        this.tone(audio);
+        this.onUnlock?.();
+      }).catch(() => {});
+    };
+    this.releaseGesture = () => {
+      for (const name of events) target.removeEventListener?.(name, unlock, true);
+      this.releaseGesture = null;
+    };
+    for (const name of events) target.addEventListener?.(name, unlock, true);
+  }
+
   stop() {
     if (!this.enabled) return;
+    this.releaseGesture?.();
+    this.locked = false;
     clearTimeout(this.timer);
     const audio = this.audio;
     this.audio = null;
@@ -55,6 +85,8 @@ export class DonationVoicePlayer {
       const {cursor, events} = await this.read(this.cursor, this.room);
       if (audio !== this.audio) return;
       this.cursor = cursor;
+      // 아직 화면을 누르지 않아 소리가 막혀 있으면 지난 후원을 쌓아 두지 않고 넘깁니다. (나중에 한꺼번에 읽지 않도록)
+      if (this.locked) events.length = 0;
       this.queue.push(...events.slice(0, Math.max(0, MAX_QUEUE - this.queue.length)));
       void this.play(audio);
     } catch (error) {
