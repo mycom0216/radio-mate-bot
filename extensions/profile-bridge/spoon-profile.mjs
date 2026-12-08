@@ -15,14 +15,20 @@ export async function applySpoonProfile(botId,profile,loadModule=src=>import(src
     if(String(before?.id)!==String(botId))return {ok:false,reason:'wrong-account'};
     // Probe is read-only and is used by the operator before enabling the worker.
     if(!profile)return {ok:true,probe:true,name:before.nickname};
-    if(typeof profile.name!=='string'||!profile.name.trim()||profile.name.length>20||!/^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(profile.avatar)||profile.avatar.length>450000)return {ok:false,reason:'invalid-profile'};
-    const bytes=Uint8Array.from(atob(profile.avatar.slice(22)),c=>c.charCodeAt(0));
-    const file=new File([bytes],'radiomate-profile.png',{type:'image/png'});
-    const key=await upload({file,type:'profile'});
-    if(typeof key!=='string'||!key)return {ok:false,reason:'upload-failed'};
-    const saved=user((await client.put(url+botId+'/',{nickname:profile.name,profile_key:key},{timeout:15000})).data);
+    // avatar가 null이면 사진은 그대로 두고 닉네임만 바꿉니다.
+    const photo=profile.avatar!==null&&profile.avatar!==undefined;
+    if(typeof profile.name!=='string'||!profile.name.trim()||profile.name.length>20||(photo&&(typeof profile.avatar!=='string'||!/^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(profile.avatar)||profile.avatar.length>450000)))return {ok:false,reason:'invalid-profile'};
+    const body={nickname:profile.name};
+    if(photo){
+      const bytes=Uint8Array.from(atob(profile.avatar.slice(22)),c=>c.charCodeAt(0));
+      const file=new File([bytes],'radiomate-profile.png',{type:'image/png'});
+      const key=await upload({file,type:'profile'});
+      if(typeof key!=='string'||!key)return {ok:false,reason:'upload-failed'};
+      body.profile_key=key;
+    }
+    const saved=user((await client.put(url+botId+'/',body,{timeout:15000})).data);
     const after=user((await client.get(url+botId+'/',{timeout:15000})).data);
-    if(after?.nickname!==profile.name||!saved?.profile_url||after?.profile_url!==saved.profile_url)return {ok:false,reason:'verification-failed'};
+    if(after?.nickname!==profile.name||(photo&&(!saved?.profile_url||after?.profile_url!==saved.profile_url)))return {ok:false,reason:'verification-failed'};
     return {ok:true};
   }catch{return {ok:false,reason:'login-or-network'};}
 }
