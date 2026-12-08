@@ -1,0 +1,70 @@
+// 후원 메뉴판 제목과 '한 번에 붙여넣기'를 검사합니다.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { Engine, Store, validateSettings, defaults } from '../core.mjs';
+import { parseMenuPaste, mergeMenu } from '../public/menu-paste.mjs';
+
+const PASTE = `🩷 𝑺𝒑𝒐𝒐𝒏 𝑹𝒆𝒂𝒄𝒕𝒊𝒐𝒏 🩷
+
+10─ 오이데 오이데🩷
+15 ─힝구 😭
+20 ─ 룰렛 🎰
+30 ─ 띠드버거 🧀
+50─  토리토리 🐿️
+100 ─ 원하는 동요 노래 1절 🫠 
+500 ─ 손 그림(원하는거 살짝쿵 말해봐) (˶˃ ᵕ ˂˶)
+1000 ─ 귀요미송(캐스트 올려볼께) ✨ (˶ᵔ ᵕ ᵔ˶)✨`;
+
+test('DJ가 쓰는 메뉴판 글을 그대로 붙여 넣으면 제목과 8개 메뉴로 나눕니다', () => {
+  const { title, items, skipped } = parseMenuPaste(PASTE);
+  assert.equal(title, '🩷 𝑺𝒑𝒐𝒐𝒏 𝑹𝒆𝒂𝒄𝒕𝒊𝒐𝒏 🩷');
+  assert.deepEqual(items.map(i => i.amount), ['10', '15', '20', '30', '50', '100', '500', '1000']);
+  assert.equal(items[0].text, '오이데 오이데🩷');
+  assert.equal(items[1].text, '힝구 😭');
+  assert.equal(items[4].text, '토리토리 🐿️');
+  assert.equal(items[7].text, '귀요미송(캐스트 올려볼께) ✨ (˶ᵔ ᵕ ᵔ˶)✨');
+  assert.deepEqual(skipped, []);
+  const settings = { ...defaults(), donationReactions: mergeMenu({}, items), donationMenuTitle: title };
+  assert.doesNotThrow(() => validateSettings(settings), '붙여 넣은 결과는 서버 검사도 통과');
+});
+
+test('여러 구분 기호·쉼표 금액을 알아듣고, 금액 없는 줄과 너무 긴 문구는 건너뜁니다', () => {
+  const { title, items, skipped } = parseMenuPaste('10 - 하트\n1,000스푼: 노래\n20. 박수\n30) 춤\n중간 설명 줄\n40 ' + '가'.repeat(101) + '\n50 ─');
+  assert.equal(title, '');
+  assert.deepEqual(items, [{ amount: '10', text: '하트' }, { amount: '1000', text: '노래' }, { amount: '20', text: '박수' }, { amount: '30', text: '춤' }]);
+  assert.deepEqual(skipped.map(s => s.reason), ['금액으로 시작하지 않음', '100자 초과', '문구 없음']);
+  assert.deepEqual(parseMenuPaste('10 하나\n10 둘').items, [{ amount: '10', text: '둘' }], '같은 금액은 마지막 줄');
+});
+
+test('붙여넣기는 기존 메뉴에 더하거나 통째로 바꿉니다', () => {
+  const items = [{ amount: '10', text: '새 하트' }, { amount: '30', text: '춤' }];
+  assert.deepEqual(mergeMenu({ 10: '하트', 20: '박수' }, items), { 10: '새 하트', 20: '박수', 30: '춤' });
+  assert.deepEqual(mergeMenu({ 10: '하트', 20: '박수' }, items, { replace: true }), { 10: '새 하트', 30: '춤' });
+});
+
+function setup() {
+  const store = new Store(); let time = Date.parse('2026-12-08T00:00:00Z'), seq = 0;
+  const engine = new Engine(store, { now: () => time, int: a => a });
+  store.create('a', 'A');
+  const say = (message, dj = false) => { time += 21000; return engine.handle('a', { id: 'm' + (++seq), user: { id: dj ? 'dj' : 'u1', nickname: dj ? 'DJ' : '청취자' }, message, isDj: dj }).text; };
+  return { store, say };
+}
+
+test('!메뉴판 제목으로 제목을 정하면 메뉴판 맨 위에 보이고, 지우기로 기본으로 돌아갑니다', () => {
+  const f = setup();
+  f.say('!메뉴판 추가 10 오이데 오이데🩷', true);
+  assert.doesNotMatch(f.say('!메뉴판'), /후원 메뉴판/, '제목이 없으면 예전처럼 목록만');
+  assert.match(f.say('!메뉴판 제목 🩷 Spoon Reaction 🩷'), /DJ 전용/);
+  assert.match(f.say('!메뉴판 제목 🩷 Spoon Reaction 🩷', true), /바꿨어요/);
+  assert.equal(f.say('!메뉴판'), '🩷 Spoon Reaction 🩷\n10스푼 · 오이데 오이데🩷');
+  assert.match(f.say('!메뉴판 제목 ' + '가'.repeat(41), true), /40자/);
+  assert.match(f.say('!메뉴판 제목 지우기', true), /기본/);
+  assert.equal(f.store.load('a').settings.donationMenuTitle, '');
+});
+
+test('메뉴판 제목 설정 검사: 40자·한 줄, 예전 방은 빈 제목', () => {
+  assert.throws(() => validateSettings({ ...defaults(), donationMenuTitle: '가'.repeat(41) }), /40자/);
+  assert.throws(() => validateSettings({ ...defaults(), donationMenuTitle: '한\n줄' }), /40자/);
+  const old = defaults(); delete old.donationMenuTitle;
+  assert.equal(validateSettings(old).donationMenuTitle, '');
+});

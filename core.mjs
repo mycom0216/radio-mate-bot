@@ -45,7 +45,7 @@ export function defaults() {
     betMin:100, betMax:50000, levelStep:10000,
     notice:'하트를 눌러주세요 ♥', welcome:'{name}님, 어서 오세요!',
     // donation은 기본 감사 인사입니다. donationReactions에는 {"10": "하트 💖"}처럼 금액별 문구를 저장합니다.
-    donation:'{name}님, {amount} 스푼 감사합니다!', donationReactions:{}, bannedWords:[],
+    donation:'{name}님, {amount} 스푼 감사합니다!', donationReactions:{}, donationMenuTitle:'', bannedWords:[],
     // 큰 후원 복권 전체 지급: 기본은 꺼짐. 켜면 후원 스푼이 기준 이상일 때 등록된 모든 청취자에게 복권을 지급합니다.
     donationTicketEnabled:false, donationTicketMin:100, donationTicketCount:1,
     // 복권 등수별 보상: 1등(3개 일치)은 EXP+PT, 2등(2개)은 EXP만, 3등(1개)은 PT만 줍니다. 값은 관리 화면에서 바꿀 수 있습니다.
@@ -124,6 +124,10 @@ export function stampDjRank(prev,next,ms=Date.now()){
 export function validateSettings(s) {
   // 이 기능이 생기기 전에 저장한 설정에는 메뉴판이 없으므로 빈 메뉴판부터 시작합니다.
   s.donationReactions??={};
+  // 메뉴판 제목(비어 있으면 '후원 메뉴판')은 한 줄, 40자 이내입니다.
+  s.donationMenuTitle??='';
+  if(typeof s.donationMenuTitle!=='string'||[...s.donationMenuTitle.trim()].length>40||/[\r\n]/.test(s.donationMenuTitle))throw Error('메뉴판 제목은 40자 이내 한 줄로 입력하세요.');
+  s.donationMenuTitle=s.donationMenuTitle.trim();
   // 저장하거나 백업을 복원할 때도 채팅에서 등록할 때와 같은 개수, 금액, 문구 길이 제한을 확인합니다.
   if(!s.donationReactions||typeof s.donationReactions!=='object'||Array.isArray(s.donationReactions)||Object.keys(s.donationReactions).length>50||Object.entries(s.donationReactions).some(([amount,reaction])=>!validReactionAmount(amount)||typeof reaction!=='string'||!reaction.trim()||reaction.length>100||/[\r\n]/.test(reaction)))throw Error('메뉴판은 최대 50개이며, 각 항목은 양의 정수 스푼과 1~100자 한 줄 문구가 필요합니다.');
   // 큰 후원 복권 전체 지급 설정입니다. 이 기능이 생기기 전에 저장한 설정에는 없으므로 꺼진 상태로 시작합니다.
@@ -589,13 +593,22 @@ export class Engine {
     const dj=e.isDj===true||(e.delivery===true&&String(e.user?.id)===String(r.id));
     if(dj&&r.songDeletePrompt?.actor===e.user?.id&&!['삭제','이전곡','다음곡'].includes(cmd))delete r.songDeletePrompt;
     const answer=t=>{r.lastResponse=now;return {text:t};};
+    // '!메뉴판 제목 🩷 Spoon Reaction 🩷' → 메뉴판 맨 위에 보일 제목 / '!메뉴판 제목 지우기' → 기본 제목(후원 메뉴판)
+    if(cmd==='메뉴판'&&bits[0]==='제목'){
+      if(!dj)fail('메뉴판 편집은 DJ 전용입니다.');
+      const title=bits.slice(1).join(' ').trim(),reset=!title||title==='지우기'||title==='기본';
+      if(!reset&&[...title].length>40)fail('메뉴판 제목은 40자 이내로 입력해 주세요.');
+      s.donationMenuTitle=reset?'':title;r.settingsRevision=(r.settingsRevision||0)+1;
+      this.store.log(r.id,e.user.id,'donation-menu-settings',{action:'title'},now);
+      return answer(reset?'메뉴판 제목을 기본(후원 메뉴판)으로 바꿨어요.':`메뉴판 제목을 "${title}"(으)로 바꿨어요. !메뉴판 으로 확인해 보세요.`);
+    }
     if(cmd==='메뉴판'&&['추가','삭제'].includes(bits[0])){
       if(!dj)fail('메뉴판 편집은 DJ 전용입니다.');
       // 예를 들어 '추가 10 하트 리액션'을 받으면 할 일은 '추가', 금액은 '10', 문구는 '하트 리액션'입니다.
       const [action,amount,...words]=bits;
       const reaction=words.join(' ');
       if(!validReactionAmount(amount)||(action==='추가'?!reaction||reaction.length>100:words.length)){
-        fail('사용법: !메뉴판 추가 10 하트 리액션 / !메뉴판 삭제 10 (문구 최대 100자)');
+        fail('사용법: !메뉴판 추가 10 하트 리액션 / !메뉴판 삭제 10 / !메뉴판 제목 내 메뉴판 (문구 최대 100자)');
       }
       const reactions=s.donationReactions??={};
       const exists=Object.hasOwn(reactions,amount);
@@ -764,7 +777,9 @@ export class Engine {
       // 2스푼이 10스푼보다 앞에 오도록 글자 순서가 아닌 금액 순서로 정렬합니다.
       const entries=Object.entries(s.donationReactions??{}).sort(([a],[b])=>Number(a)-Number(b));
       // 목록이 길면 여러 페이지로 나눕니다. '!메뉴판 2'를 입력하면 두 번째 페이지를 보여줍니다.
-      return answer(chatPage('후원 메뉴판',entries.map(([amount,reaction])=>`${n(Number(amount))}스푼 · ${reaction}`),arg,cmd,'등록된 후원 리액션이 없습니다.'));
+      // DJ가 제목을 정했으면 한 페이지짜리 메뉴판에도 맨 위에 제목을 보여 줍니다.
+      const title=typeof s.donationMenuTitle==='string'&&s.donationMenuTitle.trim()?s.donationMenuTitle.trim():'';
+      return answer(chatPage(title||'후원 메뉴판',entries.map(([amount,reaction])=>`${n(Number(amount))}스푼 · ${reaction}`),arg,cmd,'등록된 후원 리액션이 없습니다.',{showTitle:!!title}));
     }
     // DJ 전용 정보: 이 방송 DJ의 일라디·월라디 순위와 넥스트초이스 레벨 (!랭크·!랭킹조회·!랭크조회)
     if(['랭크','랭킹조회','랭크조회'].includes(cmd))return answer(this.djRankReply(r,now));
