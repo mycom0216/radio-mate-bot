@@ -66,7 +66,7 @@ export class AIChat{
   try{
    // 자유 대화는 최근 3번 주고받은 내용만 보내 입력을 줄입니다. (기록은 그대로 12개까지 보관)
    const messages=natural?this.history(context).slice(-6):this.history(context),input=[...messages,{role:'user',content:text}];
-   let response;try{response=await this.fetcher(`${this.baseUrl}/v1/responses`,{method:'POST',headers:{Authorization:'Bearer '+this.key,'Content-Type':'application/json'},signal:AbortSignal.timeout(natural?9000:25000),body:JSON.stringify({model:this.model,store:false,max_output_tokens:spoon?(natural?(TALK_STYLE[context.talk]||TALK_STYLE.lively).tokens:180):500,...(this.effort?{reasoning:{effort:this.effort}}:{}),instructions:this.instructions(context,now),input})});}catch{throw Error('AI 연결 시간이 초과되었거나 연결하지 못했습니다. 잠시 후 다시 시도해주세요.');}
+   let response;try{response=await this.fetcher(`${this.baseUrl}/v1/responses`,{method:'POST',headers:{Authorization:'Bearer '+this.key,'Content-Type':'application/json'},signal:AbortSignal.timeout(natural?5000:25000),body:JSON.stringify({model:this.model,store:false,max_output_tokens:spoon?(natural?(TALK_STYLE[context.talk]||TALK_STYLE.lively).tokens:180):500,...(this.effort?{reasoning:{effort:this.effort}}:{}),instructions:this.instructions(context,now),input})});}catch{throw Error('AI 연결 시간이 초과되었거나 연결하지 못했습니다. 잠시 후 다시 시도해주세요.');}
    if(!response.ok)throw Error(response.status===401?'OpenAI API 키를 확인해주세요.':response.status===429?'OpenAI 사용 한도·크레딧을 확인하거나 잠시 후 다시 시도해주세요.':'AI 서비스 오류입니다. 잠시 후 다시 시도해주세요.');
    const data=await response.json();const output=(data.output||[]).filter(x=>x.type==='message').flatMap(x=>x.content||[]).filter(x=>x.type==='output_text').map(x=>x.text).join('\n').trim();
    if(!output)throw Error('AI 답변을 받지 못했습니다. 질문을 바꿔 다시 시도해주세요.');

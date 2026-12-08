@@ -428,29 +428,29 @@ test('조용히: 모든 채팅 모드여도 평범한 말·혼잣말·감정 표
  for (const talk of ['normal', 'lively']) assert.equal(plan('오늘 저는 공원에서 산책을 했어요', { chatTalk: talk }, 'x' + talk).trigger, 'all', talk);
 });
 
-test('조용히: 한 사람에게는 30초에 한 번, 5분에 3번까지, 방 전체로는 5분에 8번까지만 대답하지만, 봇을 부르면 3초 만에도 대답합니다', () => {
+test('조용히: 한 사람에게는 10초에 한 번, 5분에 6번까지, 방 전체로는 5분에 15번까지만 대답하지만, 봇을 부르면 3초 만에도 대답합니다', () => {
  const run = talk => { const conversation = new Conversation({ int: a => a }); let now = FRIDAY;
   const ask = (message, user = 'u1') => conversation.plan({ roomId: 'r', event: { user: { id: user, nickname: '민수' }, message }, settings: settings({ chatMode: 'auto', chatTalk: talk }), now, isRegion: () => false });
   return { conversation, ask, tick: ms => { now += ms; }, now: () => now }; };
  const quiet = run('quiet');
  quiet.conversation.record('r', 'u1', quiet.now(), '안녕하세요', { open: false }); // 이어 말하기가 아닌 경우의 한도
- quiet.tick(10000); assert.equal(quiet.ask('고마워요'), null, '10초 뒤: 인사류는 30초가 지나야 함');
- quiet.tick(21000); assert.ok(quiet.ask('고마워요'), '31초 뒤에는 대답');
+ quiet.tick(5000); assert.equal(quiet.ask('고마워요'), null, '5초 뒤: 인사류는 10초가 지나야 함');
+ quiet.tick(6000); assert.ok(quiet.ask('고마워요'), '11초 뒤에는 대답');
  const call = run('quiet'); call.conversation.record('r', 'u1', call.now(), '메이트야 안녕');
  call.tick(2000); assert.equal(call.ask('메이트야 뭐해'), null, '2초 뒤: 도배 방지로 3초는 기다림'); call.tick(2000); assert.ok(call.ask('메이트야 뭐해'), '4초 뒤에는 호출에 바로 대답');
- // 5분에 3번
- const burst = run('quiet'); for (let i = 0; i < 3; i++) { burst.conversation.record('r', 'u1', burst.now(), '안녕' + i, { open: false }); burst.tick(31000); }
- assert.equal(burst.ask('안녕하세요'), null, '5분 안에 같은 사람에게 3번 대답한 뒤에는 대답 안 함');
- // 방 전체 8번
- const room = run('quiet'); for (let i = 0; i < 8; i++) room.conversation.record('r', 'user' + i, room.now(), '안녕', { open: false });
- room.tick(40000); assert.equal(room.ask('안녕하세요', 'someone-new'), null, '방 전체로 5분에 8번이 넘으면 새 사람에게도 대답 안 함');
+ // 5분에 6번
+ const burst = run('quiet'); for (let i = 0; i < 6; i++) { burst.conversation.record('r', 'u1', burst.now(), '안녕' + i, { open: false }); burst.tick(11000); }
+ assert.equal(burst.ask('안녕하세요'), null, '5분 안에 같은 사람에게 6번 대답한 뒤에는 대답 안 함');
+ // 방 전체 15번
+ const room = run('quiet'); for (let i = 0; i < 15; i++) room.conversation.record('r', 'user' + i, room.now(), '안녕', { open: false });
+ room.tick(40000); assert.equal(room.ask('안녕하세요', 'someone-new'), null, '방 전체로 5분에 15번이 넘으면 새 사람에게도 대답 안 함');
  // 활발은 예전 한도(8초·12번·30번)를 그대로 씁니다.
  const lively = run('lively'); lively.conversation.record('r', 'u1', lively.now(), '안녕'); lively.tick(9000); assert.ok(lively.ask('고마워요'));
 });
 
-test('조용히: 호출 없이 이어 말하는 시간이 1분으로 짧고, 활발은 3분입니다', () => {
- for (const [talk, expected] of [['quiet', 60000], ['normal', 120000], ['lively', 180000]]) assert.equal(talkOf({ chatTalk: talk }).sessionMs, expected, talk);
- assert.equal(talkOf({}).sessionMs, 60000, '값이 없으면 조용히'); assert.equal(talkOf({ chatTalk: 'x' }).sessionMs, 60000);
+test('조용히·보통은 호출 없이 이어 말하는 시간이 2분, 활발은 3분입니다', () => {
+ for (const [talk, expected] of [['quiet', 120000], ['normal', 120000], ['lively', 180000]]) assert.equal(talkOf({ chatTalk: talk }).sessionMs, expected, talk);
+ assert.equal(talkOf({}).sessionMs, 120000, '값이 없으면 조용히'); assert.equal(talkOf({ chatTalk: 'x' }).sessionMs, 120000);
  const conversation = new Conversation({ int: a => a }); const now = FRIDAY;
  conversation.record('r', 'u1', now, '메이트야 안녕', { sessionMs: 60000 });
  assert.equal(conversation.inSession('r', 'u1', now + 59000), true); assert.equal(conversation.inSession('r', 'u1', now + 61000), false);
