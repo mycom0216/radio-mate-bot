@@ -967,8 +967,9 @@ export class Engine {
       if(toggle){s.botNameTag=toggle[1].toLowerCase()==='on';r.settingsRevision=(r.settingsRevision||0)+1;this.store.log(r.id,e.user.id,'bot-name-tag',{on:s.botNameTag},now);return answer(s.botNameTag?`이제 봇 채팅 앞에 [${s.chatName}]을 붙일게요.`:'봇 채팅 앞 이름 표시를 껐어요.');}
       if(/^표시/u.test(arg))fail('사용법: !봇이름 표시 on/off');
       const name=rule(()=>parseBotName(arg));
-      s.chatName=name;r.settingsRevision=(r.settingsRevision||0)+1;this.store.log(r.id,e.user.id,'bot-name',{name},now);
-      return answer(`🤖 이제 제 이름은 ${name}예요!${s.botNameTag?'':' 채팅 앞에도 이름을 붙이려면 !봇이름 표시 on'}`);
+      // 스푼에 보이는 닉네임은 공유 봇 계정이라 바뀌지 않으므로, 이름을 바꾸면 채팅 앞 [이름] 표시를 자동으로 켜서 바로 보이게 합니다.
+      s.chatName=name;s.botNameTag=true;r.settingsRevision=(r.settingsRevision||0)+1;this.store.log(r.id,e.user.id,'bot-name',{name},now);
+      return answer(`🤖 이제 제 이름은 ${name}예요! 채팅 앞에 [${name}]을 붙여서 말할게요. (끄기: !봇이름 표시 off)`);
     }
     // 채팅왕: !채팅순위 · !내채팅 · DJ: !채팅왕 (1위 발표 + 룰렛 보상) · !채팅순위 초기화
     if(['채팅순위','채팅랭킹','채팅왕','내채팅'].includes(cmd)){

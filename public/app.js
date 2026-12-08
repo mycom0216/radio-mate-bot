@@ -312,9 +312,11 @@ function bindForms(){
    try{const next=await profilePhoto(file);avatar=next;profileForm.elements.removePhoto.checked=false;$('#bot-profile-preview').src=next;setDirty(true);}catch(error){profileForm.elements.photo.value='';toast(error.message);}finally{converting=false;profileForm.querySelector('button').disabled=false;}
   };
   profileForm.oninput=()=>setDirty(true);
+  // 스푼 닉네임은 공유 봇 계정이라 바뀌지 않으니, 이름을 바꾸면 채팅 앞 [이름] 표시를 자동으로 켭니다.
+  profileForm.elements.name.addEventListener('input',()=>{const tag=profileForm.querySelector('[data-setting="botNameTag"]');if(tag&&profileForm.elements.name.value.trim()!==room.settings.chatName)tag.checked=true;});
   profileForm.elements.removePhoto.onchange=()=>{$('#bot-profile-preview').src=profileForm.elements.removePhoto.checked?'/radio-bloom-mini.webp':avatar||'/radio-bloom-mini.webp';};
   profileForm.onsubmit=async event=>{event.preventDefault();if(busy||converting)return;const menuError=menuProblem();if(menuError){toast(menuError);return;}busy=true;profileForm.querySelector('button').disabled=true;
-   try{await run(async()=>{await api('/api/settings',{settings:collect(),name:$('[data-field="roomName"]')?.value||room.name,botProfile:{name:profileForm.elements.name.value,avatar:profileForm.elements.removePhoto.checked?'':avatar},syncSpoonProfile:profileForm.elements.syncSpoon.checked,expectedRevision:savedRoom.settingsRevision||0});await reload();toast(room.profileSync?.state==='pending'?'저장했습니다. 실제 스푼 반영 결과는 상태에서 확인해주세요.':'봇 프로필과 운영 설정을 저장했습니다.');});}finally{busy=false;if(profileForm.isConnected)profileForm.querySelector('button').disabled=false;}
+   try{await run(async()=>{await api('/api/settings',{settings:collect(),name:$('[data-field="roomName"]')?.value||room.name,botProfile:{name:profileForm.elements.name.value,avatar:profileForm.elements.removePhoto.checked?'':avatar},syncSpoonProfile:profileForm.elements.syncSpoon.checked,expectedRevision:savedRoom.settingsRevision||0});await reload();toast(room.profileSync?.state==='pending'?'저장했습니다. 실제 스푼 반영 결과는 상태에서 확인해주세요.':room.settings.botNameTag?`저장했어요. 스푼 채팅 앞에 [${room.settings.chatName}]이 붙어요.`:'봇 프로필과 운영 설정을 저장했습니다.');});}finally{busy=false;if(profileForm.isConnected)profileForm.querySelector('button').disabled=false;}
   };
  }
 
