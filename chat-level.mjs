@@ -3,6 +3,15 @@
 import {CHAT_LEVELS,LEVEL_TEXT,currentLevel,applyLevel} from './public/chat-levels.mjs';
 export {CHAT_LEVELS,LEVEL_TEXT,currentLevel,applyLevel};
 const ALIASES={off:'끄기',꺼:'끄기',끔:'끄기',조용히:'조용',적게:'조용',quiet:'조용',normal:'보통',많이:'활발',lively:'활발'};
+// !봇상태: 봇이 대화하는지, 안 한다면 왜인지와 어떻게 켜는지 한 줄로 알려 줍니다. (200자 이내)
+const MODE_TEXT={all:'모든 채팅에 대답',auto:'자유 대화',call:'부르면 대답',off:'꺼짐'};
+export function botStatusText(s,{dj=false}={}){
+  const level=currentLevel(s),name=s.chatName||'메이트';
+  const parts=[`🤖 봇 상태: 수다 ${level==='조용'?'조용히':level}`,`대화 ${MODE_TEXT[s.chatMode]||s.chatMode}`,`먼저 말 걸기 ${s.chatOpenerEnabled&&s.chatMode!=='off'&&!s.quiet?s.chatOpenerMinutes+'분마다':'꺼짐'}`,`조용 모드 ${s.quiet?'ON':'OFF'}`,`부르는 말: ${name}아 · 봇아`];
+  const warn=s.botOff?'⚠ 봇이 꺼져 있어요 (!봇켜기)':s.chatMode==='off'?`⚠ 명령어에만 대답해요${dj?' (켜기: !봇수다 조용)':''}`:s.quiet?`⚠ 조용 모드라 부를 때만 대답해요${dj?' (끄기: !조용 off)':''}`:'';
+  return [parts.join(' · '),warn].filter(Boolean).join(' ').slice(0,200);
+}
+
 export function parseLevel(arg){
   const key=String(arg||'').trim().toLowerCase();
   const level=CHAT_LEVELS[key]?key:ALIASES[key];

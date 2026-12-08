@@ -11,7 +11,8 @@ test('pause before a video exists and stale iframe checkpoints cannot block logo
  p.player={getVideoData:()=>({video_id:'video'}),getCurrentTime:()=>19};p.savePosition();
  assert.deepEqual(writes,[['song','video',19]]);
 });
-function environment(t){
+// readyTimeoutMs: 준비 시간 초과를 시험할 때만 짧게(10ms) 둡니다. 다른 시험은 넉넉히 두어, PC가 바쁠 때 타이머가 먼저 터지지 않게 합니다.
+function environment(t,{readyTimeoutMs=5000}={}){
  const original={YT:globalThis.YT,document:globalThis.document,location:globalThis.location};
  class Node{constructor(tag='DIV'){this.tagName=tag;this.id='';this.parentNode=null;this.children=[];}get nextSibling(){const i=this.parentNode?.children.indexOf(this);return this.parentNode?.children[i+1]||null;}append(n){n.parentNode=this;this.children.push(n);}insertBefore(n,next){n.parentNode=this;this.children.splice(this.children.indexOf(next),0,n);}remove(){if(this.parentNode){const i=this.parentNode.children.indexOf(this);this.parentNode.children.splice(i,1);this.parentNode=null;}}}
  const parent=new Node(),host=new Node();host.id='youtube-player';parent.append(host);const actions=new Node();parent.append(actions);
@@ -20,11 +21,12 @@ function environment(t){
  class Player{constructor(id,options){if(failConstructor){failConstructor=false;throw Error('failed constructor');}const h=document.getElementById(id);if(!h)throw Error('player host missing');this.iframe=new Node('IFRAME');this.iframe.id=id;parent.insertBefore(this.iframe,h);h.remove();this.events=options.events;players.push(this);}destroy(){this.iframe.remove();}getVideoData(){return {video_id:this.videoId};}loadVideoById(id){this.videoId=id;}playVideo(){}pauseVideo(){}}
  globalThis.YT={Player,PlayerState:{PLAYING:1,ENDED:0,PAUSED:2}};globalThis.document=document;globalThis.location={origin:'http://localhost:4310'};
  t.after(()=>{for(const [key,value]of Object.entries(original))if(value===undefined)delete globalThis[key];else globalThis[key]=value;});
- const statuses=[],errors=[];const player=new YouTubePlayer({onEnd:()=>{},onError:x=>errors.push(x),onStatus:x=>statuses.push(x),readyTimeoutMs:10});
+ const statuses=[],errors=[];const player=new YouTubePlayer({onEnd:()=>{},onError:x=>errors.push(x),onStatus:x=>statuses.push(x),readyTimeoutMs});
  return {player,players,parent,document,actions,statuses,errors,failNext:()=>failConstructor=true};
 }
 test('timed out player restores its host and can successfully retry without reloading the page',async t=>{
- const f=environment(t);await assert.rejects(()=>f.player.load('M7lc1UVf-VE',()=>true,'one'),/준비 시간/);
+ const f=environment(t,{readyTimeoutMs:10});await assert.rejects(()=>f.player.load('M7lc1UVf-VE',()=>true,'one'),/준비 시간/);
+ f.player.readyTimeoutMs=5000; // 다시 시도는 넉넉히
  assert.equal(f.document.getElementById('youtube-player').tagName,'DIV');assert.equal(f.parent.children[1],f.actions);
  const retry=f.player.load('M7lc1UVf-VE',()=>true,'one');await new Promise(resolve=>setImmediate(resolve));
  f.players[1].events.onReady();await retry;assert.equal(f.players[1].videoId,'M7lc1UVf-VE');

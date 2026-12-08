@@ -296,7 +296,7 @@ export class Conversation{
   const talk=talkOf(settings);
   // 조용히 모드에서는 "모든 채팅에 대답"을 "자유 대화"처럼 줄여, 평범한 말에는 끼어들지 않습니다.
   let mode=settings?.chatMode??'auto';if(mode==='all'&&!talk.plainAll)mode='auto';
-  if(mode==='off'||settings?.quiet)return null;
+  if(mode==='off')return null;
   const user=event.user?.id;if(!user)return null;
   const text=squash(event.message);
   if(!text||text.startsWith('!')||[...text].length>200||/https?:\/\//iu.test(text))return null;
@@ -313,6 +313,8 @@ export class Conversation{
   // all(모든 채팅에 대답)은 위에 해당하지 않는 평범한 말에도 대답합니다. (그래도 아래 횟수 제한과 도배 방지는 적용)
   const trigger=called?'call':session?'session':service?'service':social?'social':opener?'opener':guess?'guess':mode==='all'?'all':null;
   if(!trigger)return null;
+  // 조용 모드(게임·자동 안내 쉬기)에서도 봇을 직접 부르거나 이어 말하면 대답합니다. 그 밖의 말에는 끼어들지 않습니다.
+  if(settings?.quiet&&trigger!=='call'&&trigger!=='session')return null;
   if(mode==='call'&&!opener&&trigger!=='call'&&trigger!=='session')return null;
   if(!this.allow(roomId,user,now,{fast:trigger!=='guess'&&trigger!=='social'&&trigger!=='all',talk,call:trigger==='call'||trigger==='session'}))return null;
   const wantsService=!!service&&(mode==='auto'||mode==='all'||called||session||!!opener);
