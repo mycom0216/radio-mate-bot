@@ -1,0 +1,20 @@
+// DJ마다 봇 이름 달기: 스푼 봇 계정은 모든 방송이 함께 쓰므로 실제 닉네임·사진은 DJ마다 다르게 할 수 없습니다.
+// 대신 DJ가 켜면 이 방송에서 봇이 보내는 채팅 앞에 DJ가 정한 봇 이름을 붙여 줍니다. 예: [별이봇] 안녕하세요
+export const BOT_NAME_RE=/^[^\s@!"'`<>\[\]]{2,12}$/u;
+export const MAX_CHAT=200;
+
+export function taggedMessage(settings,message){
+  const text=String(message||'');
+  // 관리 화면에서 저장한 이름에 [ ] 가 있으면 빼고 붙입니다.
+  const name=String(settings?.chatName||'').replace(/[\[\]]/gu,'');
+  if(!text||!settings?.botNameTag||name.length<2)return text;
+  const tag=`[${name}] `;
+  return text.startsWith(tag)?text:tag+text;
+}
+
+// 채팅 명령으로 봇 이름을 바꿀 때 쓰는 검사 (관리 화면과 같은 규칙: 공백 없이 2~12자)
+export function parseBotName(arg){
+  const name=String(arg||'').trim().replace(/^\[|\]$/gu,'');
+  if(!BOT_NAME_RE.test(name))throw Error('봇 이름은 공백 없이 2~12자로 정해 주세요. (@ ! [ ] 따옴표 제외) 예: !봇이름 별이봇');
+  return name;
+}

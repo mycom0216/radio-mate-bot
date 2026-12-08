@@ -1,6 +1,7 @@
 import {hasScope,followResult,followDone} from './bot-follow.mjs';
 import {setAutomation} from './automation.mjs';
 import {Outbox} from './outbox.mjs';
+import {taggedMessage} from './bot-tag.mjs';
 import {expireQuizRounds,autoQuizCandidate,autoQuizDelivered} from './quiz.mjs';
 import {autoChatCandidate} from './extras.mjs';
 import {takeDueTimers,timerDoneText} from './dj-tools.mjs';
@@ -119,7 +120,8 @@ export class Spoon {
     this.sendTimes.set(room,now);
     const epoch=this.sendEpochs.get(room)||0;
     // A single concise message; never flood a room to paginate a long result.
-    const clipped=message.length>200?message.slice(0,196)+'…':message;
+    // DJ가 '봇 이름 표시'를 켜면 채팅 앞에 [봇이름]을 붙입니다.
+    const tagged=taggedMessage(r.settings,message),clipped=tagged.length>200?tagged.slice(0,196)+'…':tagged;
     try{
       const token=await this.access(room);
       if((this.sendEpochs.get(room)||0)!==epoch||!this.store.load(room)?.live)return {kind:'deferred'};
