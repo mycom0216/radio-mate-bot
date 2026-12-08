@@ -59,7 +59,7 @@ test('duplicate use and cancellation events are idempotent and stale monthly his
  const event={id:'same-use',message:'!킵 사용 1',user:{id:'listener',nickname:'청취자'}};
  f.engine.handle('room',event);assert.equal(f.engine.handle('room',event).duplicate,true);assert.equal(f.store.load('room').users.listener.keepHistory.length,1);
  f.advance(3100);const cancel={...event,id:'same-cancel',message:'!킵 취소'};f.engine.handle('room',cancel);assert.equal(f.engine.handle('room',cancel).duplicate,true);assert.deepEqual(f.store.load('room').users.listener.keeps,['보상']);
- f.advance(3100);f.say('!킵 사용 1');f.advance(32*86400000);assert.match(f.say('!킵 취소').text,/지난달 사용 내역/);assert.deepEqual(f.store.load('room').users.listener.keeps,[]);
+ f.advance(3100);f.say('!킵 사용 1');f.advance(32*86400000);assert.match(f.say('!킵 취소').text,/취소할 사용 완료 내역이 없습니다/);assert.deepEqual(f.store.load('room').users.listener.keepHistory,[]);assert.deepEqual(f.store.load('room').users.listener.keeps,[]);
 });
 
 test('keeps remain valid until Korean month end and reset at midnight, including leap February and year rollover',t=>{
@@ -82,4 +82,28 @@ test('listener can use and cancel after the global response gap without waiting 
  f.advance(3100);assert.match(f.say('!킵').text,/1\. 보상/);
  f.advance(3100);assert.match(f.say('!킵 사용 1').text,/사용 완료/);
  f.advance(3100);assert.match(f.say('!킵 취소').text,/사용 취소/);assert.deepEqual(f.store.load('room').users.listener.keeps,['보상']);
+});
+
+test('말일이 지나면 킵은 사용 여부와 상관없이 모든 청취자에게서 강제 초기화됩니다 (방송·채팅이 없어도)',t=>{
+ const f=fixture(t,Date.parse('2026-12-31T23:59:00+09:00'));
+ f.store.transaction('room',r=>{f.engine.reset(r);
+  r.users.a={id:'a',name:'A',month:'2026-12',keeps:['노래','노래'],keepHistory:[{id:'1',text:'춤',kind:'used',time:f.now,actor:'a'}],daily:{day:'2026-12-31'},buffs:{},bag:{}};
+  r.users.b={id:'b',name:'B',month:'2026-12',keeps:['하트'],keepHistory:[{id:'2',text:'꽝',kind:'miss',time:f.now,actor:'b'}],daily:{day:'2026-12-31'},buffs:{},bag:{}};
+  r.users.c={id:'c',name:'C',month:'2026-12',keeps:[],keepHistory:[],daily:{day:'2026-12-31'},buffs:{},bag:{}};});
+ f.store.transaction('room',r=>f.engine.reset(r));
+ assert.deepEqual(f.store.load('room').users.a.keeps,['노래','노래'],'말일 안에는 그대로');
+ f.advance(61000); // 2027-01-01 00:00:01 (한국 시간)
+ f.store.transaction('room',r=>f.engine.reset(r)); // 스케줄러가 하는 일
+ const users=f.store.load('room').users;
+ for(const id of ['a','b','c']){assert.deepEqual(users[id].keeps,[],id);assert.deepEqual(users[id].keepHistory,[],id);}
+ const log=f.store.logs('room').find(l=>l.type==='keep-reset');assert.ok(log);assert.deepEqual([log.data.month,log.data.held,log.data.history],['2027-01',3,2]);
+ f.store.transaction('room',r=>{r.users.a.keeps=['새 보상'];f.engine.reset(r);});
+ assert.deepEqual(f.store.load('room').users.a.keeps,['새 보상'],'같은 달에는 다시 지우지 않음');
+});
+
+test('처음 배포할 때(이전 킵 초기화 기록 없음)는 이번 달 킵을 지우지 않습니다',t=>{
+ const f=fixture(t,Date.parse('2026-12-09T12:00:00+09:00'));
+ f.store.transaction('room',r=>{r.users.a={id:'a',name:'A',month:'2026-12',keeps:['노래'],keepHistory:[],daily:{day:'2026-12-09'},buffs:{},bag:{}};delete r.keepMonth;});
+ f.store.transaction('room',r=>f.engine.reset(r));
+ assert.deepEqual(f.store.load('room').users.a.keeps,['노래']);assert.equal(f.store.load('room').keepMonth,'2026-12');
 });
