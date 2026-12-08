@@ -35,7 +35,7 @@ export const ITEMS = [
 export function defaults() {
   return {
     ...extraDefaults(),
-    pauseItems:false, cooldown:20, responseGap:3, quiet:false, fishing:false, odd:false,
+    pauseItems:false, cooldown:20, responseGap:3, quiet:false, botOff:false, fishing:false, odd:false,
     roulette:false, rouletteRewards:[{id:'miss',name:'꽝',weight:1,miss:true}],
     spoonNotice:DEFAULT_CHARGE_NOTICE,
     introEnabled:true,introText:'🤖 방송 도우미 메이트예요! 신청곡·출석·게임을 돕고, 명령어 없이 말을 걸어도 대답해요 ♡ 명령어는 !도움말로 확인하세요.',
@@ -188,7 +188,7 @@ export function validateSettings(s) {
   if(s.betMin>s.betMax) throw Error('최소 베팅이 최대 베팅보다 큽니다.');
   if(!Number.isFinite(s.miss)||s.miss<0||s.miss>100) throw Error('꽝 확률은 0~100입니다.');
   if(!['random','fixed'].includes(s.payout)||!['pending','fishing','special'].includes(s.goldenPolicy)) throw Error('보상 정책이 잘못되었습니다.');
-  for(const k of ['quiet','fishing','odd','attendance','requests','duplicateSongs','playlistMode']) if(typeof s[k]!=='boolean') throw Error(`${k}: ON/OFF 값이 필요합니다.`);
+  for(const k of ['quiet','botOff','fishing','odd','attendance','requests','duplicateSongs','playlistMode']) if(typeof s[k]!=='boolean') throw Error(`${k}: ON/OFF 값이 필요합니다.`);
   for(const k of ['notice','welcome','donation','monthlyRank','monthlyRankMonth','playlistTitle']) if(typeof s[k]!=='string'||s[k].length>500) throw Error(`${k}: 500자 이하 문구가 필요합니다.`);
   if(!Array.isArray(s.fish)||!s.fish.length||s.fish.length>100) throw Error('물고기는 1~100종을 등록하세요.');
   const ids=new Set();
@@ -243,7 +243,9 @@ KNOWN_COMMANDS.push('상태','디제이상태','복귀',...Object.keys(DJ_STATUS
 // 아래 설정은 해당 기능이 생기기 전에 저장된 방에는 없습니다. Store.load가 없는 값을 기본값으로 채워서,
 // 웹 관리 화면에서 설정을 한 번 저장하기 전에도 기능이 정상 동작하게 합니다.
 const NEW_SETTING_KEYS=['donationDonorTicketEvery','djRankDaily','djRankDailyDate','djRankMonthly','djRankMonthlyMonth','djRankPrevMonthly','djRankPrevMonth','battleTargetSpoons','battleTeamGiftSpoons','screenCaptureMin','fishingWho','fishingLuck','donationTicketEnabled','donationTicketMin','donationTicketCount','donationExpEnabled','donationExpMin','donationExpPerSpoon','donationDonorTicketEnabled','donationDonorTicketMin','donationDonorTicketCount','lotteryFirstExp','lotteryFirstPt','lotterySecondExp','lotterySecondPt','lotteryThirdExp','lotteryThirdPt','battleEnabled','battleMinutes','battleGiftSpoons','battleFirstPt','battleFirstExp','battleSecondPt','battleSecondExp','battleThirdPt','battleThirdExp'];
-const COMMAND_WORDS=new Set([...KNOWN_COMMANDS,'자동운영','자동퀴즈','복권초기화','복권지급','계정연결','대결','조용','게임','구매','포기','취소']);
+// '!봇끄기', '!봇 끄기', '!봇 off' → 'off' / '!봇켜기', '!봇 켜기', '!봇 on' → 'on' / 그 밖은 null
+export function botPowerCommand(text){const m=/^!\s*봇\s*(끄기|꺼|off|켜기|켜|on)\s*$/iu.exec(String(text||'').trim());return m?(/^(끄기|꺼|off)$/i.test(m[1])?'off':'on'):null;}
+const COMMAND_WORDS=new Set([...KNOWN_COMMANDS,'자동운영','자동퀴즈','복권초기화','복권지급','계정연결','대결','조용','봇','봇끄기','봇켜기','게임','구매','포기','취소']);
 // 0, 음수, 소수는 받지 않습니다. 컴퓨터가 정확하게 기억할 수 있는 양의 정수만 허용합니다.
 const validReactionAmount=amount=>/^[1-9]\d*$/.test(amount)&&Number.isSafeInteger(Number(amount));
 export class Store {
@@ -259,7 +261,7 @@ export class Store {
       CREATE TABLE IF NOT EXISTS backups(id TEXT PRIMARY KEY,room TEXT,time INTEGER,data TEXT);`);
   }
   ids(){return this.db.prepare('SELECT id FROM rooms').all().map(r=>r.id);}
-  load(id){const row=this.db.prepare('SELECT data FROM rooms WHERE id=?').get(id);if(!row)return null;const room=JSON.parse(row.data);room.users=Object.assign(Object.create(null),room.users);normalizeExtras(room.settings);room.settings.pending=defaults().pending;room.settings.spoonNotice??=defaults().spoonNotice;if(room.settings.spoonNotice===LEGACY_CHARGE_NOTICE)room.settings.spoonNotice=DEFAULT_CHARGE_NOTICE;room.settings.introEnabled??=true;room.settings.introText??=defaults().introText;room.settings.roulette??=false;room.settings.rouletteRewards??=defaults().rouletteRewards;room.settings.likeGreetingEnabled??=true;room.settings.likeGreeting??=defaults().likeGreeting;const base=defaults();for(const key of NEW_SETTING_KEYS)if(room.settings[key]===undefined&&base[key]!==undefined)room.settings[key]=base[key];
+  load(id){const row=this.db.prepare('SELECT data FROM rooms WHERE id=?').get(id);if(!row)return null;const room=JSON.parse(row.data);room.users=Object.assign(Object.create(null),room.users);normalizeExtras(room.settings);room.settings.botOff??=false;room.settings.pending=defaults().pending;room.settings.spoonNotice??=defaults().spoonNotice;if(room.settings.spoonNotice===LEGACY_CHARGE_NOTICE)room.settings.spoonNotice=DEFAULT_CHARGE_NOTICE;room.settings.introEnabled??=true;room.settings.introText??=defaults().introText;room.settings.roulette??=false;room.settings.rouletteRewards??=defaults().rouletteRewards;room.settings.likeGreetingEnabled??=true;room.settings.likeGreeting??=defaults().likeGreeting;const base=defaults();for(const key of NEW_SETTING_KEYS)if(room.settings[key]===undefined&&base[key]!==undefined)room.settings[key]=base[key];
     // 캡처 기준 기본값을 300에서 200스푼으로 낮췄습니다. 예전 기본값(300)이 그대로 저장돼 있는 방은 한 번만 200으로 바꾸고, DJ가 직접 정한 다른 값(예: 500)은 그대로 둡니다.
     if(room.settings.screenCaptureMinApplied===undefined){if(room.settings.screenCaptureMin===300)room.settings.screenCaptureMin=200;room.settings.screenCaptureMinApplied=true;}
     return room;}
@@ -360,6 +362,8 @@ export class Engine {
   async handleAsync(roomId,event){
     event=withDj(roomId,event);
     const r=this.store.load(roomId),user=r?.users[event.user?.id],now=this.now();
+    // 봇이 꺼져 있으면 AI·음원 검색 없이 바로 처리합니다. (DJ의 !봇켜기만 받음)
+    if(r?.settings.botOff)return this.handle(roomId,event);
     if(event.isDj===true&&/^!\s*재생\s*$/u.test(String(event.message||'').trim())&&this.searchSong){
       if(this.store.db.prepare('SELECT 1 FROM events WHERE room=? AND id=?').get(roomId,event.id))return {text:null,duplicate:true};
       const selected=r.songSelection,target=selected?.kind==='queue'?r.songs.find(song=>song.id===selected.id):selected?.kind==='previous'?r.previous:r.current||r.songs[0];
@@ -543,7 +547,7 @@ export class Engine {
       }
       this.syncBuffs(r,now);
       if(result.text&&!preparedLottery?.assistantRequest&&normalizeCommand(event.message).startsWith('!'))this.diningPrompts.delete(JSON.stringify([roomId,event.user?.id]));
-      if(event.delivery&&result.text){const outbox=new Outbox(this.store);outbox.enqueue(roomId,event.id,result.text,now);result.more?.forEach((part,i)=>outbox.enqueue(roomId,event.id+':'+(i+2),part,now));}
+      if(event.delivery&&result.text){const outbox=new Outbox(this.store);outbox.enqueue(roomId,result.botPower?'bot-power:'+event.id:event.id,result.text,now);result.more?.forEach((part,i)=>outbox.enqueue(roomId,event.id+':'+(i+2),part,now));}
       this.store.db.prepare('INSERT INTO events VALUES(?,?,?)').run(roomId,event.id,JSON.stringify(preparedLottery?.assistantRequest||assistantRequest(event.message)?{text:null,assistant:true}:result));
       // 여러 쪽 답변은 전송 큐가 쪽마다 따로 보내고, 테스트 화면처럼 큐를 안 쓰는 곳에는 한 덩어리로 돌려줍니다.
       if(result.more){const {more,...rest}=result;return {...rest,text:[result.text,...more].join('\n')};}
@@ -552,6 +556,20 @@ export class Engine {
   }
   command(r,e,now,preparedLottery=null){
     const s=r.settings,text=normalizeCommand(e.message),request=preparedLottery?.assistantRequest||assistantRequest(text);
+    // !봇끄기 / !봇켜기 (또는 !봇 off·on): 봇이 꺼져 있으면 DJ의 켜기 명령 말고는 아무 응답도 하지 않습니다.
+    const power=botPowerCommand(text);
+    if(power||s.botOff){
+      const isDj=e.isDj===true||(e.delivery===true&&String(e.user?.id)===String(r.id));
+      if(power&&isDj){
+        if(power==='on'&&!s.botOff)return {text:'봇은 이미 켜져 있어요.',botPower:true};
+        if(power==='off'&&s.botOff)return {text:null,suppressed:'bot-off'};
+        s.botOff=power==='off';r.settingsRevision=(r.settingsRevision||0)+1;r.lastResponse=now;
+        this.store.log(r.id,e.user?.id||'dj','bot-power',{on:!s.botOff},now);
+        return {text:s.botOff?'봇을 껐어요. 다시 켤 때는 !봇켜기 (후원·복권 기록은 계속돼요)':'봇을 다시 켰어요! 🎙',botPower:true};
+      }
+      if(s.botOff)return {text:null,suppressed:'bot-off'};
+      fail('DJ 전용 명령어입니다.');
+    }
     if(preparedLottery?.natural)return this.naturalCommand(r,e,now,preparedLottery);
     if(!text.startsWith('!')&&!request){
       if(e.isDj&&r.songDeletePrompt?.actor===e.user?.id){
