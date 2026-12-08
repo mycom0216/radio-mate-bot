@@ -81,6 +81,8 @@ export class Spoon {
   // 전송 대기열을 기다리지 않고 비우기 시작합니다. 이벤트 처리를 막지 않으려고 await 없이 두며, 쌓인 메시지는 간격을 지키며 이어서 보냅니다.
   kickOutbox(room){void this.outbox.flush(room,(text,row)=>this.deliverOutbox(room,text,row),Date.now(),{max:8}).catch(()=>{});}
   async deliverOutbox(room,text,row){
+    // 봇이 꺼져 있는 동안 쌓인 메시지(환영·후원 감사·안내 등)는 보내지 않고 버립니다. 켜기/끄기 확인 메시지만 보냅니다.
+    if(!row.event_key.startsWith('bot-power:')&&this.store.load(room)?.settings.botOff)return {kind:'cancelled'};
     if(!row.event_key.startsWith('chat-opener:'))return this.sendDetailed(room,text,{wait:true});
     const conversation=this.engine.conversation;
     if(!conversation.canDeliverOpener(this.store.load(room),row.created,Date.now()))return {kind:'cancelled'};
@@ -204,7 +206,7 @@ export class Spoon {
         if(battleEnded&&r.live&&!r.settings.quiet)this.outbox.enqueue(id,'battle-end:'+battleEnded.id,battleEnded.text);
         if(r.live&&!r.settings.quiet)for(const expired of expireQuizRounds(this.engine,r,Date.now()))this.outbox.enqueue(id,expired.key,expired.text);
         if(!r.live||!r.settings.quiz||!r.settings.autoQuizEnabled)autoQuizCandidate(this.engine,r,Date.now());
-        if(!r.live||r.settings.quiet||Date.now()-r.lastResponse<r.settings.responseGap*1000)return;
+        if(!r.live||r.settings.quiet||r.settings.botOff||Date.now()-r.lastResponse<r.settings.responseGap*1000)return;
         if(r.settings.introEnabled){if(!r.introDueAt)r.introDueAt=Date.now()+600000;if(Date.now()>=r.introDueAt){notice=r.settings.introText;isIntro=true;return;}}
         quiz=autoQuizCandidate(this.engine,r,Date.now());if(quiz)return;
         autoChat=autoChatCandidate(r,Date.now(),(min,max)=>this.engine.int(min,max));if(autoChat){notice=autoChat.text;return;}
