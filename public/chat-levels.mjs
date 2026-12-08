@@ -2,15 +2,15 @@
 // 단계마다 대답 방식(chatMode)·수다 정도(chatTalk)·먼저 말 걸기(chatOpener*)를 한꺼번에 바꿉니다.
 export const CHAT_LEVELS={
   끄기:{chatMode:'off',chatTalk:'quiet',chatOpenerEnabled:false,chatOpenerMinutes:10,chatOpenerJoin:false},
-  조용:{chatMode:'auto',chatTalk:'quiet',chatOpenerEnabled:true,chatOpenerMinutes:10,chatOpenerJoin:true},
-  보통:{chatMode:'all',chatTalk:'normal',chatOpenerEnabled:true,chatOpenerMinutes:5,chatOpenerJoin:true},
-  활발:{chatMode:'all',chatTalk:'lively',chatOpenerEnabled:true,chatOpenerMinutes:3,chatOpenerJoin:true},
+  조용:{chatMode:'auto',chatTalk:'quiet',chatOpenerEnabled:true,chatOpenerMinutes:5,chatOpenerJoin:true},
+  보통:{chatMode:'all',chatTalk:'normal',chatOpenerEnabled:true,chatOpenerMinutes:3,chatOpenerJoin:true},
+  활발:{chatMode:'all',chatTalk:'lively',chatOpenerEnabled:true,chatOpenerMinutes:2,chatOpenerJoin:true},
 };
 export const LEVEL_TEXT={
   끄기:'명령어에만 대답하고 먼저 말 걸지 않아요',
-  조용:'이름을 부르거나 "봇아"처럼 말을 걸면 바로 짧게 대답하고, 아무도 봇에게 말을 안 걸어도 10분마다 먼저 말 걸어요',
-  보통:'평범한 말에도 가끔 대답하고, 아무도 봇에게 말을 안 걸어도 5분마다 먼저 말 걸어요',
-  활발:'자주 대답하고, 3분마다 먼저 말 걸어요',
+  조용:'이름을 부르거나 "봇아"처럼 말을 걸면 바로 짧게 대답하고, 아무도 말을 안 걸어도 5분마다 DJ와 청취자들에게 먼저 말 걸어요',
+  보통:'평범한 말에도 가끔 대답하고, 아무도 말을 안 걸어도 3분마다 DJ와 청취자들에게 먼저 말 걸어요',
+  활발:'자주 대답하고, 2분마다 DJ와 청취자들에게 먼저 말 걸어요',
 };
 
 // 지금 설정이 어느 단계와 같은지 (DJ가 관리 화면에서 따로 바꿨으면 '직접 설정')

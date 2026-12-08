@@ -21,6 +21,17 @@ export function calmMigration(s){
   return s;
 }
 
+// 한 번만: 먼저 말 걸기를 더 자주 하도록 단계별 간격을 줄였습니다(조용 10→5 · 보통 5→3 · 활발 3→2분).
+// 예전 단계 값 그대로인 방만 새 간격으로 바꾸고, DJ가 직접 정한 간격은 그대로 둡니다.
+const OLD_LEVEL_MINUTES={quiet:10,normal:5,lively:3};
+export function openerFasterMigration(s){
+  if(s.chatFastApplied!==undefined)return s;
+  const level=Object.entries({quiet:'조용',normal:'보통',lively:'활발'}).find(([talk])=>s.chatTalk===talk)?.[1];
+  if(level&&s.chatOpenerEnabled!==false&&s.chatMode!=='off'&&s.chatOpenerMinutes===OLD_LEVEL_MINUTES[s.chatTalk])s.chatOpenerMinutes=CHAT_LEVELS[level].chatOpenerMinutes;
+  s.chatFastApplied=true;
+  return s;
+}
+
 // 한 번만: 청취자나 DJ가 봇에게 말을 안 걸어도 봇이 먼저 말 걸도록, 먼저 말 걸기가 켜진 방은 '채팅 중에도 말 걸기'를 켭니다.
 // (조용 단계로 바꿀 때 잠깐 꺼 두었던 것을 되돌림. 먼저 말 걸기를 끈 방은 그대로)
 export function openerJoinMigration(s){

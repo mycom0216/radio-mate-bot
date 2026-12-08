@@ -5,9 +5,9 @@ import { Engine, Store, defaults, validateSettings } from '../core.mjs';
 import { Conversation } from '../converse.mjs';
 import { calmMigration, openerJoinMigration, currentLevel, parseLevel } from '../chat-level.mjs';
 
-test('새 방 기본값은 조용: 자유 대화 · 조용히 · 아무도 말 안 걸어도 10분마다 먼저 말 걸기', () => {
+test('새 방 기본값은 조용: 자유 대화 · 조용히 · 아무도 말 안 걸어도 5분마다 먼저 말 걸기', () => {
   const s = defaults();
-  assert.deepEqual([s.chatMode, s.chatTalk, s.chatOpenerEnabled, s.chatOpenerMinutes, s.chatOpenerJoin], ['auto', 'quiet', true, 10, true]);
+  assert.deepEqual([s.chatMode, s.chatTalk, s.chatOpenerEnabled, s.chatOpenerMinutes, s.chatOpenerJoin], ['auto', 'quiet', true, 5, true]);
   assert.equal(currentLevel(s), '조용');
   assert.throws(() => validateSettings({ ...defaults(), chatOpenerJoin: 'yes' }), /끼어들기/);
 });
@@ -31,7 +31,7 @@ test('!봇수다: 누구나 단계 보기, DJ만 끄기·조용·보통·활발�
   const engine = new Engine(store, { now: () => time, int: a => a });
   store.create('a', 'A');
   const say = (message, user = 'fan') => { time += 21000; return engine.handle('a', { id: 'm' + (++seq), user: { id: user, nickname: user === 'a' ? 'DJ' : '하늘' }, message, isDj: user === 'a' }).text; };
-  assert.match(say('!봇수다'), /봇 수다: 조용 \(이름을 부르거나 \"봇아\"처럼 말을 걸면 바로 짧게 대답하고, 아무도 봇에게 말을 안 걸어도 10분마다 먼저 말 걸어요\)/);
+  assert.match(say('!봇수다'), /봇 수다: 조용 \(이름을 부르거나 \"봇아\"처럼 말을 걸면 바로 짧게 대답하고, 아무도 말을 안 걸어도 5분마다 DJ와 청취자들에게 먼저 말 걸어요\)/);
   assert.match(say('!봇수다 활발'), /DJ만/);
   assert.match(say('!봇수다 시끄럽게', 'a'), /사용법: !봇수다 끄기/);
   assert.match(say('!봇수다 끄기', 'a'), /'끄기'\(으\)로 바꿨어요\. 명령어에만 대답하고 먼저 말 걸지 않아요/);
@@ -40,7 +40,7 @@ test('!봇수다: 누구나 단계 보기, DJ만 끄기·조용·보통·활발�
   validateSettings(structuredClone(s));
   assert.match(say('!봇수다 활발', 'a'), /'활발'/);
   s = store.load('a').settings;
-  assert.deepEqual([s.chatMode, s.chatTalk, s.chatOpenerMinutes, s.chatOpenerJoin], ['all', 'lively', 3, true]);
+  assert.deepEqual([s.chatMode, s.chatTalk, s.chatOpenerMinutes, s.chatOpenerJoin], ['all', 'lively', 2, true]);
   assert.match(say('!봇수다'), /봇 수다: 활발/);
   assert.equal(parseLevel('적게'), '조용'); assert.equal(parseLevel('OFF'), '끄기');
 });
@@ -90,4 +90,34 @@ test('관리 화면 봇 수다 버튼: 지금 단계를 강조하고, 누르면 
   assert.match(app, /b\.dataset\.chatLevel/);
   assert.match(extra, /\$\{chatLevelButtons\(s\)\}/, '대화 설정 화면에도 버튼');
   assert.match(server, /'\/chat-levels\.mjs':'chat-levels\.mjs'/);
+});
+
+test('봇 이름이 "라봇이"면 "라봇아"·"라봇!"으로 불러도 바로 대답합니다', () => {
+  const conversation = new Conversation({ int: a => a }); const now = Date.parse('2026-12-08T12:00:00Z');
+  const settings = { ...defaults(), chatName: '라봇이' };
+  const plan = (message, user) => conversation.plan({ roomId: 'r', event: { user: { id: user, nickname: '민수' }, message }, settings, now, isRegion: () => false });
+  for (const [i, text] of ['라봇아 뭐해', '라봇이 안녕', '라봇! 노래 추천', '라봇님 심심해'].entries()) assert.equal(plan(text, 'u' + i)?.trigger, 'call', text);
+  assert.equal(plan('고라봇 얘기', 'x1'), null, '다른 낱말 속 글자는 부른 것이 아님');
+});
+
+test('먼저 말 걸기 간격을 한 번만 줄입니다 (예전 단계 값 그대로인 방만)', async () => {
+  const { openerFasterMigration } = await import('../chat-level.mjs');
+  const quiet = openerFasterMigration({ chatMode: 'auto', chatTalk: 'quiet', chatOpenerEnabled: true, chatOpenerMinutes: 10 });
+  assert.deepEqual([quiet.chatOpenerMinutes, quiet.chatFastApplied], [5, true]);
+  assert.equal(openerFasterMigration({ chatMode: 'all', chatTalk: 'lively', chatOpenerEnabled: true, chatOpenerMinutes: 3 }).chatOpenerMinutes, 2);
+  assert.equal(openerFasterMigration({ chatMode: 'auto', chatTalk: 'quiet', chatOpenerEnabled: true, chatOpenerMinutes: 7 }).chatOpenerMinutes, 7, 'DJ가 정한 간격 유지');
+  assert.equal(openerFasterMigration({ chatTalk: 'quiet', chatOpenerMinutes: 10, chatFastApplied: true }).chatOpenerMinutes, 10, '한 번만');
+  const store = new Store(); store.create('old', '옛 방송');
+  store.db.prepare('UPDATE rooms SET data=? WHERE id=?').run(JSON.stringify((() => { const r = store.load('old'); r.settings.chatOpenerMinutes = 10; delete r.settings.chatFastApplied; return r; })()), 'old');
+  assert.equal(store.load('old').settings.chatOpenerMinutes, 5);
+});
+
+test('방송 연결 직후 아무도 채팅하지 않았으면 1분 뒤 먼저 말 걸고, DJ 이름을 압니다', () => {
+  const conv = new Conversation({ int: a => a }); let now = Date.parse('2026-12-08T12:00:00Z');
+  const room = { id: 'r', live: true, lastResponse: 0, djProfile: { nickname: '달빛' }, settings: { ...defaults() } };
+  assert.equal(conv.takeOpener(room, now), null, '연결하자마자는 말 안 함');
+  now += 59_000; assert.equal(conv.takeOpener(room, now), null);
+  now += 1_000; assert.ok(conv.takeOpener(room, now), '1분 조용하면 첫 말');
+  now += 60_000; assert.equal(conv.takeOpener(room, now), null, '그다음은 설정 간격(5분)');
+  now += 4 * 60_000; assert.match(conv.takeOpener(room, now), /달빛님, /, '그다음 차례는 DJ를 이름으로 (청취자가 없으면 건너뜀)');
 });
