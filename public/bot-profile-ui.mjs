@@ -19,3 +19,15 @@ export async function profilePhoto(file){
     return value;
   }finally{bitmap.close();}
 }
+
+// 내 봇 계정 (DJ별 봇): 스푼에 보이는 봇 닉네임·사진을 내 방송만 다르게 쓰고 싶을 때
+export function botAccountPanel(room,esc,origin){
+  const app=room.botApp||{},callback=`${origin}/oauth/callback`;
+  const state=app.active?`✅ 내 봇 계정으로 연결됨 (앱 ${esc(app.hint)}) · 스푼에 보이는 봇 닉네임·사진은 내 봇 계정 것이에요.`:app.saved?`앱 정보 저장됨 (${esc(app.hint)}) · 아래 <b>내 봇 계정으로 연결</b>을 눌러야 적용돼요.`:'지금은 공용 봇 계정(모든 방송이 함께 쓰는 봇)으로 연결돼 있어요.';
+  return `<section class="card"><h2>내 봇 계정 (선택)</h2><p class="small">스푼 채팅에 보이는 봇 닉네임·사진까지 <b>내 방송만 다르게</b> 하고 싶을 때 써요. 봇으로 쓸 스푼 계정을 하나 더 만들어 연결하면, 내 방송의 봇 채팅은 그 계정 이름·사진으로 보여요. 다른 방송에는 영향이 없어요.</p>
+<p id="bot-app-status" class="small" role="status">${state}</p>
+<ol class="small"><li>스푼에서 봇으로 쓸 <b>새 계정</b>을 만들고, 원하는 닉네임·프로필 사진을 정해요.</li><li>그 봇 계정으로 <a href="https://developers.spooncast.net/" target="_blank" rel="noopener">스푼 개발자 사이트</a>에 로그인해 앱을 등록해요. 리디렉션(Callback) 주소에는 <code>${esc(callback)}</code> 를 넣어요.</li><li>앱의 Client ID와 Client Secret을 아래에 저장해요. (Secret은 서버에 암호화해 보관하고 화면에는 다시 보여 주지 않아요)</li><li><b>내 봇 계정으로 연결</b>을 누르고, 스푼 로그인 창에서는 <b>방송하는 내 계정(본계정)</b>으로 로그인해요. 봇 계정으로 로그인하면 안 돼요.</li></ol>
+<form id="bot-app-form"><label class="field">Client ID<input name="clientId" autocomplete="off" maxlength="100" placeholder="${esc(app.hint||'')}"></label><label class="field">Client Secret<input name="clientSecret" type="password" autocomplete="new-password" maxlength="200"></label><button class="primary">앱 정보 저장</button></form>
+<p>${app.saved?`<a class="button primary" href="/oauth/start?bot=own">내 봇 계정으로 연결</a> `:''}${app.saved||app.active?'<button type="button" class="button" data-action="bot-app-remove">공용 봇으로 되돌리기</button>':''}</p>
+<p class="small">봇 닉네임·사진을 바꾸려면 스푼 앱에서 봇 계정으로 로그인해 프로필을 바꾸면 돼요. 앱 정보를 바꾸거나 공용 봇으로 되돌리면 지금 연결이 끊기니, 다시 연결해 주세요.</p></section>`;
+}

@@ -39,6 +39,7 @@ import { Store,Engine,defaults,validateSettings,stampDjRank,dates,LIMIT } from '
 import { Spoon,spoonRegion } from './spoon.mjs';
 import {buildDiagnostics} from './diagnostics.mjs';
 import {fetchSpoonBot,adoptSpoonName} from './bot-identity.mjs';
+import {validateBotApp} from './bot-app.mjs';
 const ROOT=dirname(fileURLToPath(import.meta.url));
 const env={...process.env};env.PUBLIC_URL=(env.PUBLIC_URL||'http://localhost:4310').replace(/\/$/,'');
 const production=env.NODE_ENV==='production';env.PUBLIC_URL=publicOrigin(env.PUBLIC_URL,{production});spoonRegion(env);
@@ -105,7 +106,7 @@ function checkSettingsRevision(room,expected){
   if(!Number.isSafeInteger(expected)||expected!==(room.settingsRevision||0))throw Object.assign(Error('다른 탭이나 채팅에서 설정이 변경되었습니다. 입력 내용을 확인하고 새로고침한 뒤 다시 수정해 주세요.'),{status:409});
 }
 function automationRuntime(){try{const data=JSON.parse(readFileSync(join(STATE_DIR,'automation-status.json'),'utf8'));return {enabled:data.enabled===true,localHealthy:data.localHealthy===true,tunnelHealthy:data.tunnelHealthy===true,gatewayHealthy:data.gatewayHealthy===true,checkedAt:Number(data.checkedAt)||0,lastError:data.lastError?'복구 또는 연결 확인 중':null};}catch{return {enabled:false};}}
-function safeRoom(room){const {store,spoon,engine:roomEngine}=servicesFor(room);const r=store.load(room);return {...r,profileSync:isDemo(room)?{enabled:false,online:false,state:'disabled'}:profileBridge.status(room),choiceProgress:roomEngine.liveSummary(r,Date.now()),captureStatus:isDemo(room)?null:spoon.captures.diagnostics(room),systemAutomation:isDemo(room)?{enabled:false}:automationRuntime(),id:isDemo(room)?'demo':r.id,connection:isDemo(room)?'테스트 모드 · 실제 방송 미연결':spoon.status.get(room)||'미연결',djStatus:activeDjStatus(r,Date.now()),djLabel:djLabel(r),connect:isDemo(room)?null:connectionView(r,spoon.connectionInfo(room)),logs:store.logs(room),outbox:spoon.outbox.list(room),backups:store.db.prepare('SELECT id,time FROM backups WHERE room=? ORDER BY time DESC LIMIT 20').all(room)};}
+function safeRoom(room){const {store,spoon,engine:roomEngine}=servicesFor(room);const r=store.load(room);return {...r,botApp:isDemo(room)?{saved:false,active:false,hint:''}:spoon.botAppStatus(room),profileSync:isDemo(room)?{enabled:false,online:false,state:'disabled'}:profileBridge.status(room),choiceProgress:roomEngine.liveSummary(r,Date.now()),captureStatus:isDemo(room)?null:spoon.captures.diagnostics(room),systemAutomation:isDemo(room)?{enabled:false}:automationRuntime(),id:isDemo(room)?'demo':r.id,connection:isDemo(room)?'테스트 모드 · 실제 방송 미연결':spoon.status.get(room)||'미연결',djStatus:activeDjStatus(r,Date.now()),djLabel:djLabel(r),connect:isDemo(room)?null:connectionView(r,spoon.connectionInfo(room)),logs:store.logs(room),outbox:spoon.outbox.list(room),backups:store.db.prepare('SELECT id,time FROM backups WHERE room=? ORDER BY time DESC LIMIT 20').all(room)};}
 const server=createServer(async(req,res)=>{
   res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','strict-origin-when-cross-origin');res.setHeader('X-Frame-Options','DENY');
   res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self' https://www.youtube.com https://s.ytimg.com; frame-src https://www.youtube.com https://www.youtube-nocookie.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
@@ -249,11 +250,14 @@ const server=createServer(async(req,res)=>{
       if(!spoon.configured())throw Error('서버의 SPOON_CLIENT_ID와 SPOON_CLIENT_SECRET을 설정해주세요.');
       const appChallenge=url.searchParams.get('app_challenge')||'';
       if(appChallenge&&!AndroidAuth.validChallenge(appChallenge))throw Error('올바르지 않은 앱 연결 요청입니다.');
+      // ?bot=own → 로그인한 DJ가 저장해 둔 자기 봇 계정 앱으로 다시 연결
+      let ownRoom='';
+      if(url.searchParams.get('bot')==='own'){const s=session(req);if(!s||isDemo(s.room))throw Error('먼저 DJ 계정으로 연결한 뒤 관리 화면의 「내 봇 계정」에서 다시 연결해주세요.');if(!spoon.botApp(s.room))throw Error('내 봇 계정 앱의 Client ID·Secret을 먼저 저장해주세요.');ownRoom=s.room;}
       const rawHandle=(url.searchParams.get('handle')||'').trim(),handle=spoonHandle(rawHandle);
       if(rawHandle&&!handle)throw Error('스푼 @아이디를 확인해주세요. 글자, 숫자, _, ., -를 사용할 수 있습니다.');
       if(oauth.size>=2000)throw Object.assign(Error('연결 요청이 많습니다. 잠시 후 다시 시도해주세요.'),{status:429});
-      const state=randomBytes(32).toString('hex');oauth.set(digest(state),{expires:Date.now()+10*60000,appChallenge,handle,returnTo:url.searchParams.get('return_to')==='invite'?'/invite':'/'});res.setHeader('Set-Cookie',`${oauthCookieName(state)}=${state}; HttpOnly; SameSite=Lax; Path=/oauth; Max-Age=600${production?'; Secure':''}`);console.log('oauth: authorization-started');
-      const q=new URLSearchParams({response_type:'code',client_id:env.SPOON_CLIENT_ID,redirect_uri:`${env.PUBLIC_URL}/oauth/callback`,scope:oauthScope(env),state});res.writeHead(302,{Location:`https://developers.spooncast.net/${spoonRegion(env)}/oauth/authorize?${q}`});res.end();return;
+      const state=randomBytes(32).toString('hex');oauth.set(digest(state),{expires:Date.now()+10*60000,appChallenge,handle,ownRoom,returnTo:url.searchParams.get('return_to')==='invite'?'/invite':'/'});res.setHeader('Set-Cookie',`${oauthCookieName(state)}=${state}; HttpOnly; SameSite=Lax; Path=/oauth; Max-Age=600${production?'; Secure':''}`);console.log('oauth: authorization-started');
+      const q=new URLSearchParams({response_type:'code',client_id:ownRoom?spoon.botApp(ownRoom).clientId:env.SPOON_CLIENT_ID,redirect_uri:`${env.PUBLIC_URL}/oauth/callback`,scope:oauthScope(env),state});res.writeHead(302,{Location:`https://developers.spooncast.net/${spoonRegion(env)}/oauth/authorize?${q}`});res.end();return;
     }
     if(path==='/oauth/callback'&&req.method==='GET'){
       const state=url.searchParams.get('state')||'';
@@ -263,7 +267,7 @@ const server=createServer(async(req,res)=>{
       oauth.delete(digest(state));
       if(url.searchParams.has('error'))throw oauthProviderError(url.searchParams.get('error'));
       const code=url.searchParams.get('code');if(!code)throw Error('스푼 연결이 취소되었습니다.');
-      const room=await spoon.connect(code,{handle:pending.handle});
+      const room=await spoon.connect(code,{handle:pending.handle,ownRoom:pending.ownRoom});
       console.log('oauth: DJ-authorized');
       if(pending.appChallenge){
         const appCode=androidAuth.issue(room,pending.appChallenge);
@@ -366,6 +370,15 @@ const server=createServer(async(req,res)=>{
       if(path==='/api/voice-action'){voice.action(roomId,b.id,b.action);store.log(roomId,'dj','voice-action',{id:b.id,action:b.action});reply(res,200,{ok:true});return;}
       if(path==='/api/outbox-retry'){if(b.confirm!=='중복 가능성 확인')throw Error('재전송 전 확인이 필요합니다.');spoon.outbox.retry(roomId,b.id);reply(res,200,{ok:true});return;}
       if(path==='/api/outbox-cancel'){spoon.outbox.cancel(roomId,b.id);reply(res,200,{ok:true});return;}
+      // 내 봇 계정 앱 저장·삭제 (DJ). 바꾸거나 지우면 지금 연결은 끊고 다시 연결하게 합니다(토큰은 앱마다 따로라서).
+      if(path==='/api/bot-app'){
+        if(isDemo(roomId))throw Error('테스트 공간에서는 내 봇 계정을 연결할 수 없어요.');
+        const app=b.remove===true?null:validateBotApp(b),active=spoon.usesOwnApp(roomId);
+        if(active){mobileLink.revoke(roomId);await spoon.disconnect(roomId);} // 예전 앱 정보로 토큰을 먼저 해지
+        if(app)spoon.saveBotApp(roomId,app);else spoon.removeBotApp(roomId);
+        store.log(roomId,'dj','bot-app',{remove:b.remove===true},Date.now());
+        reply(res,200,{ok:true,disconnected:active});return;
+      }
       if(path==='/api/disconnect'){mobileLink.revoke(roomId);profileBridge.forget(roomId);const result=await spoon.disconnect(roomId);reply(res,200,{ok:true,...result});return;}
       if(path==='/api/listener-delete'){
         if(b.confirm!=='청취자 삭제')throw Error('삭제 확인 문구가 일치하지 않습니다.');
@@ -374,13 +387,13 @@ const server=createServer(async(req,res)=>{
       if(path==='/api/account-delete'){
         if(b.confirm!=='방송 데이터 영구 삭제')throw Error('삭제 확인 문구가 일치하지 않습니다.');
         if(isDemo(roomId))throw Error('테스트 방송은 계정 삭제 대상이 아닙니다.');
-        mobileLink.revoke(roomId);profileBridge.forget(roomId);const result=await spoon.disconnect(roomId);spoon.captures.remove(roomId,null);deleteRoom(store,voice,roomId); // 서버에 보관된 후원 캡처도 함께 삭제
+        mobileLink.revoke(roomId);profileBridge.forget(roomId);const result=await spoon.disconnect(roomId);spoon.removeBotApp(roomId);spoon.captures.remove(roomId,null);deleteRoom(store,voice,roomId); // 서버에 보관된 후원 캡처도 함께 삭제
         for(const [key,value] of sessions)if(value.room===roomId)sessions.delete(key);
         res.setHeader('Set-Cookie','studio=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0');reply(res,200,{ok:true,...result});return;
       }
       if(path==='/api/logout'){sessions.delete(sessionKey(req));if(sandbox?.has(roomId))sandbox.remove(roomId);res.setHeader('Set-Cookie','studio=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0');reply(res,200,{ok:true});return;}
       if(path==='/api/settings'){
-        const profile=b.botProfile===undefined?null:validateBotProfile(b.botProfile);const settings=validateSettings(profile?{...b.settings,chatName:profile.name}:b.settings);let oldName='';store.transaction(roomId,r=>{checkSettingsRevision(r,b.expectedRevision);store.backup(roomId);const old=r.settings;oldName=old.chatName;if(profile&&profile.name!==oldName)settings.botNameTag=profile.name!==spoonBot.name;/* 스푼 닉네임과 다른 이름이면 이 방송 채팅 앞에 [이름] */engine.syncBuffs(r);r.settings=settings;if(profile)r.botAvatar=profile.avatar;stampDjRank(old,settings);engine.syncBuffs(r);r.settingsRevision=(r.settingsRevision||0)+1;if(JSON.stringify([old.autoChatEnabled,old.autoChatMode,old.autoChatMinutes,old.autoChatMessages])!==JSON.stringify([settings.autoChatEnabled,settings.autoChatMode,settings.autoChatMinutes,settings.autoChatMessages]))delete r.autoChat;if(b.name)r.name=String(b.name).slice(0,50);store.log(roomId,'dj','settings-update',{});});
+        const profile=b.botProfile===undefined?null:validateBotProfile(b.botProfile);const settings=validateSettings(profile?{...b.settings,chatName:profile.name}:b.settings);let oldName='';store.transaction(roomId,r=>{checkSettingsRevision(r,b.expectedRevision);store.backup(roomId);const old=r.settings;oldName=old.chatName;if(profile&&profile.name!==oldName)settings.botNameTag=!r.ownBot&&profile.name!==spoonBot.name;/* 스푼 닉네임과 다른 이름이면 이 방송 채팅 앞에 [이름] */engine.syncBuffs(r);r.settings=settings;if(profile)r.botAvatar=profile.avatar;stampDjRank(old,settings);engine.syncBuffs(r);r.settingsRevision=(r.settingsRevision||0)+1;if(JSON.stringify([old.autoChatEnabled,old.autoChatMode,old.autoChatMinutes,old.autoChatMessages])!==JSON.stringify([settings.autoChatEnabled,settings.autoChatMode,settings.autoChatMinutes,settings.autoChatMessages]))delete r.autoChat;if(b.name)r.name=String(b.name).slice(0,50);store.log(roomId,'dj','settings-update',{});});
         reply(res,200,{ok:true});return;
       }
       if(path==='/api/test-like'){

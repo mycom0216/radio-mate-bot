@@ -999,6 +999,7 @@ export class Engine {
       const name=rule(()=>parseBotName(arg));
       s.chatName=name;r.settingsRevision=(r.settingsRevision||0)+1;this.store.log(r.id,e.user.id,'bot-name',{name},now);
       // 이름은 이 방송에만 적용됩니다. 스푼 닉네임(공유 봇 계정)과 다르면 채팅 앞에 [이름]을 자동으로 붙여 바로 보이게 합니다.
+      if(r.ownBot){s.botNameTag=false;return answer(`🤖 이제 제 이름은 ${name}예요! 스푼 닉네임도 같게 하려면 스푼에서 내 봇 계정 닉네임을 ${name}(으)로 바꿔 주세요.`);}
       if(this.spoonBotName&&name===this.spoonBotName){s.botNameTag=false;return answer(`🤖 이제 제 이름은 ${name}예요! 스푼 닉네임과 같아서 이름표는 뗄게요.`);}
       s.botNameTag=true;
       return answer(`🤖 이 방송에서 제 이름은 이제 ${name}예요! 채팅 앞에 [${name}]을 붙여서 말할게요. (끄기: !봇이름 표시 off)`);

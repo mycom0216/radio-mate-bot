@@ -230,6 +230,13 @@ test('OAuth login, SSE chat event and chat reply work end to end against a mock 
     res=await claim('cd'.repeat(32));assert.equal((await res.json()).job,null,'봇 이름은 방송마다 따로라 스푼 공유 닉네임은 바꾸지 않음');
     const renamedRoom=await(await fetch(address+'/api/room',{headers})).json();assert.equal(renamedRoom.settings.chatName,'별이봇');assert.equal(renamedRoom.settings.botNameTag,true,'이 방송 채팅 앞에 [이름]');
     res=await fetch(address+'/extensions/profile-bridge.zip');assert.equal(res.status,200);assert.match(res.headers.get('content-type'),/zip/);
+    // DJ별 봇 계정: 앱 정보 저장 → 그 앱으로 스푼 로그인 시작. Secret은 화면 데이터에 나오지 않음
+    res=await fetch(address+'/oauth/start?bot=own',{redirect:'manual'});assert.equal(res.status,400,'로그인하지 않으면 내 봇 계정 연결 불가');
+    res=await fetch(address+'/oauth/start?bot=own',{redirect:'manual',headers});assert.equal(res.status,400,'앱 정보 저장 전');
+    res=await fetch(address+'/api/bot-app',{method:'POST',headers,body:JSON.stringify({clientId:'x',clientSecret:'topsecret99'})});assert.equal(res.status,400);
+    res=await fetch(address+'/api/bot-app',{method:'POST',headers,body:JSON.stringify({clientId:'djbotapp',clientSecret:'topsecret99'})});assert.equal(res.status,200);assert.deepEqual(await res.json(),{ok:true,disconnected:false});
+    const appRoom=await(await fetch(address+'/api/room',{headers})).text();assert.ok(!appRoom.includes('topsecret99'));assert.deepEqual(JSON.parse(appRoom).botApp,{saved:true,hint:'djbo…',active:false});
+    res=await fetch(address+'/oauth/start?bot=own',{redirect:'manual',headers});assert.equal(res.status,302);assert.equal(new URL(res.headers.get('location')).searchParams.get('client_id'),'djbotapp');
     res=await fetch(address+'/api/account-delete',{method:'POST',headers,body:JSON.stringify({confirm:'wrong'})});assert.equal(res.status,400);
     res=await fetch(address+'/api/account-delete',{method:'POST',headers,body:JSON.stringify({confirm:'방송 데이터 영구 삭제'})});assert.equal(res.status,200);assert.equal((await res.json()).revoked,true);assert.match(seen.revoked[0],/token=RT/);
     res=await fetch(address+'/api/room',{headers:{Cookie:session}});assert.equal(res.status,401);

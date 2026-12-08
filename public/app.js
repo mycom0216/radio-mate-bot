@@ -1,4 +1,4 @@
-import {botProfilePanel,profilePhoto,profileSyncText} from './bot-profile-ui.mjs';
+import {botProfilePanel,botAccountPanel,profilePhoto,profileSyncText} from './bot-profile-ui.mjs';
 import {mountCommunity} from './community.mjs';
 import {spoonChargeUrl} from './spoon-charge.mjs';
 import {parseMenuPaste,mergeMenu} from './menu-paste.mjs';
@@ -163,7 +163,7 @@ function render(){
  }
  if(page==='records')html=screenCapturePanel()+html;
  if(page==='settings')html=`<div class="grid two">${card('운영 설정',`${field('방송 표시 이름','roomName',room.name,'text')}${field('개인별 명령어 대기시간 (초)','cooldown')}${field('방송 전체 응답 최소 간격 (초)','responseGap')}${field('레벨당 필요 EXP (임시)','levelStep')}${toggle('attendance','출석 ON — 하루 복권 20장')}${toggle('pauseItems','아이템 시간 일시정지 — 게임 OFF·방송 종료·조용 모드')}<p class="small">이 설정을 켜면 관련 게임을 쓸 수 있는 동안만 효과 시간이 줄어듭니다. 기존 운영과의 호환을 위해 기본 OFF입니다.</p><label class="field" style="margin-top:15px">금칙어 — 한 줄에 하나<textarea id="banned" rows="3">${esc(s.bannedWords.join('\n'))}</textarea></label><p class="small">금칙어는 감지·기록하며 해당 명령은 처리하지 않습니다. 공식 봇 API에 채팅 삭제·강퇴 기능이 없어 스푼에서 직접 조치해야 합니다. 기록 메뉴에서 banned-word로 검색하세요.</p>${saveButton()}`)}${card('백업 · 복원',`<p class="small">물고기·상점·방송 설정만 복원합니다. 청취자의 잔액이나 EXP는 변경하지 않습니다.</p><button data-action="backup">지금 설정 백업</button><div style="margin-top:18px">${room.backups.map(b=>`<div class="line"><span class="small">${new Date(b.time).toLocaleString('ko-KR',{timeZone:'Asia/Seoul'})}</span><button data-restore="${esc(b.id)}">복원</button></div>`).join('')||empty('설정을 저장하면 자동 백업됩니다.')}</div>`)}</div><div class="card" style="margin-top:20px"><h2>스푼 연결 · 월간 순위</h2><p class="small">넥스트초이스 월 순위 API는 확인되지 않아 DJ가 직접 등록합니다. 지난달 순위는 이번 달에 표시하지 않습니다.</p><div class="fields">${field('이번 달 순위','monthlyRank',s.monthlyRank,'text')}${field('순위 기준 월','monthlyRankMonth',s.monthlyRankMonth||new Date(Date.now()+9*3600000).toISOString().slice(0,7),'month')}</div><div class="actions"><button data-action="save" class="primary">설정 저장</button><button data-action="reconnect">내 방송에 봇 호출</button><a href="/invite" target="_blank" rel="noopener">다른 DJ 호출 안내 ↗</a></div><form class="actions" method="get" action="/oauth/start"><label>스푼 @아이디 (선택) <input name="handle" value="${esc(room.spoonHandle||'')}" placeholder="@spoon_id" maxlength="101" autocomplete="username" spellcheck="false"></label><button type="submit">스푼 계정 연결 ↗</button></form></div>`;
- if(page==='settings')html=botProfilePanel(room,esc)+html+operationsPanel(room,esc);
+ if(page==='settings')html=botProfilePanel(room,esc)+(room.id==='demo'?'':botAccountPanel(room,esc,location.origin))+html+operationsPanel(room,esc);
  if(page==='settings')html=card('방송 운영 준비 점검',`<div id="diagnostics-panel">${diagnosticsHTML(diagnostics,esc)}</div>`)+html;
  if(page==='autoChat')html=extraUI.autoChat(room.settings);
  if(page==='voice')html=extraUI.voice(voiceInbox);
@@ -323,6 +323,8 @@ function bindForms(){
   };
  }
 
+ // 내 봇 계정 앱 정보 저장 (Secret은 저장 후 입력란을 비움)
+ $('#bot-app-form')?.addEventListener('submit',async event=>{event.preventDefault();const f=event.currentTarget;await run(async()=>{const r=await api('/api/bot-app',{clientId:f.clientId.value,clientSecret:f.clientSecret.value});f.clientSecret.value='';await reload();toast(r.disconnected?'저장했어요. 연결이 끊겼으니 「내 봇 계정으로 연결」을 눌러 다시 연결해 주세요.':'저장했어요. 이제 「내 봇 계정으로 연결」을 눌러 주세요.');});});
  $('#identity-form')?.addEventListener('submit',async event=>{event.preventDefault();const data=Object.fromEntries(new FormData(event.currentTarget));data.action=event.submitter?.value||'set';await run(async()=>{await api('/api/identity-alias',data);await reload();toast('계정 연결 정보를 저장했습니다.');});});
  $('#test-form')?.addEventListener('submit',async e=>{e.preventDefault();await sendTest(e.currentTarget.message.value);});
  for(const id of ['grant','keep'])$(`#${id}-form`)?.addEventListener('submit',async e=>{e.preventDefault();if(!mayLeave())return;const b=Object.fromEntries(new FormData(e.currentTarget));if(id==='grant'){
@@ -419,6 +421,7 @@ document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)r
  if(b.dataset.outboxCancel){await api('/api/outbox-cancel',{id:b.dataset.outboxCancel});await reload();return;}
  if(b.dataset.outboxRetry){if(!confirm('이미 채팅이 전달되었는지 확인했나요? 재전송하면 같은 메시지가 두 번 표시될 수 있습니다. 보상은 다시 지급하지 않습니다.'))return;await api('/api/outbox-retry',{id:b.dataset.outboxRetry,confirm:'중복 가능성 확인'});await reload();return;}
  if(a==='disconnect'){if(!confirm('스푼 자동 연결과 대기 중인 메시지를 중지할까요?'))return;const result=await api('/api/disconnect',{});await reload();toast(result.revoked?'스푼 연결을 해제했습니다.':'로컬 연결을 해제했습니다. 스푼 계정에서도 앱 동의를 해제하세요.');return;}
+ if(a==='bot-app-remove'){if(!confirm('공용 봇 계정으로 되돌릴까요? 내 봇 계정으로 연결돼 있으면 연결이 끊겨서 다시 연결해야 해요.'))return;await run(async()=>{const r=await api('/api/bot-app',{remove:true});await reload();toast(r.disconnected?'되돌렸어요. 연결이 끊겼으니 다시 연결해 주세요.':'되돌렸어요.');});return;}
  if(a==='listener-delete'){if(!mayLeave())return;const user=prompt('삭제할 청취자의 고유 ID를 입력하세요.');if(!user)return;if(!confirm('청취자 프로필·보상·신청곡과 방송의 활동 기록·대기 메시지를 삭제합니다. 기존 백업은 보관 기간까지 남습니다. 계속할까요?'))return;await api('/api/listener-delete',{user,confirm:'청취자 삭제'});await reload();toast('청취자 데이터를 삭제했습니다.');return;}
  if(a==='account-delete'){if(!mayLeave())return;const phrase=prompt('현재 방송의 계정·청취자·음성·설정을 삭제합니다. 백업은 보관 기간까지 남을 수 있습니다. 계속하려면 방송 데이터 영구 삭제 를 입력하세요.');if(phrase!=='방송 데이터 영구 삭제')return;const result=await api('/api/account-delete',{confirm:phrase});if(!result.revoked)alert('로컬 데이터는 삭제되었습니다. 스푼 계정에서도 앱 동의를 해제하세요.');location.assign('/');return;}
  if(a==='capture-issue'){if(busy)return;busy=true;b.disabled=true;try{const setup=await api('/api/screen-capture',{action:'issue'});await reload();$('#capture-setup').value=JSON.stringify(setup);toast('현재 DJ의 후원 감지 연결을 발급했습니다. PC 스푼 방송 탭의 확장 기능에 붙여넣으세요.');}finally{busy=false;if(b.isConnected)b.disabled=false;}return;}
