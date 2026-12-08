@@ -7,6 +7,7 @@ import {DEFAULT_CHARGE_NOTICE,LEGACY_CHARGE_NOTICE,spoonChargeReply} from './pub
 import {touchQueue,applySongAction} from './song-queue.mjs';
 import {rewardListening} from './listening.mjs';
 import {recordLiveSlot,autoRegularSchedule,nextRegularBroadcast,untilText} from './regular-schedule.mjs';
+import {recordVisit,welcomeText,visitSummary} from './visits.mjs';
 import {parseBirthday,birthdayLabel,setBirthday,birthdayGreeting,birthdaysToday} from './birthday.mjs';
 import {parseTicketGrant,resolveTarget,cleanAccountAlias,userTag} from './targets.mjs';
 import {deleteSongCommand} from './song-deletion.mjs';
@@ -47,7 +48,7 @@ export function defaults() {
     betMin:100, betMax:50000, levelStep:10000,
     notice:'하트를 눌러주세요 ♥', welcome:'{name}님, 어서 오세요!',
     // donation은 기본 감사 인사입니다. donationReactions에는 {"10": "하트 💖"}처럼 금액별 문구를 저장합니다.
-    donation:'{name}님, {amount} 스푼 감사합니다!', donationReactions:{}, donationMenuTitle:'', regularSchedule:'', bannedWords:[],
+    donation:'{name}님, {amount} 스푼 감사합니다!', donationReactions:{}, donationMenuTitle:'', regularSchedule:'', smartWelcome:true, bannedWords:[],
     // 큰 후원 복권 전체 지급: 기본은 꺼짐. 켜면 후원 스푼이 기준 이상일 때 등록된 모든 청취자에게 복권을 지급합니다.
     donationTicketEnabled:false, donationTicketMin:100, donationTicketCount:1,
     // 복권 등수별 보상: 1등(3개 일치)은 EXP+PT, 2등(2개)은 EXP만, 3등(1개)은 PT만 줍니다. 값은 관리 화면에서 바꿀 수 있습니다.
@@ -130,6 +131,8 @@ export function validateSettings(s) {
   s.donationMenuTitle??='';
   // DJ 정규 방송 시간(예: 매주 월·수·금 밤 10시~12시) · 한 줄 100자 이내, 비어 있으면 미등록
   s.regularSchedule??='';
+  // 입장 인사를 첫 방문·오랜만·N번째 방문에 맞게 바꿀지 (기본 켬)
+  s.smartWelcome??=true;
   if(typeof s.regularSchedule!=='string'||[...s.regularSchedule.trim()].length>100||/[\r\n]/.test(s.regularSchedule))throw Error('정규시간은 100자 이내 한 줄로 입력하세요.');
   s.regularSchedule=s.regularSchedule.trim();
   if(typeof s.donationMenuTitle!=='string'||[...s.donationMenuTitle.trim()].length>40||/[\r\n]/.test(s.donationMenuTitle))throw Error('메뉴판 제목은 40자 이내 한 줄로 입력하세요.');
@@ -198,7 +201,7 @@ export function validateSettings(s) {
   if(s.betMin>s.betMax) throw Error('최소 베팅이 최대 베팅보다 큽니다.');
   if(!Number.isFinite(s.miss)||s.miss<0||s.miss>100) throw Error('꽝 확률은 0~100입니다.');
   if(!['random','fixed'].includes(s.payout)||!['pending','fishing','special'].includes(s.goldenPolicy)) throw Error('보상 정책이 잘못되었습니다.');
-  for(const k of ['quiet','botOff','fishing','odd','attendance','requests','duplicateSongs','playlistMode']) if(typeof s[k]!=='boolean') throw Error(`${k}: ON/OFF 값이 필요합니다.`);
+  for(const k of ['quiet','botOff','fishing','odd','attendance','requests','duplicateSongs','playlistMode','smartWelcome']) if(typeof s[k]!=='boolean') throw Error(`${k}: ON/OFF 값이 필요합니다.`);
   for(const k of ['notice','welcome','donation','monthlyRank','monthlyRankMonth','playlistTitle']) if(typeof s[k]!=='string'||s[k].length>500) throw Error(`${k}: 500자 이하 문구가 필요합니다.`);
   if(!Array.isArray(s.fish)||!s.fish.length||s.fish.length>100) throw Error('물고기는 1~100종을 등록하세요.');
   const ids=new Set();
@@ -245,7 +248,7 @@ const pollText=poll=>`🗳 ${poll.options.map((o,i)=>`${i+1}.${o.text} ${o.votes
 const freshUser=(id,name,month)=>({id,name,month,exp:0,pt:0,tickets:0,attendance:'',daily:{day:'',fishExp:0,fishPt:0,oddPt:0,totalPt:0},bag:{},buffs:{},book:{},keeps:[],lastCommand:0});
 const n=x=>Number(x).toLocaleString('ko-KR');
 // 느낌표 뒤 첫 낱말이 이 목록에 있으면 진짜 명령어입니다. "!간호사"처럼 정답만 입력한 말과 구분하는 데 쓰며, 겹치면 명령어가 우선입니다.
-const KNOWN_COMMANDS=['생일','다음방송','정규시간','채팅방','전국날씨','날씨','맛집','카페','채팅','대화','내정보','출석','낚시','홀','짝','홀짝','복권','랭킹','랭킹조회','애청랭킹','경험치랭킹','애청지수','애청온도','온도','라디오메이트','봇호출','랭크','랭크조회','랭킹등록','랭크등록','초이스','초이스조회','초이스안내','초이스등급','초이스기준','방송기록','신청곡','신청취소','신청곡취소','신청곡목록','현재곡','다음곡','이전곡','재생','멈춤','삭제','도감','아이템','가방','버프','킵','룰렛','가위바위보','묵찌빠','주사위','숫자맞히기','퀴즈','정답','보이스카드','운세','방송시간','출석랭킹','내순번','순번','투표','방송요약','스푼','도움말','공지','낚시정보'];
+const KNOWN_COMMANDS=['방문','생일','다음방송','정규시간','채팅방','전국날씨','날씨','맛집','카페','채팅','대화','내정보','출석','낚시','홀','짝','홀짝','복권','랭킹','랭킹조회','애청랭킹','경험치랭킹','애청지수','애청온도','온도','라디오메이트','봇호출','랭크','랭크조회','랭킹등록','랭크등록','초이스','초이스조회','초이스안내','초이스등급','초이스기준','방송기록','신청곡','신청취소','신청곡취소','신청곡목록','현재곡','다음곡','이전곡','재생','멈춤','삭제','도감','아이템','가방','버프','킵','룰렛','가위바위보','묵찌빠','주사위','숫자맞히기','퀴즈','정답','보이스카드','운세','방송시간','출석랭킹','내순번','순번','투표','방송요약','스푼','도움말','공지','낚시정보'];
 // 여러 낱말로 된 명령도 퀴즈 정답보다 먼저 인식합니다.
 KNOWN_COMMANDS.push('메뉴판','전체','전체애청지수');
 // DJ 상태(자리비움·화장실 등)입니다. DJ가 '!화장실'처럼 바로가기로 정하고, 청취자가 같은 말을 입력하면 지금 상태를 알려 줍니다.
@@ -814,6 +817,8 @@ export class Engine {
       return answer(r.previous?`이전곡: ${r.previous.title}${dj?' · 선택됨. !재생으로 재생하세요.':''}`:'이전에 재생한 곡이 없습니다.');
     }
     // !생일 → 내 생일 확인 / !생일 12-25 → 등록(월·일만) / !생일 지우기 / !생일 오늘 → 오늘 생일인 청취자
+    // !방문 → 지금까지 방문한 날 수와 첫 기록 날짜, 다음 기념 방문까지 남은 날
+    if(cmd==='방문'){if(arg)fail('사용법: !방문');return answer(visitSummary(r.visits?.[String(e.user.id)],e.user.nickname||'청취자'));}
     if(cmd==='생일'){
       if(!arg){const mine=r.birthdays?.[String(e.user.id)];return answer(mine?`🎂 ${e.user.nickname||mine.name}님 생일은 ${birthdayLabel(mine.md)}로 등록돼 있어요. 그날 채팅하면 축하해 드릴게요!`:'생일을 등록하면 그날 봇이 축하해 드려요 🎂 예: !생일 12-25 (월·일만)');}
       if(arg==='오늘'){const names=birthdaysToday(r,now);return answer(names.length?`🎂 오늘 생일: ${names.slice(0,10).map(name=>name+'님').join(', ')}${names.length>10?` 외 ${names.length-10}명`:''} — 다 같이 축하해 주세요!`:'오늘 생일로 등록된 청취자가 없어요.');}
@@ -1118,6 +1123,11 @@ ${top===0?'참여한 사람이 없어요.':winners.length>1?`동점: ${winners.m
   // 채팅·후원으로 본 청취자의 고유 ID와 닉네임을 기억합니다. (프로필이 없어도 !복권지급 닉네임 으로 지급할 수 있도록)
   // 같은 사람은 10분에 한 번만 기록하고, 방당 최근 300명까지만 보관하며, 방 주인(DJ) 본인은 제외합니다.
   // 오늘 생일인 청취자가 오늘 처음 채팅·입장하면 축하 문구를 돌려줍니다. (방송 중 · 조용 모드·봇 끄기가 아닐 때만, 하루 한 번)
+  // 방문을 기록하고 입장 인사 문구를 돌려줍니다. (DJ 본인은 기록하지 않음) greet=false면 기록만 합니다.
+  visit(roomId,user,now=this.now(),{greet=true}={}){
+    if(!user?.id||String(user.id)===String(roomId)||!this.store.load(roomId))return '';
+    return this.store.transaction(roomId,r=>{const info=recordVisit(r,user,now);return greet?welcomeText(r.settings,info,user.nickname||'청취자'):'';});
+  }
   birthdayGreeting(roomId,user,now=this.now()){
     const room=this.store.load(roomId);
     if(!user?.id||!room?.live||room.settings.quiet||room.settings.botOff||String(user.id)===String(roomId)||!room.birthdays?.[String(user.id)])return null;

@@ -85,7 +85,8 @@ export class Spoon {
   // 전송 대기열을 기다리지 않고 비우기 시작합니다. 이벤트 처리를 막지 않으려고 await 없이 두며, 쌓인 메시지는 간격을 지키며 이어서 보냅니다.
   // 생일 축하는 다른 메시지처럼 전송 대기열에 넣어 응답 간격을 지키며 보냅니다.
   queueBirthday(room,user){
-    try{const text=this.engine.birthdayGreeting(room,user,Date.now());if(text){this.outbox.enqueue(room,`birthday:${user.id}:${new Date(Date.now()+9*3600000).toISOString().slice(0,10)}`,text);this.kickOutbox(room);}}catch{}
+    try{const text=this.engine.birthdayGreeting(room,user,Date.now());if(text){this.outbox.enqueue(room,`birthday:${user.id}:${new Date(Date.now()+9*3600000).toISOString().slice(0,10)}`,text);this.kickOutbox(room);return true;}}catch{}
+    return false;
   }
   kickOutbox(room){void this.outbox.flush(room,(text,row)=>this.deliverOutbox(room,text,row),Date.now(),{max:8}).catch(()=>{});}
   async deliverOutbox(room,text,row){
@@ -168,15 +169,20 @@ export class Spoon {
                 const fromDj=data.isDj===true||String(data.user.id)===String(room);
                 if(cfg.chatOpenerEnabled&&(!fromDj||!this.engine.isBotEcho(room,data.message,Date.now())))this.engine.conversation.noteActivity(room,Date.now());
                 if(!fromDj)this.engine.conversation.noteSpeaker(room,data.user.id,data.user.nickname,Date.now());
-                if(!fromDj)this.queueBirthday(room,data.user);
+                if(!fromDj){this.queueBirthday(room,data.user);try{this.engine.visit(room,data.user,Date.now(),{greet:false});}catch{}}
                 const chat={...data,id:createHash('sha256').update(f.id||`${data.sentTime}:${data.user.id}:${data.message}`).digest('hex'),delivery:true};
                 this.donationVoice.chat(room,chat);
                 this.engine.noteSeen(room,data.user);if(fromDj)this.rememberDj(room,data.user);await this.runChatEvent(room,chat);
               }
             }else if(f.event==='presence'){
               this.engine.recordSpoonTemperature(room,f.data);
-              this.queueBirthday(room,f.data.user);
-              this.engine.noteSeen(room,f.data.user);const key=`${room}:${f.data.user.id}`;if(!this.greeted.has(key)){this.greeted.add(key);const s=this.store.load(room).settings;if(s.welcome){this.outbox.enqueue(room,'presence:'+createHash('sha256').update(f.id||`${f.data.time}:${f.data.user.id}`).digest('hex'),s.welcome.replaceAll('{name}',f.data.user.nickname||'청취자'));if(!s.quiet)this.kickOutbox(room);}}
+              const birthday=this.queueBirthday(room,f.data.user);
+              // 방문은 입장 인사보다 먼저, noteSeen보다도 먼저 기록해야 오늘 첫 입장인지·처음 보는 청취자인지 알 수 있습니다.
+              let welcome=null;try{welcome=this.engine.visit(room,f.data.user,Date.now());}catch{}
+              this.engine.noteSeen(room,f.data.user);const key=`${room}:${f.data.user.id}`;if(!this.greeted.has(key)){this.greeted.add(key);const s=this.store.load(room).settings;
+              // 생일 축하를 보냈으면 같은 사람에게 입장 인사를 한 번 더 하지 않습니다.
+              welcome??=(s.welcome||'').replaceAll('{name}',f.data.user.nickname||'청취자'); // 방문 기록에 실패해도 기본 인사는 합니다.
+              if(welcome&&!birthday){this.outbox.enqueue(room,'presence:'+createHash('sha256').update(f.id||`${f.data.time}:${f.data.user.id}`).digest('hex'),welcome);if(!s.quiet)this.kickOutbox(room);}}
             }else if(f.event==='like'){
               const out=this.engine.likeGreeting(room,{...f.data,id:f.id||`${f.data.time}:${f.data.user.id}`},{commit:false});
               if(out.text&&await this.send(room,out.text))this.engine.recordLike(room,out.receipt);

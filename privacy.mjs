@@ -13,6 +13,7 @@ export function deleteListener(store,room,user){
     // 접속 기록·후원 대결·곡 기록에 남은 ID와 닉네임도 함께 지웁니다.
     if(r.seen)delete r.seen[user];
     if(r.birthdays)delete r.birthdays[user];
+    if(r.visits)delete r.visits[user];
     if(r.poll?.votes&&Object.hasOwn(r.poll.votes,user)){const index=r.poll.votes[user];if(r.poll.options[index])r.poll.options[index].votes=Math.max(0,r.poll.options[index].votes-1);delete r.poll.votes[user];}
     if(r.report?.donors)delete r.report.donors[user];
     if(r.battle?.participants)delete r.battle.participants[user];
