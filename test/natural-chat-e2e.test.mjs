@@ -82,13 +82,13 @@ test('the demo chat window and the settings API support free talk, with validati
     const headers = { 'Content-Type': 'application/json', Cookie: cookie, 'X-CSRF-Token': csrf };
     const post = (path, body) => fetch(address + path, { method: 'POST', headers, body: JSON.stringify(body) });
     const room = async () => (await fetch(address + '/api/room', { headers })).json();
-    // 기본값은 자유 대화입니다. 청취자가 명령어 없이 인사하면 닉네임을 넣어 대답합니다.
+    // 기본값은 활발(모든 채팅에 대답)입니다. 청취자가 명령어 없이 인사하면 닉네임을 넣어 대답합니다.
     let current = await room();
-    assert.equal(current.settings.chatMode, 'auto');assert.equal(current.settings.chatName, '메이트');
+    assert.equal(current.settings.chatMode, 'all');assert.equal(current.settings.chatTalk, 'lively');assert.equal(current.settings.chatName, '메이트');
     res = await post('/api/test', { message: '안녕하세요', user: 'listener-a', name: '민수' });
     assert.equal(res.status, 200);assert.match((await res.json()).text, /민수님/);
     res = await post('/api/test', { message: '오늘 노래 좋네요', user: 'listener-b', name: '지영' });
-    assert.equal(res.status, 200);assert.equal((await res.json()).text, null); // 혼잣말에는 끼어들지 않음
+    assert.equal(res.status, 200);assert.equal((await res.json()).text, null); // AI 키가 없으면 평범한 말에는 대답하지 않음
     // DJ 권한으로 말하면(자기 방 채팅) 봇이 끼어들지 않습니다.
     res = await post('/api/test', { message: '안녕하세요', user: 'dj', name: 'DJ', dj: true });
     assert.equal((await res.json()).text, null);
