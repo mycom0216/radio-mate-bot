@@ -1,6 +1,7 @@
 """docs/BOT-GUIDE.md 를 PDF로 만듭니다. (python -m pip install markdown 필요, Edge 또는 Chrome 사용)
 
 사용법:  python docs/build-guide-pdf.py
+명령어 부록: docs/COMMANDS.md 를 뒤에 붙입니다. (먼저 node docs/build-commands.mjs 로 최신화)
 결과:    docs/RadioMate-bot-guide.pdf 와 public/guide.pdf (봇 사이트의 /guide.pdf)
 """
 import os, shutil, subprocess, tempfile, pathlib
@@ -8,6 +9,7 @@ import markdown
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SRC = ROOT / 'docs' / 'BOT-GUIDE.md'
+COMMANDS = ROOT / 'docs' / 'COMMANDS.md'
 OUT = ROOT / 'docs' / 'RadioMate-bot-guide.pdf'
 PUBLIC = ROOT / 'public' / 'guide.pdf'
 
@@ -25,6 +27,8 @@ code { background: #f6eef3; color: #7a2e5c; padding: 1px 5px; border-radius: 4px
 blockquote { margin: 10px 0; padding: 8px 12px; background: #fff6fa; border-left: 4px solid #e89bbd; color: #5b4a63; }
 hr { border: none; border-top: 1px dashed #e6c7d6; margin: 18px 0; }
 h2 + p, h2 + table { break-before: avoid; }
+.appendix { break-before: page; }
+td code { white-space: nowrap; }
 """
 
 def browser():
@@ -36,6 +40,8 @@ def browser():
 
 def main():
     body = markdown.markdown(SRC.read_text(encoding='utf-8'), extensions=['tables'])
+    if COMMANDS.exists():
+        body += '<div class="appendix">' + markdown.markdown(COMMANDS.read_text(encoding='utf-8'), extensions=['tables']) + '</div>'
     html = f'<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>라디오메이트 봇 사용 가이드</title><style>{CSS}</style></head><body>{body}</body></html>'
     with tempfile.TemporaryDirectory() as tmp:
         page = pathlib.Path(tmp) / 'guide.html'
