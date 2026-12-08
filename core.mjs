@@ -248,8 +248,9 @@ KNOWN_COMMANDS.push('상태','디제이상태','복귀',...Object.keys(DJ_STATUS
 // 웹 관리 화면에서 설정을 한 번 저장하기 전에도 기능이 정상 동작하게 합니다.
 const NEW_SETTING_KEYS=['donationDonorTicketEvery','djRankDaily','djRankDailyDate','djRankMonthly','djRankMonthlyMonth','djRankPrevMonthly','djRankPrevMonth','battleTargetSpoons','battleTeamGiftSpoons','screenCaptureMin','fishingWho','fishingLuck','donationTicketEnabled','donationTicketMin','donationTicketCount','donationExpEnabled','donationExpMin','donationExpPerSpoon','donationDonorTicketEnabled','donationDonorTicketMin','donationDonorTicketCount','lotteryFirstExp','lotteryFirstPt','lotterySecondExp','lotterySecondPt','lotteryThirdExp','lotteryThirdPt','battleEnabled','battleMinutes','battleGiftSpoons','battleFirstPt','battleFirstExp','battleSecondPt','battleSecondExp','battleThirdPt','battleThirdExp'];
 // '!봇끄기', '!봇 끄기', '!봇 off' → 'off' / '!봇켜기', '!봇 켜기', '!봇 on' → 'on' / 그 밖은 null
-export function botPowerCommand(text){const m=/^!\s*봇\s*(끄기|꺼|off|켜기|켜|on)\s*$/iu.exec(String(text||'').trim());return m?(/^(끄기|꺼|off)$/i.test(m[1])?'off':'on'):null;}
-const COMMAND_WORDS=new Set([...KNOWN_COMMANDS,'자동운영','자동퀴즈','복권초기화','복권지급','계정연결','대결','조용','봇','봇끄기','봇켜기','게임','구매','포기','취소']);
+// '!강퇴', '!봇강퇴', '!봇 나가' 도 봇 끄기로 받습니다. (스푼에서 실제로 강퇴하지 않아도 봇이 조용히 물러남 · '!강퇴 닉네임'처럼 뒤에 글이 있으면 해당 없음)
+export function botPowerCommand(text){const t=String(text||'').trim();if(/^!\s*강퇴\s*$/u.test(t))return 'off';const m=/^!\s*봇\s*(끄기|꺼|off|강퇴|나가|켜기|켜|on)\s*$/iu.exec(t);return m?(/^(끄기|꺼|off|강퇴|나가)$/i.test(m[1])?'off':'on'):null;}
+const COMMAND_WORDS=new Set([...KNOWN_COMMANDS,'자동운영','자동퀴즈','복권초기화','복권지급','계정연결','대결','조용','봇','봇끄기','봇켜기','봇강퇴','강퇴','게임','구매','포기','취소']);
 // 0, 음수, 소수는 받지 않습니다. 컴퓨터가 정확하게 기억할 수 있는 양의 정수만 허용합니다.
 const validReactionAmount=amount=>/^[1-9]\d*$/.test(amount)&&Number.isSafeInteger(Number(amount));
 export class Store {
