@@ -83,6 +83,10 @@ export class Spoon {
     running.add(task);
   }
   // 전송 대기열을 기다리지 않고 비우기 시작합니다. 이벤트 처리를 막지 않으려고 await 없이 두며, 쌓인 메시지는 간격을 지키며 이어서 보냅니다.
+  // 생일 축하는 다른 메시지처럼 전송 대기열에 넣어 응답 간격을 지키며 보냅니다.
+  queueBirthday(room,user){
+    try{const text=this.engine.birthdayGreeting(room,user,Date.now());if(text){this.outbox.enqueue(room,`birthday:${user.id}:${new Date(Date.now()+9*3600000).toISOString().slice(0,10)}`,text);this.kickOutbox(room);}}catch{}
+  }
   kickOutbox(room){void this.outbox.flush(room,(text,row)=>this.deliverOutbox(room,text,row),Date.now(),{max:8}).catch(()=>{});}
   async deliverOutbox(room,text,row){
     // 봇이 꺼져 있는 동안 쌓인 메시지(환영·후원 감사·안내 등)는 보내지 않고 버립니다. 켜기/끄기 확인 메시지만 보냅니다.
@@ -164,12 +168,14 @@ export class Spoon {
                 const fromDj=data.isDj===true||String(data.user.id)===String(room);
                 if(cfg.chatOpenerEnabled&&(!fromDj||!this.engine.isBotEcho(room,data.message,Date.now())))this.engine.conversation.noteActivity(room,Date.now());
                 if(!fromDj)this.engine.conversation.noteSpeaker(room,data.user.id,data.user.nickname,Date.now());
+                if(!fromDj)this.queueBirthday(room,data.user);
                 const chat={...data,id:createHash('sha256').update(f.id||`${data.sentTime}:${data.user.id}:${data.message}`).digest('hex'),delivery:true};
                 this.donationVoice.chat(room,chat);
                 this.engine.noteSeen(room,data.user);if(fromDj)this.rememberDj(room,data.user);await this.runChatEvent(room,chat);
               }
             }else if(f.event==='presence'){
               this.engine.recordSpoonTemperature(room,f.data);
+              this.queueBirthday(room,f.data.user);
               this.engine.noteSeen(room,f.data.user);const key=`${room}:${f.data.user.id}`;if(!this.greeted.has(key)){this.greeted.add(key);const s=this.store.load(room).settings;if(s.welcome){this.outbox.enqueue(room,'presence:'+createHash('sha256').update(f.id||`${f.data.time}:${f.data.user.id}`).digest('hex'),s.welcome.replaceAll('{name}',f.data.user.nickname||'청취자'));if(!s.quiet)this.kickOutbox(room);}}
             }else if(f.event==='like'){
               const out=this.engine.likeGreeting(room,{...f.data,id:f.id||`${f.data.time}:${f.data.user.id}`},{commit:false});

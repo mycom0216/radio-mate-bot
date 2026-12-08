@@ -6,7 +6,8 @@ import {travelKinds,travelQuery,travelPrompt} from './travel.mjs';
 import {DEFAULT_CHARGE_NOTICE,LEGACY_CHARGE_NOTICE,spoonChargeReply} from './public/spoon-charge.mjs';
 import {touchQueue,applySongAction} from './song-queue.mjs';
 import {rewardListening} from './listening.mjs';
-import {recordLiveSlot,autoRegularSchedule} from './regular-schedule.mjs';
+import {recordLiveSlot,autoRegularSchedule,nextRegularBroadcast,untilText} from './regular-schedule.mjs';
+import {parseBirthday,birthdayLabel,setBirthday,birthdayGreeting,birthdaysToday} from './birthday.mjs';
 import {parseTicketGrant,resolveTarget,cleanAccountAlias,userTag} from './targets.mjs';
 import {deleteSongCommand} from './song-deletion.mjs';
 import {affinityScore,affinityRank,creditChat,collectAffinityNotices} from './public/affinity.mjs';
@@ -244,7 +245,7 @@ const pollText=poll=>`🗳 ${poll.options.map((o,i)=>`${i+1}.${o.text} ${o.votes
 const freshUser=(id,name,month)=>({id,name,month,exp:0,pt:0,tickets:0,attendance:'',daily:{day:'',fishExp:0,fishPt:0,oddPt:0,totalPt:0},bag:{},buffs:{},book:{},keeps:[],lastCommand:0});
 const n=x=>Number(x).toLocaleString('ko-KR');
 // 느낌표 뒤 첫 낱말이 이 목록에 있으면 진짜 명령어입니다. "!간호사"처럼 정답만 입력한 말과 구분하는 데 쓰며, 겹치면 명령어가 우선입니다.
-const KNOWN_COMMANDS=['정규시간','채팅방','전국날씨','날씨','맛집','카페','채팅','대화','내정보','출석','낚시','홀','짝','홀짝','복권','랭킹','랭킹조회','애청랭킹','경험치랭킹','애청지수','애청온도','온도','라디오메이트','봇호출','랭크','랭크조회','랭킹등록','랭크등록','초이스','초이스조회','초이스안내','초이스등급','초이스기준','방송기록','신청곡','신청취소','신청곡취소','신청곡목록','현재곡','다음곡','이전곡','재생','멈춤','삭제','도감','아이템','가방','버프','킵','룰렛','가위바위보','묵찌빠','주사위','숫자맞히기','퀴즈','정답','보이스카드','운세','방송시간','출석랭킹','내순번','순번','투표','방송요약','스푼','도움말','공지','낚시정보'];
+const KNOWN_COMMANDS=['생일','다음방송','정규시간','채팅방','전국날씨','날씨','맛집','카페','채팅','대화','내정보','출석','낚시','홀','짝','홀짝','복권','랭킹','랭킹조회','애청랭킹','경험치랭킹','애청지수','애청온도','온도','라디오메이트','봇호출','랭크','랭크조회','랭킹등록','랭크등록','초이스','초이스조회','초이스안내','초이스등급','초이스기준','방송기록','신청곡','신청취소','신청곡취소','신청곡목록','현재곡','다음곡','이전곡','재생','멈춤','삭제','도감','아이템','가방','버프','킵','룰렛','가위바위보','묵찌빠','주사위','숫자맞히기','퀴즈','정답','보이스카드','운세','방송시간','출석랭킹','내순번','순번','투표','방송요약','스푼','도움말','공지','낚시정보'];
 // 여러 낱말로 된 명령도 퀴즈 정답보다 먼저 인식합니다.
 KNOWN_COMMANDS.push('메뉴판','전체','전체애청지수');
 // DJ 상태(자리비움·화장실 등)입니다. DJ가 '!화장실'처럼 바로가기로 정하고, 청취자가 같은 말을 입력하면 지금 상태를 알려 줍니다.
@@ -812,6 +813,23 @@ export class Engine {
       if(dj){delete r.songDeletePrompt;if(r.previous)r.songSelection={kind:'previous',id:r.previous.id,title:r.previous.title};else delete r.songSelection;}
       return answer(r.previous?`이전곡: ${r.previous.title}${dj?' · 선택됨. !재생으로 재생하세요.':''}`:'이전에 재생한 곡이 없습니다.');
     }
+    // !생일 → 내 생일 확인 / !생일 12-25 → 등록(월·일만) / !생일 지우기 / !생일 오늘 → 오늘 생일인 청취자
+    if(cmd==='생일'){
+      if(!arg){const mine=r.birthdays?.[String(e.user.id)];return answer(mine?`🎂 ${e.user.nickname||mine.name}님 생일은 ${birthdayLabel(mine.md)}로 등록돼 있어요. 그날 채팅하면 축하해 드릴게요!`:'생일을 등록하면 그날 봇이 축하해 드려요 🎂 예: !생일 12-25 (월·일만)');}
+      if(arg==='오늘'){const names=birthdaysToday(r,now);return answer(names.length?`🎂 오늘 생일: ${names.slice(0,10).map(name=>name+'님').join(', ')}${names.length>10?` 외 ${names.length-10}명`:''} — 다 같이 축하해 주세요!`:'오늘 생일로 등록된 청취자가 없어요.');}
+      if(arg==='지우기'||arg==='삭제'){setBirthday(r,e.user,null);return answer('등록한 생일을 지웠어요.');}
+      const md=parseBirthday(arg);if(!md)fail('사용법: !생일 12-25 (월-일) · !생일 지우기 · !생일 오늘');
+      setBirthday(r,e.user,md);this.store.log(r.id,e.user.id,'birthday',{set:true},now);
+      return answer(`🎂 ${e.user.nickname||'청취자'}님 생일을 ${birthdayLabel(md)}로 등록했어요! 그날 방송에서 채팅하면 축하해 드릴게요.`);
+    }
+    // !다음방송 → 최근 방송 기록으로 알아낸 다음 정규 방송 요일·시각과 남은 시간
+    if(cmd==='다음방송'){
+      if(arg)fail('사용법: !다음방송');
+      if(r.live)return answer('지금 방송 중이에요! 🎙️ 함께 들어요.');
+      const next=nextRegularBroadcast(r.liveSlots,now),manual=typeof s.regularSchedule==='string'?s.regularSchedule.trim():'';
+      if(next)return answer(`📅 다음 정규 방송은 ${next.day}요일 ${next.clock}쯤이에요 (약 ${untilText(next.at-now)} 뒤)${manual?` · 정규시간: ${manual}`:''}`);
+      return answer(manual?`📅 정규 방송 시간: ${manual}`:'아직 다음 방송 시간을 알 수 없어요. DJ가 같은 요일에 두 번 이상 방송하면 자동으로 알려 드릴게요.');
+    }
     if(cmd==='운세'){if(arg)fail('사용법: !운세');return answer(fortuneReply(e.user.nickname,e.user.id,dates(now).day));}
     if(cmd==='내순번'||cmd==='순번'){
       if(arg)fail('사용법: !내순번');
@@ -1099,6 +1117,12 @@ ${top===0?'참여한 사람이 없어요.':winners.length>1?`동점: ${winners.m
   }
   // 채팅·후원으로 본 청취자의 고유 ID와 닉네임을 기억합니다. (프로필이 없어도 !복권지급 닉네임 으로 지급할 수 있도록)
   // 같은 사람은 10분에 한 번만 기록하고, 방당 최근 300명까지만 보관하며, 방 주인(DJ) 본인은 제외합니다.
+  // 오늘 생일인 청취자가 오늘 처음 채팅·입장하면 축하 문구를 돌려줍니다. (방송 중 · 조용 모드·봇 끄기가 아닐 때만, 하루 한 번)
+  birthdayGreeting(roomId,user,now=this.now()){
+    const room=this.store.load(roomId);
+    if(!user?.id||!room?.live||room.settings.quiet||room.settings.botOff||String(user.id)===String(roomId)||!room.birthdays?.[String(user.id)])return null;
+    return this.store.transaction(roomId,r=>birthdayGreeting(r,user,now));
+  }
   noteSeen(roomId,user,now=this.now()){
     const id=user?.id,name=String(user?.nickname||'').trim().slice(0,40),tag=userTag(user);
     if(id===undefined||id===null||String(id)===''||!name||String(id)===String(roomId))return;

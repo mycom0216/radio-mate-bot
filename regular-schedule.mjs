@@ -49,3 +49,34 @@ export function autoRegularSchedule(slots,now=Date.now()){
   if(!groups.size)return null;
   return [...groups].map(([label,days])=>`${days.length===7?'매일':'매주 '+days.map(d=>WEEKDAYS[d]).join('·')} ${label}`).join(' / ');
 }
+
+// 자동으로 알아낸 정규 요일·시작 시각으로 '다음 정규 방송'이 언제인지 계산합니다. 자료가 부족하면 null.
+// 반환: {at: 시작 시각(ms), day: '수', clock: '밤 10시'}
+export function nextRegularBroadcast(slots,now=Date.now()){
+  const recent=(Array.isArray(slots)?slots:[]).filter(s=>s&&now-s.start<=AUTO_WINDOW_DAYS*DAY&&s.end-s.start>=AUTO_MIN_MINUTES*60000);
+  const byDay=new Map();
+  for(const s of recent){
+    const local=new Date(s.start+KST),day=local.getUTCDay();
+    let start=local.getUTCHours()*60+local.getUTCMinutes();if(start<6*60)start+=1440;
+    if(!byDay.has(day))byDay.set(day,[]);byDay.get(day).push(start);
+  }
+  const local=new Date(now+KST),todayStart=Date.UTC(local.getUTCFullYear(),local.getUTCMonth(),local.getUTCDate())-KST;
+  let best=null;
+  for(const [day,starts] of byDay){
+    if(starts.length<AUTO_MIN_PER_DAY)continue;
+    const rounded=round30(median(starts)),start=rounded>=1440?rounded-1440:rounded; // 요일은 실제 시작한 날 기준
+    for(let ahead=0;ahead<=7;ahead++){
+      const date=new Date(todayStart+ahead*DAY+KST);
+      if(date.getUTCDay()!==day)continue;
+      const at=todayStart+ahead*DAY+start*60000;
+      if(at>now&&(!best||at<best.at))best={at,day:WEEKDAYS[day],clock:koreanClock(start)};
+    }
+  }
+  return best;
+}
+export function untilText(ms){
+  const minutes=Math.max(1,Math.round(ms/60000)),days=Math.floor(minutes/1440),hours=Math.floor(minutes%1440/60),mins=minutes%60;
+  if(days)return `${days}일${hours?` ${hours}시간`:''}`;
+  if(hours)return `${hours}시간${mins?` ${mins}분`:''}`;
+  return `${mins}분`;
+}
