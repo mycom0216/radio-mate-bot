@@ -1,3 +1,41 @@
 <!doctype html>
-<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#fff4fa"><meta name="referrer" content="no-referrer"><meta name="robots" content="noindex,nofollow"><title>내 방송에 봇 호출 · 라디오메이트</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/petal.css"><link rel="stylesheet" href="/invite.css"><script type="module" src="/invite.mjs"></script></head>
-<body class="invite-page"><main class="invite-main"><section class="card"><p class="eyebrow">RADIOMATE</p><h1 id="invite-title">내 방송에 봇 호출</h1><p id="invite-help">방송 중에도 봇 연결을 요청할 수 있습니다. 최초 DJ 동의 후 전용 호출 링크를 보관하면, 다음에는 스푼 로그인 없이 호출할 수 있어요.</p><section id="device-code-panel" hidden><h2>다른 기기에서 호출 코드 입력</h2><p>다른 기기의 Chrome·Safari·Edge에서 이 페이지를 직접 열고, DJ에게 받은 10자리 코드를 입력하세요.</p><form id="device-code-form"><label for="device-code">호출 코드</label><input id="device-code" name="code" required minlength="10" maxlength="14" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="예: ABCDE-FGHJK"><button type="submit" class="primary">이 코드의 방송 확인</button></form><p class="small">코드는 10분 동안 유효합니다. 최초 DJ 동의가 끝난 방송에만 사용할 수 있습니다.</p></section><p id="invite-account" role="status">연결 상태를 확인하고 있어요.</p><div class="actions"><a href="/mobile" class="primary">PC 계정으로 모바일 연결</a><button id="invite-summon" class="primary" hidden>현재 DJ 방송에 봇 호출</button><button id="invite-device-code" hidden>다른 기기용 호출 코드 표시</button><button id="invite-copy" hidden>로그인 없는 전용 호출 링크 복사</button><a href="/oauth/start?return_to=invite" id="invite-authorize" class="primary">최초 DJ 연결 · 동의하기</a><button id="invite-refresh">연결 상태 새로고침</button><a href="/">방송 관리 화면</a></div><p id="invite-status" role="status" aria-live="polite"></p><input id="invite-link" aria-label="복사할 호출 주소" readonly hidden style="width:100%;box-sizing:border-box"><hr><h2>방송 중 다른 사이트 진입 오류가 뜨나요?</h2><p>스푼 앱 안에서 외부 링크가 열리지 않으면, 주소를 복사해 Chrome·Safari 주소창에서 직접 여세요. 다른 기기에서도 스푼 앱 안의 링크를 누르면 같은 문제가 생길 수 있습니다.</p><button id="invite-copy-guide">다른 기기에서 열 주소 복사</button><button id="invite-share">다른 기기로 공유</button><p class="small">최초 연결의 스푼 로그인·동의 화면은 스푼에서 제공합니다. 방송 종료나 다른 기기 로그인으로 해결된다고 보장하지 않습니다. 동의가 끝나지 않았다면 봇 연결이 완료된 것이 아닙니다.</p><p class="small">새 DJ는 방송하는 본인 계정으로 최초 동의해야 합니다. 봇 계정이나 다른 사람 계정으로 동의하면 해당 DJ 방송을 연결할 수 없어요. 개발자 앱을 등록한 봇 계정 본인의 방송은 연결 대상이 아닙니다. 전용 링크를 받은 사람은 그 방송의 연결만 재시도할 수 있습니다. 공유 범위를 확인하고, 연결을 해제하면 링크도 사용할 수 없습니다.</p></section></main></body></html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#fff4fa"><meta name="referrer" content="no-referrer"><meta name="robots" content="noindex,nofollow"><title>내 방송에 봇 연결 · 라디오메이트</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/petal.css"><link rel="stylesheet" href="/invite.css"><script type="module" src="/invite.mjs"></script></head>
+<body class="invite-page"><main class="invite-main"><section class="card">
+<p class="eyebrow">RADIOMATE</p><h1 id="invite-title">내 방송에 봇 연결</h1>
+<p id="invite-help">스푼 계정으로 한 번만 동의하면, 그다음부터는 방송을 켜기만 해도 봇이 자동으로 붙어요. 방송 중에도 연결할 수 있어요.</p>
+
+<div id="inapp-warning" class="connect-warning" hidden><strong>앱 안 브라우저에서는 스푼 로그인이 막힐 수 있어요.</strong><p>카카오톡·인스타그램 같은 앱 안에서 열렸어요. Chrome이나 Safari에서 열어 주세요.</p><div class="actions"><a id="inapp-open" class="primary" href="#">Chrome으로 열기</a><button id="inapp-copy" type="button">주소 복사</button></div></div>
+
+<ol class="connect-steps" aria-label="연결 순서"><li data-step="consent"><span>1</span>스푼 계정 동의</li><li data-step="live"><span>2</span>방송 켜기</li><li data-step="connected"><span>3</span>봇 자동 연결</li></ol>
+
+<div id="connect-card" class="connect-card" data-phase="starting">
+ <p id="invite-account" class="connect-state" role="status" aria-live="polite">연결 상태를 확인하고 있어요.</p>
+ <p id="connect-hint" class="connect-hint" hidden></p>
+ <p id="connect-meta" class="small"></p>
+</div>
+
+<form id="connect-form" class="connect-form">
+ <label for="connect-handle" id="connect-handle-label">방송하는 스푼 @아이디</label>
+ <input id="connect-handle" name="handle" maxlength="101" placeholder="@spoon_id" autocomplete="username" spellcheck="false" autocapitalize="off">
+ <p class="small" id="connect-handle-help">적어 두면 어떤 계정이 연결됐는지 바로 보여요. 스푼 로그인도 꼭 이 계정으로 해 주세요.</p>
+ <div class="actions"><button id="invite-authorize" class="primary" type="submit">스푼 계정으로 연결하기</button><button id="connect-save-handle" type="button" hidden>아이디만 저장</button></div>
+</form>
+
+<div class="actions"><button id="invite-summon" class="primary" hidden>지금 바로 다시 확인</button><a href="/" id="invite-dashboard">방송 관리 화면</a></div>
+<p id="invite-status" role="status" aria-live="polite"></p>
+
+<section id="device-code-panel" hidden><h2>다른 기기에서 호출 코드 입력</h2><p>다른 기기의 Chrome·Safari·Edge에서 이 페이지를 직접 열고, DJ에게 받은 10자리 코드를 입력하세요.</p><form id="device-code-form"><label for="device-code">호출 코드</label><input id="device-code" name="code" required minlength="10" maxlength="14" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="예: ABCDE-FGHJK"><button type="submit" class="primary">이 코드의 방송 확인</button></form><p class="small">코드는 10분 동안 유효합니다. 최초 DJ 동의가 끝난 방송에만 사용할 수 있습니다.</p></section>
+
+<details id="more-tools" class="connect-more"><summary>다른 기기에서 호출 · 링크 공유</summary>
+ <p class="small">한 번 동의한 방송은 아래 전용 링크나 코드로 로그인 없이 다시 호출할 수 있어요. 링크를 받은 사람은 이 방송의 봇 연결만 다시 시도할 수 있어요.</p>
+ <div class="actions"><a href="/mobile">PC 계정으로 모바일 연결</a><button id="invite-device-code" hidden>다른 기기용 호출 코드 표시</button><button id="invite-copy" hidden>로그인 없는 전용 호출 링크 복사</button><button id="invite-copy-guide">이 화면 주소 복사</button><button id="invite-share">다른 기기로 공유</button><button id="invite-refresh">연결 상태 새로고침</button></div>
+ <input id="invite-link" aria-label="복사할 호출 주소" readonly hidden>
+</details>
+
+<details class="connect-more"><summary>연결이 안 될 때</summary><ul class="connect-tips">
+ <li><strong>방송 계정으로 동의했나요?</strong> 스푼 로그인 창에서 방송하는 본인 계정으로 로그인해야 해요. 봇 계정이나 다른 사람 계정으로 동의하면 그 방송에 붙지 않아요.</li>
+ <li><strong>방송이 켜져 있나요?</strong> 봇은 방송이 시작된 뒤 10초 안에 자동으로 붙어요.</li>
+ <li><strong>앱 안에서 열었나요?</strong> 스푼·카카오톡 앱 안에서는 로그인 창이 열리지 않을 수 있어요. 주소를 복사해 Chrome·Safari에서 여세요.</li>
+ <li>개발자 앱을 등록한 봇 계정 본인의 방송은 연결 대상이 아니에요.</li>
+</ul></details>
+</section></main></body></html>
