@@ -183,7 +183,7 @@ test('HTTP login, CSRF, settings, DJ grant, backup ownership and logout',{timeou
     const limited=structuredClone(r.settings);limited.items[0].stock=1;
     res=await request('/api/settings',{settings:limited,expectedRevision:r.settingsRevision||0});assert.equal(res.status,200);
     const oldShop=await (await fetch(address+'/api/room',{headers})).json();
-    res=await request('/api/test',{message:'!아이템 구매 rare',user:'a',name:'A',dj:true});assert.match((await res.json()).text,/구매 완료/);
+    res=await request('/api/test',{message:'!아이템 구매 1',user:'a',name:'A',dj:true});assert.match((await res.json()).text,/구매 완료/);
     res=await request('/api/settings',{settings:oldShop.settings,expectedRevision:oldShop.settingsRevision});assert.equal(res.status,409);
     assert.equal((await (await fetch(address+'/api/room',{headers})).json()).settings.items[0].stock,0);
     for(const [path,mime]of [['/request-json.mjs','javascript'],['/diagnostics-ui.mjs','javascript'],['/listener/','text/html'],['/listener/panel.mjs','javascript'],['/listener/icon.png','image/png']]){
@@ -217,7 +217,7 @@ test('HTTP login, CSRF, settings, DJ grant, backup ownership and logout',{timeou
     await new Promise(r=>setTimeout(r,1100));res=await request('/api/test',{message:'!킵 취소',user:'fresh-keep',name:'청취자 킵',dj:false});assert.match((await res.json()).text,/킵 사용 취소/);
     keepRoom=await(await fetch(address+'/api/room',{headers})).json();assert.deepEqual(keepRoom.users['fresh-keep'].keeps,['청취자 보상']);assert.equal(keepRoom.users['fresh-keep'].keepHistory[0].kind,'cancelled');
     res=await request('/api/grant',{user:'fresh-keep',kind:'pt',amount:20000,reason:'상점 구매 경로 검증'});assert.equal(res.status,200);
-    await new Promise(r=>setTimeout(r,1100));res=await request('/api/test',{message:'!구매 exp',user:'fresh-keep',name:'청취자 킵'});assert.match((await res.json()).text,/구매 완료/);
+    await new Promise(r=>setTimeout(r,1100));res=await request('/api/test',{message:'!구매 2',user:'fresh-keep',name:'청취자 킵'});assert.match((await res.json()).text,/구매 완료/);
     keepRoom=await(await fetch(address+'/api/room',{headers})).json();assert.equal(keepRoom.users['fresh-keep'].bag.exp,1);assert.equal(keepRoom.users['fresh-keep'].pt,0);
     res=await request('/api/test',{message:'!숙박정보',user:'travel-user',name:'여행',dj:true});assert.equal(res.status,200);assert.match((await res.json()).text,/지역을 입력/);
     res=await request('/api/test',{message:'서울 강남구',user:'travel-user',name:'여행',dj:true});assert.equal(res.status,200);assert.match((await res.json()).text,/숙박/);
