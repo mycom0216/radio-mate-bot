@@ -1,0 +1,42 @@
+// 봇 연결을 쉽게: 4단계 표시, 매니저 지정 안내, 추가 권한, 봇 자동 팔로우 결과 처리를 검사합니다.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { stepStates, managerTip } from '../public/connect-ui.mjs';
+import { oauthScope, BASE_SCOPES, hasScope, followResult, followDone } from '../bot-follow.mjs';
+import { connectionView } from '../connection-state.mjs';
+
+test('연결되면 4단계(매니저 지정)가 현재 단계가 되고, 입장 이벤트를 받으면 완료됩니다', () => {
+  assert.deepEqual(stepStates({ signedIn: true, phase: 'connected' }), { consent: 'done', live: 'done', connected: 'done', manager: 'current' });
+  assert.equal(stepStates({ signedIn: true, phase: 'connected', managerReady: true }).manager, 'done');
+  assert.equal(stepStates({ signedIn: false }).manager, '');
+  assert.equal(managerTip({ phase: 'waiting' }), '');
+  assert.match(managerTip({ phase: 'connected' }), /고정 매니저로 지정.*팔로우하고 있어야/);
+  assert.match(managerTip({ phase: 'connected', botFollowed: true }), /이미 DJ님을 팔로우/);
+  assert.match(managerTip({ phase: 'connected', managerReady: true }), /모든 준비가 끝났어요/);
+});
+
+test('연결 상태에 매니저·팔로우 여부가 함께 나옵니다', () => {
+  const view = connectionView({ live: true, presenceSeenAt: 1, botFollow: { status: 'followed' } }, {});
+  assert.equal(view.managerReady, true); assert.equal(view.botFollowed, true);
+  const plain = connectionView({ live: false }, { phase: 'waiting' });
+  assert.equal(plain.managerReady, false); assert.equal(plain.botFollowed, false);
+});
+
+test('추가 권한은 허용된 것만 붙이고, 기본 권한은 그대로입니다', () => {
+  assert.equal(oauthScope({}), BASE_SCOPES.join(' '));
+  assert.equal(oauthScope({ SPOON_EXTRA_SCOPES: 'dj.follow, admin.all events.follow dj.follow' }), [...BASE_SCOPES, 'dj.follow', 'events.follow'].join(' '));
+  assert.equal(hasScope({ scope: 'me.read dj.follow' }, 'dj.follow'), true);
+  assert.equal(hasScope({ scope: 'me.read' }, 'dj.follow'), false);
+  assert.equal(hasScope({}, 'dj.follow'), false);
+});
+
+test('봇 팔로우 응답: 성공·차단·권한 없음은 다시 시도하지 않고, 방송 아님·오류는 다음 연결 때 다시 시도합니다', () => {
+  assert.equal(followResult(204), 'followed');
+  assert.equal(followResult(403, '{"detailCode":"OAPI_MNGR_0211"}'), 'blocked');
+  assert.equal(followResult(403, ''), 'no-permission');
+  assert.equal(followResult(404), 'not-live');
+  assert.equal(followResult(500), 'retry');
+  assert.equal(followDone({ status: 'followed' }), true);
+  assert.equal(followDone({ status: 'not-live' }), false);
+  assert.equal(followDone(undefined), false);
+});

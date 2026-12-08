@@ -336,7 +336,7 @@ export class Engine {
     this.store.log(r.id,event.user.id,'song-delete-command',{input,scope:scope||'context',result:result.text},now);r.lastResponse=now;return {text:result.text};
   }
   // 인사 없이 나간 청취자 기록(설정에서 켠 경우): 입장 이벤트를 받으면 기다리기 시작합니다.
-  trackJoin(room,user,now=this.now()){return this.store.transaction(room,r=>trackJoin(r,user,now));}
+  trackJoin(room,user,now=this.now()){return this.store.transaction(room,r=>{r.presenceSeenAt=now;return trackJoin(r,user,now);});}
   listenerSnapshot(room,listeners,now=this.now()){
     this.store.transaction(room,r=>{this.reset(r);checkLeavers(r,listeners,now);const rewards=rewardListening(r,listeners,now,(id,name)=>freshUser(id,name,dates(now).month));for(const reward of rewards)this.store.log(room,reward.user,'listening-reward',reward,now);
       const notices=collectAffinityNotices(r,now),header='라디오메이트 자체 애청지수 상승',footer='※ 스푼 공식 애청온도와 별개';let lines=[],batch=0;

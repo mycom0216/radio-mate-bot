@@ -25,7 +25,7 @@ export function connectionView(r,info,now=Date.now()){
   const dj=djLabel(r),connected=!!r?.live;
   const phase=connected?'connected':MESSAGES[info?.phase]?info.phase:'starting';
   const waitingSeconds=phase==='waiting'&&info?.since?Math.max(0,Math.round((now-info.since)/1000)):0;
-  const view={dj,connected,phase,state:MESSAGES[phase](dj),waitingSeconds};
+  const view={dj,connected,phase,state:MESSAGES[phase](dj),waitingSeconds,managerReady:!!r?.presenceSeenAt,botFollowed:r?.botFollow?.status==='followed'};
   if(phase==='waiting'&&waitingSeconds>=WRONG_ACCOUNT_HINT_AFTER)view.hint=`방송을 이미 켰는데도 연결이 안 되면, 동의할 때 방송 계정이 아닌 다른 스푼 계정으로 로그인했을 수 있어요. 스푼에 ${r?.spoonHandle?'@'+r.spoonHandle:'방송하는 계정'}으로 로그인돼 있는지 확인한 뒤 "다른 계정으로 연결하기"로 다시 동의해 주세요.`;
   return view;
 }

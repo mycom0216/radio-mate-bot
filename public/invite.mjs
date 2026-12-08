@@ -1,6 +1,6 @@
 import {requestJSON} from './request-json.mjs';
 import {callToken,portableCallUrl,watchConnection,copyCallUrl} from './invite-tools.mjs';
-import {connectStartUrl,inAppBrowser,chromeIntentUrl,stepStates,waitingMeta} from './connect-ui.mjs';
+import {connectStartUrl,inAppBrowser,chromeIntentUrl,stepStates,waitingMeta,managerTip} from './connect-ui.mjs';
 // 연결 도우미: 한 화면에서 1) 스푼 계정 동의 2) 방송 켜기 3) 봇 자동 연결 순서를 보여 주고, 3초마다 상태를 스스로 새로 고칩니다.
 const $=s=>document.querySelector(s);
 const account=$('#invite-account'),status=$('#invite-status'),button=$('#invite-summon'),authorize=$('#invite-authorize'),copy=$('#invite-copy'),linkBox=$('#invite-link');
@@ -20,7 +20,8 @@ function markSteps(state){const s=stepStates(state);document.querySelectorAll('.
 function render(view){
  card.dataset.phase=view.phase||'starting';account.textContent=view.state||'방송 연결을 기다리고 있어요.';
  hint.hidden=!view.hint;hint.textContent=view.hint||'';meta.textContent=waitingMeta(view);
- markSteps({signedIn:true,phase:view.phase});
+ markSteps({signedIn:true,phase:view.phase,managerReady:view.managerReady});
+ const tip=managerTip(view),tipBox=document.querySelector('#manager-tip');if(tipBox){tipBox.hidden=!tip;tipBox.textContent=tip;}
  if(view.phase==='reconsent'){authorize.textContent='스푼 계정으로 다시 동의하기';authorize.classList.add('primary');}
 }
 async function check(){if(document.hidden||checking)return;checking=true;try{

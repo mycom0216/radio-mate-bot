@@ -13,12 +13,18 @@ export function chromeIntentUrl(href,ua=''){
   if(!/Android/i.test(ua))return null;
   const url=new URL(href);return `intent://${url.host}${url.pathname}${url.search}#Intent;scheme=${url.protocol.replace(':','')};package=com.android.chrome;end`;
 }
-// 1) 동의 2) 방송 켜기 3) 자동 연결 단계 표시
-export function stepStates({signedIn,phase}={}){
-  if(!signedIn||phase==='reconsent')return {consent:'current',live:'',connected:''};
-  if(phase==='connected')return {consent:'done',live:'done',connected:'done'};
-  if(phase==='waiting')return {consent:'done',live:'current',connected:''};
-  return {consent:'done',live:'done',connected:'current'};
+// 1) 동의 2) 방송 켜기 3) 자동 연결 4) 봇 매니저 지정(선택) 단계 표시
+export function stepStates({signedIn,phase,managerReady=false}={}){
+  if(!signedIn||phase==='reconsent')return {consent:'current',live:'',connected:'',manager:''};
+  if(phase==='connected')return {consent:'done',live:'done',connected:'done',manager:managerReady?'done':'current'};
+  if(phase==='waiting')return {consent:'done',live:'current',connected:'',manager:''};
+  return {consent:'done',live:'done',connected:'current',manager:''};
+}
+// 연결된 뒤 마지막 한 단계(봇 매니저 지정)를 안내합니다. 매니저여야 입장 인사·인사 없이 나간 청취자 기록이 동작해요.
+export function managerTip(view={}){
+  if(view.phase!=='connected')return '';
+  if(view.managerReady)return '✅ 모든 준비가 끝났어요! 방송 채팅에 !도움말 을 쳐 보세요.';
+  return `마지막 한 단계(선택): 입장 인사를 쓰려면 방송을 마친 뒤 스푼 앱 → 내 방송 설정 → 매니저에서 봇 계정을 고정 매니저로 지정해 주세요.${view.botFollowed?' 봇이 이미 DJ님을 팔로우해서 목록에서 바로 고를 수 있어요.':' 봇 계정이 DJ님을 팔로우하고 있어야 목록에 나와요.'} 채팅·신청곡·게임은 지금 바로 쓸 수 있어요.`;
 }
 export function waitingMeta(view={}){
   if(view.phase!=='waiting'||!view.waitingSeconds)return '';
