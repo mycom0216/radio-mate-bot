@@ -83,3 +83,31 @@ test('최근 본 청취자 기록: 10분에 한 번만, DJ 본인 제외, 최근
   assert.equal(ids.length, 300);
   assert.ok(!ids.includes('u1') && !ids.includes('m0') && ids.includes('m309'), '가장 오래된 기록부터 지워짐');
 });
+
+test('스푼이 보낸 @아이디를 자동으로 기억해 !계정연결 없이 @아이디로 지급합니다', () => {
+  const f = setup();
+  f.engine.noteSeen('room', { id: 'sp-9', nickname: '달빛', tag: 'moon_9' });
+  assert.match(f.say('!복권지급 @moon_9 3'), /달빛님 복권 3장 지급 · 보유 3장/);
+  assert.equal(f.room().users['sp-9'].accountAlias, 'moon_9');
+  assert.match(f.say('!복권지급 moon_9'), /보유 4장/, '@ 없이 아이디만 써도 됨');
+});
+
+test('이미 프로필이 있는 청취자도 채팅하면 @아이디가 자동 연결되고, DJ가 연결한 아이디는 바꾸지 않습니다', () => {
+  const f = setup();
+  f.engine.noteSeen('room', { id: 'sp-5', nickname: '해님' });
+  f.say('!복권지급 해님 1');
+  assert.equal(f.room().users['sp-5'].accountAlias, undefined);
+  f.engine.seenAt.clear();
+  f.engine.noteSeen('room', { id: 'sp-5', nickname: '해님', handle: '@sun_5' });
+  assert.equal(f.room().users['sp-5'].accountAlias, 'sun_5');
+  assert.match(f.say('!복권지급 @sun_5 2'), /해님님 복권 2장 지급 · 보유 3장/);
+  f.engine.seenAt.clear();
+  f.engine.noteSeen('room', { id: 'sp-5', nickname: '해님', tag: 'other' });
+  assert.equal(f.room().users['sp-5'].accountAlias, 'sun_5');
+});
+
+test('@아이디를 모르면 닉네임으로 지급하라고 안내합니다', () => {
+  const f = setup();
+  f.engine.noteSeen('room', { id: 'sp-3', nickname: '구름' });
+  assert.match(f.say('!복권지급 @cloud_3 1'), /닉네임 일부로 지급/);
+});

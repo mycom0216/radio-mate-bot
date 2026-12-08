@@ -25,6 +25,12 @@ export function spoonHandle(raw){
  const value=String(raw??'').trim().replace(/^@/u,'');
  return /^[\p{L}\p{N}_.-]{1,100}$/u.test(value)?value:null;
 }
+// 스푼 채팅·후원 이벤트의 보낸 사람 정보에 프로필 @아이디가 들어 있으면 꺼냅니다. (필드 이름이 바뀌어도 받을 수 있도록 여러 후보를 봅니다.)
+// 이 값을 자동으로 기억해 두면 DJ가 !계정연결 없이 '!복권지급 @아이디 3'으로 지급할 수 있습니다.
+export function userTag(user){
+ for(const key of ['tag','handle','userTag','user_tag','username','spoonId','spoon_id']){const value=user?.[key];if(typeof value==='string'&&value.trim()){const tag=spoonHandle(value);if(tag)return tag;}}
+ return null;
+}
 export function cleanAccountAlias(users,user,raw){
  const alias=spoonHandle(raw);
  if(!alias)fail('계정 ID가 중복되었거나 형식이 올바르지 않습니다.');
@@ -48,6 +54,6 @@ export function resolveTarget(users,target,{identityKey='',room=''}={}){
  const describe=user=>`${[...user.name].slice(0,14).join('')} → @${user.id}`;
  if(hits.length>1)fail(exact.length>1?`닉네임이 중복됩니다. 같은 닉네임은 대상을 고유 ID로 지정해주세요. ${hits.slice(0,2).map(describe).join(' / ')}`:`여러 명과 일치합니다. @닉네임을 더 길게 입력하세요. 후보: ${hits.slice(0,3).map(user=>'@'+[...user.name].slice(0,24).join('')).join(' / ')}`);
  // @로 시작한 입력이면, 스푼 프로필의 @아이디는 먼저 연결해야 한다는 안내를 덧붙입니다.
- const linkHint=String(target||'').trim().startsWith('@')?' 스푼 프로필의 @아이디는 먼저 !계정연결 닉네임 @아이디로 한 번 연결해야 합니다.':'';
+ const linkHint=String(target||'').trim().startsWith('@')?' 그 청취자가 방송 채팅을 한 번 하면 @아이디로도 찾을 수 있어요. 지금 바로 주려면 닉네임 일부로 지급하세요(또는 !계정연결 닉네임 @아이디).':'';
  fail('일치하는 청취자가 없습니다. 닉네임 일부만 입력해도 돼요(@·고유 ID 불필요). 청취자가 채팅이나 후원을 한 번 하면 찾을 수 있어요.'+linkHint);
 }
