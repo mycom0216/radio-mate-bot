@@ -11,6 +11,7 @@ import {pickBalance,BALANCE_MINUTES} from './balance.mjs';
 import {compliment,joke} from './cheer.mjs';
 import {startChain,chainStatus,stopChain,playChain,finishIdle} from './word-chain.mjs';
 import {parseGoal,setGoal,clearGoal,goalText,addGoalDonation} from './goal.mjs';
+import {countChat,rankText,myChatText,ranking,rankOf,resetRace} from './chat-race.mjs';
 import {trackJoin,noteGreeting,checkLeavers} from './hit-run.mjs';
 import {noteChatter,parseRaffle,drawRaffle,raffleText,pickMenu} from './raffle.mjs';
 import {addStory,takeStory,cancelStory,storyPreview,storyCount,clearStories} from './stories.mjs';
@@ -256,7 +257,7 @@ const pollText=poll=>`🗳 ${poll.title?`${poll.title} · `:''}${poll.options.ma
 const freshUser=(id,name,month)=>({id,name,month,exp:0,pt:0,tickets:0,attendance:'',daily:{day:'',fishExp:0,fishPt:0,oddPt:0,totalPt:0},bag:{},buffs:{},book:{},keeps:[],lastCommand:0});
 const n=x=>Number(x).toLocaleString('ko-KR');
 // 느낌표 뒤 첫 낱말이 이 목록에 있으면 진짜 명령어입니다. "!간호사"처럼 정답만 입력한 말과 구분하는 데 쓰며, 겹치면 명령어가 우선입니다.
-const KNOWN_COMMANDS=['칭찬','아재개그','끝말잇기','잇기','목표','추첨','뭐먹지','메뉴추천','밸런스','밸런스게임','사연','익명사연','타이머','휴방','방문','생일','다음방송','정규시간','채팅방','전국날씨','날씨','맛집','카페','채팅','대화','내정보','출석','낚시','홀','짝','홀짝','복권','랭킹','랭킹조회','애청랭킹','경험치랭킹','애청지수','애청온도','온도','라디오메이트','봇호출','랭크','랭크조회','랭킹등록','랭크등록','초이스','초이스조회','초이스안내','초이스등급','초이스기준','방송기록','신청곡','신청취소','신청곡취소','신청곡목록','현재곡','다음곡','이전곡','재생','멈춤','삭제','도감','아이템','가방','버프','킵','룰렛','가위바위보','묵찌빠','주사위','숫자맞히기','퀴즈','정답','보이스카드','운세','방송시간','출석랭킹','내순번','순번','투표','방송요약','스푼','도움말','공지','낚시정보'];
+const KNOWN_COMMANDS=['채팅순위','채팅랭킹','채팅왕','내채팅','칭찬','아재개그','끝말잇기','잇기','목표','추첨','뭐먹지','메뉴추천','밸런스','밸런스게임','사연','익명사연','타이머','휴방','방문','생일','다음방송','정규시간','채팅방','전국날씨','날씨','맛집','카페','채팅','대화','내정보','출석','낚시','홀','짝','홀짝','복권','랭킹','랭킹조회','애청랭킹','경험치랭킹','애청지수','애청온도','온도','라디오메이트','봇호출','랭크','랭크조회','랭킹등록','랭크등록','초이스','초이스조회','초이스안내','초이스등급','초이스기준','방송기록','신청곡','신청취소','신청곡취소','신청곡목록','현재곡','다음곡','이전곡','재생','멈춤','삭제','도감','아이템','가방','버프','킵','룰렛','가위바위보','묵찌빠','주사위','숫자맞히기','퀴즈','정답','보이스카드','운세','방송시간','출석랭킹','내순번','순번','투표','방송요약','스푼','도움말','공지','낚시정보'];
 // 여러 낱말로 된 명령도 퀴즈 정답보다 먼저 인식합니다.
 KNOWN_COMMANDS.push('메뉴판','전체','전체애청지수');
 // DJ 상태(자리비움·화장실 등)입니다. DJ가 '!화장실'처럼 바로가기로 정하고, 청취자가 같은 말을 입력하면 지금 상태를 알려 줍니다.
@@ -383,6 +384,34 @@ export class Engine {
     if(source==='odd')u.daily.oddPt+=allowed;
     if(u.daily.totalPt===LIMIT.total&&!r.achievers.some(a=>a.day===u.daily.day&&a.user===u.id))r.achievers.push({day:u.daily.day,user:u.id,name:u.name,time:this.now()});
     this.store.log(r.id,u.id,'pt-reward',{source,requested:amount,paid:allowed},this.now());return allowed;
+  }
+  // 룰렛 한 번 돌리기: 당첨이면 킵에 넣고, 꽝이면 사용내역에 남깁니다. (!룰렛 과 채팅왕 보상이 함께 씀)
+  spinRoulette(r,u,now,source='command'){
+    const reward=this.weighted(r.settings.rouletteRewards);const name=reward.name.trim().normalize('NFC');
+    if(reward.miss){u.keepHistory??=[];u.keepHistory.push({id:randomUUID(),text:name,kind:'miss',time:now,actor:u.id});{const misses=u.keepHistory.filter(k=>k.kind==='miss');if(misses.length>100){const drop=new Set(misses.slice(0,misses.length-100));u.keepHistory=u.keepHistory.filter(k=>!drop.has(k));}}}
+    else u.keeps.push(name);
+    this.store.log(r.id,u.id,'roulette',{name,miss:reward.miss,source},now);
+    return {name,reward};
+  }
+  // 채팅왕 보상용 룰렛: 프로필이 없으면 만들어서 킵에 넣습니다. 룰렛이 꺼져 있거나 보상 설정이 꺼져 있으면 null.
+  chatRoulette(r,id,nickname,now,source){
+    const s=r.settings;if(!s.roulette||!s.chatRaceRoulette)return null;
+    if(!Object.hasOwn(r.users,id)&&['__proto__','constructor','prototype'].includes(id))return null;
+    const u=Object.hasOwn(r.users,id)?r.users[id]:(r.users[id]=freshUser(id,nickname||'청취자',dates(now).month));
+    const {name,reward}=this.spinRoulette(r,u,now,source);
+    return reward.miss?`🎰 룰렛 찬스: ${name}`:`🎰 룰렛 찬스: ${name} 당첨! 킵에 등록했어요`;
+  }
+  // 채팅 수를 세고, 기념 개수·1위 변경을 채팅으로 알립니다. (설정에서 끌 수 있음)
+  chatRaceTick(r,event,now){
+    const s=r.settings;if(!s.chatRaceEnabled)return;
+    const id=String(event.user?.id||''),res=countChat(r,{id,name:event.user?.nickname},event.message,now);
+    if(!res||!s.chatRaceNotices||s.quiet)return;
+    const name=res.name,outbox=new Outbox(this.store),since=r.chatRace.since;
+    if(res.milestone){
+      const rank=rankOf(r,id)?.rank,prize=this.chatRoulette(r,id,name,now,'chat-milestone');
+      outbox.enqueue(r.id,`chat-race:${since}:${id}:${res.milestone}`,`🎉 ${name}님 채팅 ${res.milestone}개 돌파! (지금 ${rank}위)${prize?' · '+prize:''}`,now);
+    }
+    if(res.newLeader)outbox.enqueue(r.id,`chat-leader:${since}:${id}:${now}`,`👑 ${name}님이 채팅 1위로 올라섰어요! (${res.newLeader.n}개) · 순위는 !채팅순위`,now);
   }
   weighted(list){const total=list.reduce((s,f)=>s+f.weight,0);let pick=this.int(0,999999)/1000000*total;for(const f of list){pick-=f.weight;if(pick<0)return f;}return list.at(-1);}
   async handleAsync(roomId,event){
@@ -559,7 +588,7 @@ export class Engine {
         if(String(event.message||'').trim()&&creditChat(r,actor,now))this.store.log(r.id,actor.id,'affinity-chat',{points:5},now);
       }
       // !추첨 후보: 최근에 채팅한 청취자 (DJ 제외)
-      if(event.isDj!==true&&String(event.user?.id)!==String(roomId)&&String(event.message||'').trim()){noteChatter(r,{id:event.user?.id,name:event.user?.nickname},now);noteGreeting(r,event.user?.id);}
+      if(event.isDj!==true&&String(event.user?.id)!==String(roomId)&&String(event.message||'').trim()){noteChatter(r,{id:event.user?.id,name:event.user?.nickname},now);noteGreeting(r,event.user?.id);this.chatRaceTick(r,event,now);}
       let result;const checkpoint=JSON.stringify(r);
       this.store.db.exec('SAVEPOINT command_effects');
       // 명령어 없이 입력한 정답은 트랜잭션 안에서 한 번 더 확인합니다(동시에 정답이 들어와 이미 끝난 문제라면 오류 문구 없이 조용히 넘어갑니다).
@@ -910,6 +939,20 @@ export class Engine {
       return answer(raffleText(drawn,options));
     }
     // !뭐먹지 [아침/점심/저녁/야식/간식] → 메뉴 추천
+    // 채팅왕: !채팅순위 · !내채팅 · DJ: !채팅왕 (1위 발표 + 룰렛 보상) · !채팅순위 초기화
+    if(['채팅순위','채팅랭킹','채팅왕','내채팅'].includes(cmd)){
+      if(!s.chatRaceEnabled)fail('채팅 순위가 꺼져 있어요. DJ가 관리 화면 게임 설정에서 켤 수 있어요.');
+      if(cmd==='내채팅'){if(arg)fail('사용법: !내채팅');return answer(myChatText(r,e.user.id,e.user.nickname));}
+      if(arg==='초기화'){if(!dj)fail('채팅 순위 초기화는 DJ만 할 수 있어요.');resetRace(r,now);this.store.log(r.id,e.user.id,'chat-race-reset',{},now);return answer('💬 채팅 순위를 처음부터 다시 셉니다. 지금부터 시작!');}
+      if(arg)fail('사용법: !채팅순위 · !내채팅 · DJ: !채팅왕 · !채팅순위 초기화');
+      if(cmd==='채팅왕'&&dj){
+        const top=ranking(r)[0];if(!top)fail('아직 채팅 순위가 없어요.');
+        const prize=this.chatRoulette(r,top.id,top.name,now,'chat-king');
+        this.store.log(r.id,e.user.id,'chat-king',{winner:top.id,count:top.n},now);
+        return answer(`👑 이번 방송 채팅왕은 ${top.name}님! 채팅 ${top.n}개${prize?' · '+prize:''} 축하드려요!`);
+      }
+      return answer(rankText(r));
+    }
     // !칭찬 [이름] → 칭찬 한마디 (이름이 없으면 본인) · !아재개그 [정답]
     if(cmd==='칭찬'){const {name,text}=rule(()=>compliment(r,arg,(min,max)=>this.int(min,max)));return answer(text.replace('{n}',name||e.user.nickname||'청취자'));}
     if(cmd==='아재개그')return answer(rule(()=>joke(r,arg,(min,max)=>this.int(min,max),now)));
@@ -1095,10 +1138,7 @@ ${top===0?'참여한 사람이 없어요.':winners.length>1?`동점: ${winners.m
     if(cmd==='룰렛'){
       if(arg)fail('사용법: !룰렛');
       if(!s.roulette)fail('룰렛이 꺼져 있습니다. DJ가 보상과 확률을 설정한 뒤 켜 주세요.');
-      const reward=this.weighted(s.rouletteRewards);const name=reward.name.trim().normalize('NFC');
-      if(reward.miss){u.keepHistory??=[];u.keepHistory.push({id:randomUUID(),text:name,kind:'miss',time:now,actor:u.id});{const misses=u.keepHistory.filter(k=>k.kind==='miss');if(misses.length>100){const drop=new Set(misses.slice(0,misses.length-100));u.keepHistory=u.keepHistory.filter(k=>!drop.has(k));}}}
-      else u.keeps.push(name);
-      this.store.log(r.id,u.id,'roulette',{name,miss:reward.miss},now);
+      const {name,reward}=this.spinRoulette(r,u,now);
       return answer(reward.miss?`${u.name}님 룰렛 결과: ${name} · 보유 킵에는 추가되지 않으며 사용내역에 기록했습니다.`:`${u.name}님 룰렛 당첨: ${name} · 킵에 자동 등록했습니다.`);
     }
     if(cmd==='킵'){

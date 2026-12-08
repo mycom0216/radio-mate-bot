@@ -1,5 +1,5 @@
 import {defaultQuizQuestions} from './quiz.mjs';
-export function extraDefaults(){return {hitRunEnabled:false,hitRunMinutes:3,affinityNotices:true,listenRewards:true,listenMinutes:5,listenTickets:1,listenDailyCap:100,rps:false,dice:false,numberGuess:false,quiz:false,autoQuizEnabled:false,autoQuizMinutes:10,quizExp:50,quizTickets:1,quizExpChance:50,quizMinutes:30,quizQuestions:defaultQuizQuestions(),autoReplies:[],autoChatEnabled:false,autoChatMode:'sequential',autoChatMinutes:10,autoChatMessages:['방송에 오신 여러분, 반갑습니다! 명령어는 !도움말로 확인하세요.'],chatMode:'all',chatTalk:'normal',chatAllApplied:true,chatDjCall:true,chatDjAll:true,chatName:'메이트',chatPersona:'',chatOpenerEnabled:true,chatOpenerMinutes:3,chatLivelyApplied:true};}
+export function extraDefaults(){return {chatRaceEnabled:true,chatRaceNotices:true,chatRaceRoulette:true,hitRunEnabled:false,hitRunMinutes:3,affinityNotices:true,listenRewards:true,listenMinutes:5,listenTickets:1,listenDailyCap:100,rps:false,dice:false,numberGuess:false,quiz:false,autoQuizEnabled:false,autoQuizMinutes:10,quizExp:50,quizTickets:1,quizExpChance:50,quizMinutes:30,quizQuestions:defaultQuizQuestions(),autoReplies:[],autoChatEnabled:false,autoChatMode:'sequential',autoChatMinutes:10,autoChatMessages:['방송에 오신 여러분, 반갑습니다! 명령어는 !도움말로 확인하세요.'],chatMode:'all',chatTalk:'normal',chatAllApplied:true,chatDjCall:true,chatDjAll:true,chatName:'메이트',chatPersona:'',chatOpenerEnabled:true,chatOpenerMinutes:3,chatLivelyApplied:true};}
 export function normalizeExtras(settings){
   // 이 기능이 생기기 전에 저장된 방은 한 번만 '모든 채팅에 대답'으로 바꿉니다. (이후에 DJ가 고른 방식은 그대로 유지)
   if(settings.chatAllApplied===undefined){if(settings.chatMode===undefined||settings.chatMode==='auto')settings.chatMode='all';settings.chatAllApplied=true;}
@@ -10,6 +10,7 @@ export function normalizeExtras(settings){
   const d=extraDefaults();for(const [key,value]of Object.entries(d))if(settings[key]===undefined)settings[key]=value;return settings;}
 export function validateExtras(s){
   normalizeExtras(s);
+  for(const key of ['chatRaceEnabled','chatRaceNotices','chatRaceRoulette'])if(typeof s[key]!=='boolean')throw Error('채팅 순위 설정은 ON/OFF 값이어야 합니다.');
   if(typeof s.hitRunEnabled!=='boolean'||!Number.isInteger(s.hitRunMinutes)||s.hitRunMinutes<1||s.hitRunMinutes>30)throw Error('인사 없이 나간 청취자 기록은 ON/OFF와 1~30분으로 설정하세요.');
   if(!Number.isInteger(s.quizExpChance)||s.quizExpChance<0||s.quizExpChance>100||!Number.isSafeInteger(s.quizTickets)||s.quizTickets<1||s.quizTickets>100)throw Error('퀴즈 EXP 확률은 0~100%, 복권 보상은 1~100장으로 설정하세요.');
   if(typeof s.listenRewards!=='boolean'||!Number.isInteger(s.listenMinutes)||s.listenMinutes<1||s.listenMinutes>120||!Number.isInteger(s.listenTickets)||s.listenTickets<1||s.listenTickets>100||!Number.isInteger(s.listenDailyCap)||s.listenDailyCap<1||s.listenDailyCap>1000)throw Error('청취 보상은 간격 1~120분, 복권 1~100장, 일일 한도 1~1000장으로 설정하세요.');
