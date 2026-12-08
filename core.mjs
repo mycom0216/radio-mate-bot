@@ -335,6 +335,18 @@ export class Store {
 function withDj(roomId,event){return event.isDj===true||!(event.delivery===true&&String(event.user?.id)===String(roomId))?event:{...event,isDj:true};}
 export class Engine {
   constructor(store,{now=()=>Date.now(),int=(a,b)=>randomInt(a,b+1),region='kr',identityKey=randomBytes(32).toString('hex')}={}){this.store=store;this.now=now;this.int=int;this.region=region;this.identityKey=identityKey;this.diningPrompts=new Map();this.conversation=new Conversation({int});this.aiNotes=new Map();this.bulk=new Map();}
+  // DJ가 입력한 메뉴판 항목을 넣습니다. 같은 금액이면 문구를 바꿉니다. 결과 안내 문장을 돌려줍니다.
+  addMenuItems(r,e,items,now){
+    const s=r.settings,reactions=s.donationReactions??={};
+    const added=items.filter(x=>!Object.hasOwn(reactions,x.amount)).length;
+    if(Object.keys(reactions).length+added>50)fail('메뉴판에는 리액션을 최대 50개 등록할 수 있습니다.');
+    this.store.backup(r.id);
+    for(const {amount,text} of items)reactions[amount]=text;
+    r.settingsRevision=(r.settingsRevision||0)+1;
+    this.store.log(r.id,e.user.id,'donation-menu-settings',{action:'추가',amounts:items.map(x=>Number(x.amount))},now);
+    if(items.length===1)return `${n(Number(items[0].amount))}스푼 리액션을 ${added?'등록':'수정'}했습니다.`;
+    return `리액션 ${items.length}개를 메뉴판에 넣었어요: ${items.map(x=>n(Number(x.amount))+'스푼').join('·')} (새로 ${added}개, 수정 ${items.length-added}개) !메뉴판 으로 확인해 보세요.`;
+  }
   deleteSong(r,event,input,scope,now){
     if(event.isDj!==true)fail('신청곡 삭제는 DJ 전용입니다. 본인 신청곡은 !신청취소를 사용하세요.');
     let result;try{result=deleteSongCommand(r,event.user.id,input,scope,now);}catch(error){fail(error.message);}
@@ -639,6 +651,18 @@ export class Engine {
     if(!text.startsWith('!')&&asksRegularSchedule(text)){r.lastResponse=now;return {text:this.regularScheduleReply(r,false,now)};}
     if(preparedLottery?.natural)return this.naturalCommand(r,e,now,preparedLottery);
     if(!text.startsWith('!')&&!request){
+      // 메뉴판 입력 모드(!메뉴판 입력): DJ가 '1 힝구', '5스푼 구구까까'처럼 적으면 바로 메뉴판에 들어갑니다.
+      const djTyping=e.isDj===true||(e.delivery===true&&String(e.user?.id)===String(r.id));
+      if(djTyping&&r.menuInput?.actor===e.user?.id){
+        if(r.menuInput.expires<=now)delete r.menuInput;
+        else if(/^[0-9][0-9,]*\s*(?:스푼)?\s*\S/u.test(text.trim())){
+          const {title,items,skipped}=parseMenuPaste(text);
+          if(!title&&items.length&&!skipped.length){
+            r.lastResponse=now;r.menuInput.expires=now+10*60000;
+            try{return {text:`${this.addMenuItems(r,e,items,now)} (계속 적거나, 다 했으면 !메뉴판 완료)`};}catch(error){return {text:error.message};}
+          }
+        }
+      }
       if(e.isDj&&r.songDeletePrompt?.actor===e.user?.id){
         if(r.songDeletePrompt.expires<=now){delete r.songDeletePrompt;return {text:'삭제 선택 시간이 지났습니다. !삭제로 새 목록을 열어주세요.'};}
         return this.deleteSong(r,e,text,undefined,now);
@@ -665,19 +689,33 @@ export class Engine {
       return answer(reset?'메뉴판 제목을 기본(후원 메뉴판)으로 바꿨어요.':`메뉴판 제목을 "${title}"(으)로 바꿨어요. !메뉴판 으로 확인해 보세요.`);
     }
     // '!메뉴판 추가 1 힝구 / 5 구구까까 / 30 토리토리도토리' → 여러 개를 한 번에. '1스푼 힝구'처럼 '스푼'을 붙여도 됩니다.
-    if(cmd==='메뉴판'&&bits[0]==='추가'){
+    // 메뉴판은 DJ가 직접 입력해서 만듭니다. (봇이 미리 넣어 두는 항목은 없습니다)
+    // '!메뉴판 입력' → 입력 모드: 이어서 '1 힝구' '5 구구까까'처럼 한 줄씩 적으면 추가, '!메뉴판 완료'로 끝
+    if(cmd==='메뉴판'&&['입력','등록'].includes(bits[0])&&bits.length===1){
       if(!dj)fail('메뉴판 편집은 DJ 전용입니다.');
-      const {title,items,skipped}=parseMenuPaste(bits.slice(1).join(' ').split(/\s+\/\s*(?=[0-9])/u).join('\n'));
-      if(title||!items.length||skipped.length||items.some(x=>!validReactionAmount(x.amount)))fail('사용법: !메뉴판 추가 10 하트 리액션 / 여러 개는 !메뉴판 추가 1 힝구 / 5 구구까까 / 30 토리토리도토리 (문구 최대 100자)');
-      const reactions=s.donationReactions??={};
-      const added=items.filter(x=>!Object.hasOwn(reactions,x.amount)).length;
-      if(Object.keys(reactions).length+added>50)fail('메뉴판에는 리액션을 최대 50개 등록할 수 있습니다.');
-      this.store.backup(r.id);
-      for(const {amount,text} of items)reactions[amount]=text;
-      r.settingsRevision=(r.settingsRevision||0)+1;
-      this.store.log(r.id,e.user.id,'donation-menu-settings',{action:'추가',amounts:items.map(x=>Number(x.amount))},now);
-      if(items.length===1)return answer(`${items[0].amount}스푼 리액션을 ${added?'등록':'수정'}했습니다.`);
-      return answer(`리액션 ${items.length}개를 메뉴판에 넣었어요: ${items.map(x=>n(Number(x.amount))+'스푼').join('·')} (새로 ${added}개, 수정 ${items.length-added}개) !메뉴판 으로 확인해 보세요.`);
+      r.menuInput={actor:e.user.id,expires:now+10*60000};
+      return answer('📝 메뉴판 입력을 시작해요! 이제 "1 힝구", "5 구구까까", "30 토리토리도토리"처럼 금액과 리액션을 한 줄씩 채팅에 적어 주세요. 다 했으면 !메뉴판 완료 (10분 동안 입력이 없으면 자동 종료)');
+    }
+    if(cmd==='메뉴판'&&['완료','끝','종료'].includes(bits[0])&&bits.length===1){
+      if(!dj)fail('메뉴판 편집은 DJ 전용입니다.');
+      const was=!!r.menuInput;delete r.menuInput;
+      const count=Object.keys(s.donationReactions||{}).length;
+      return answer(`${was?'메뉴판 입력을 마쳤어요.':'입력 중인 메뉴판이 없어요.'} 지금 메뉴판에 ${count}개가 있어요.${count?' 청취자는 !메뉴판 으로 볼 수 있어요.':''}`);
+    }
+    if(cmd==='메뉴판'&&bits[0]==='초기화'){
+      if(!dj)fail('메뉴판 편집은 DJ 전용입니다.');
+      if(bits[1]!=='확인')return answer('메뉴판의 리액션을 모두 지우려면 !메뉴판 초기화 확인 이라고 입력해 주세요. (제목은 그대로예요)');
+      this.store.backup(r.id);s.donationReactions={};r.settingsRevision=(r.settingsRevision||0)+1;
+      this.store.log(r.id,e.user.id,'donation-menu-settings',{action:'초기화'},now);
+      return answer('메뉴판을 비웠어요. !메뉴판 입력 으로 다시 적어 주세요.');
+    }
+    // '!메뉴판 추가 1 힝구 / 5 구구까까 / 30 토리토리도토리' 또는 줄바꿈으로 여러 개를 한 번에. '1스푼 힝구'처럼 '스푼'을 붙여도 됩니다.
+    if(cmd==='메뉴판'&&['추가','입력','등록'].includes(bits[0])){
+      if(!dj)fail('메뉴판 편집은 DJ 전용입니다.');
+      const body=text.slice(1).trim().replace(/^\S+\s+\S+\s*/u,'');
+      const {title,items,skipped}=parseMenuPaste(body.split(/\s+\/\s*(?=[0-9])/u).join('\n'));
+      if(title||!items.length||skipped.length||items.some(x=>!validReactionAmount(x.amount)))fail('사용법: !메뉴판 추가 10 하트 리액션 / 여러 개는 !메뉴판 추가 1 힝구 / 5 구구까까 / 30 토리토리도토리 / 한 줄씩 적으려면 !메뉴판 입력 (문구 최대 100자)');
+      return answer(this.addMenuItems(r,e,items,now));
     }
     if(cmd==='메뉴판'&&bits[0]==='삭제'&&bits[1])bits[1]=bits[1].replace(/스푼$/u,'').replace(/,/gu,'');
     if(cmd==='메뉴판'&&['추가','삭제'].includes(bits[0])){
@@ -865,7 +903,7 @@ export class Engine {
       // 목록이 길면 여러 페이지로 나눕니다. '!메뉴판 2'를 입력하면 두 번째 페이지를 보여줍니다.
       // DJ가 제목을 정했으면 한 페이지짜리 메뉴판에도 맨 위에 제목을 보여 줍니다.
       const title=typeof s.donationMenuTitle==='string'&&s.donationMenuTitle.trim()?s.donationMenuTitle.trim():'';
-      return answer(chatPage(title||'후원 메뉴판',entries.map(([amount,reaction])=>`${n(Number(amount))}스푼 · ${reaction}`),arg,cmd,'등록된 후원 리액션이 없습니다.',{showTitle:!!title}));
+      return answer(chatPage(title||'후원 메뉴판',entries.map(([amount,reaction])=>`${n(Number(amount))}스푼 · ${reaction}`),arg,cmd,(dj?'아직 메뉴판이 비어 있어요. !메뉴판 입력 을 쓰고 "1 힝구"처럼 한 줄씩 적거나, !메뉴판 추가 1 힝구 / 5 구구까까 로 등록해 주세요.':'아직 DJ가 후원 메뉴판을 등록하지 않았어요.'),{showTitle:!!title}));
     }
     // DJ 전용 정보: 이 방송 DJ의 일라디·월라디 순위와 넥스트초이스 레벨 (!랭크·!랭킹조회·!랭크조회)
     if(['랭크','랭킹조회','랭크조회'].includes(cmd))return answer(this.djRankReply(r,now));

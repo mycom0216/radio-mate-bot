@@ -75,10 +75,45 @@ test('!메뉴판 추가: 스푼 금액별 리액션을 여러 개 한 번에, "1
   assert.match(f.say('!메뉴판 추가 1 힝구 / 5 구구까까 / 30 토리토리도토리', true), /리액션 3개를 메뉴판에 넣었어요: 1스푼·5스푼·30스푼 \(새로 3개, 수정 0개\)/);
   assert.equal(f.say('!메뉴판'), '1스푼 · 힝구\n5스푼 · 구구까까\n30스푼 · 토리토리도토리');
   assert.match(f.say('!메뉴판 추가 1스푼 힝구힝구', true), /1스푼 리액션을 수정했습니다/);
-  assert.match(f.say('!메뉴판 추가 1,000스푼 귀요미송', true), /1000스푼 리액션을 등록했습니다/);
+  assert.match(f.say('!메뉴판 추가 1,000스푼 귀요미송', true), /1,000스푼 리액션을 등록했습니다/);
   assert.equal(f.store.load('a').settings.donationReactions['1'], '힝구힝구');
   assert.match(f.say('!메뉴판 삭제 30스푼', true), /30스푼 리액션을 삭제했습니다/);
   for (const bad of ['!메뉴판 추가', '!메뉴판 추가 하트', '!메뉴판 추가 10', '!메뉴판 추가 0 영스푼', '!메뉴판 추가 1 힝구 / 5'])
     assert.match(f.say(bad, true), /사용법/, bad);
   assert.equal(Object.keys(f.store.load('a').settings.donationReactions).length, 3);
+});
+
+test('메뉴판은 DJ가 직접 입력: 처음엔 비어 있고, !메뉴판 입력 후 한 줄씩 적으면 추가됩니다', async () => {
+  const store = new Store(); let time = Date.parse('2026-12-09T00:00:00Z'), seq = 0;
+  const engine = new Engine(store, { now: () => time, int: a => a });
+  store.create('a', 'A');
+  const say = async (message, dj = false) => { time += 21000; return (await engine.handleAsync('a', { id: 'm' + (++seq), user: { id: dj ? 'a' : 'u1', nickname: dj ? 'DJ' : '청취자' }, message, isDj: dj })).text || ''; };
+  assert.deepEqual(store.load('a').settings.donationReactions, {}, '미리 넣어 둔 항목 없음');
+  assert.match(await say('!메뉴판'), /아직 DJ가 후원 메뉴판을 등록하지 않았어요/);
+  assert.match(await say('!메뉴판', true), /!메뉴판 입력/);
+  assert.match(await say('!메뉴판 입력'), /DJ 전용/);
+  assert.match(await say('!메뉴판 입력', true), /한 줄씩/);
+  assert.match(await say('1 힝구', true), /1스푼 리액션을 등록했습니다/);
+  assert.match(await say('5스푼 구구까까', true), /5스푼 리액션을 등록했습니다/);
+  assert.match(await say('30 토리토리도토리\n50 사랑해', true), /리액션 2개/);
+  assert.doesNotMatch(await say('99 해킹'), /등록/, '청취자 글은 메뉴판에 안 들어감');
+  assert.doesNotMatch(await say('오늘 날씨 좋다', true), /등록/, '금액으로 시작하지 않는 DJ 말은 그대로 대화');
+  assert.match(await say('!메뉴판 완료', true), /입력을 마쳤어요\. 지금 메뉴판에 4개/);
+  assert.doesNotMatch(await say('100 노래', true), /등록/, '완료 뒤에는 추가 안 됨');
+  assert.equal(await say('!메뉴판'), '1스푼 · 힝구\n5스푼 · 구구까까\n30스푼 · 토리토리도토리\n50스푼 · 사랑해');
+  assert.match(await say('!메뉴판 등록 10 하트', true), /10스푼 리액션을 등록했습니다/);
+  assert.match(await say('!메뉴판 초기화', true), /초기화 확인/);
+  assert.match(await say('!메뉴판 초기화 확인'), /DJ 전용/);
+  assert.match(await say('!메뉴판 초기화 확인', true), /비웠어요/);
+  assert.deepEqual(store.load('a').settings.donationReactions, {});
+});
+
+test('메뉴판 입력 모드는 10분 동안 아무 입력이 없으면 끝납니다', async () => {
+  const store = new Store(); let time = Date.parse('2026-12-09T00:00:00Z'), seq = 0;
+  const engine = new Engine(store, { now: () => time, int: a => a });
+  store.create('a', 'A');
+  const say = (message, gap = 21000) => { time += gap; return engine.handle('a', { id: 'm' + (++seq), user: { id: 'a', nickname: 'DJ' }, message, isDj: true }).text || ''; };
+  say('!메뉴판 입력');
+  assert.doesNotMatch(say('1 힝구', 11 * 60000), /등록/);
+  assert.deepEqual(store.load('a').settings.donationReactions, {});
 });
