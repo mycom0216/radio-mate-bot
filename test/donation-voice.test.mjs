@@ -63,3 +63,40 @@ test('browser queues a donation tone before its text and stops queued speech whe
   await playing;
   assert.deepEqual(output.slice(3), ['tone', 'stop']);
 });
+
+test('auto start listens right away but stays silent until the first click unlocks sound', async () => {
+  const listeners = new Map(), output = [];
+  let state = 'suspended', allowResume = false;
+  class FakeAudio {
+    get state() { return state; }
+    resume() { if (allowResume) state = 'running'; return allowResume ? Promise.resolve() : new Promise(() => {}); }
+    close() { return Promise.resolve(); }
+  }
+  const saved = {AudioContext: globalThis.AudioContext, speechSynthesis: globalThis.speechSynthesis, SpeechSynthesisUtterance: globalThis.SpeechSynthesisUtterance, addEventListener: globalThis.addEventListener, removeEventListener: globalThis.removeEventListener};
+  Object.assign(globalThis, {
+    AudioContext: FakeAudio, speechSynthesis: {}, SpeechSynthesisUtterance: class {},
+    addEventListener: (name, fn) => listeners.set(name, fn),
+    removeEventListener: name => listeners.delete(name)
+  });
+  try {
+    const player = new DonationVoicePlayer({read: async () => ({cursor: 'c0', events: [{kind: 'donation', text: '응원'}]}), onStop: () => {}, onUnlock: () => output.push('unlock')});
+    player.tone = () => output.push('tone');
+    player.schedule = () => {};
+    await player.start('dj', {auto: true});
+    assert.equal(player.enabled, true);
+    assert.equal(player.locked, true);
+    assert.ok(listeners.has('pointerdown'));
+    await player.poll(player.audio);
+    assert.deepEqual(player.queue, []);
+    assert.deepEqual(output, []);
+    allowResume = true;
+    listeners.get('pointerdown')();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    assert.equal(player.locked, false);
+    assert.deepEqual(output, ['tone', 'unlock']);
+    assert.equal(listeners.size, 0);
+    player.stop();
+  } finally {
+    Object.assign(globalThis, saved);
+  }
+});
