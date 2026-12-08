@@ -121,3 +121,11 @@ test('방송 연결 직후 아무도 채팅하지 않았으면 1분 뒤 먼저 �
   now += 60_000; assert.equal(conv.takeOpener(room, now), null, '그다음은 설정 간격(5분)');
   now += 4 * 60_000; assert.match(conv.takeOpener(room, now), /달빛님, /, '그다음 차례는 DJ를 이름으로 (청취자가 없으면 건너뜀)');
 });
+
+test('봇 이름 설정이 "메이트"여도 스푼 계정 이름처럼 "라봇아"·"라봇이"·"이은봇님"으로 부르면 바로 대답합니다 (로봇 얘기는 제외)', () => {
+  const conversation = new Conversation({ int: a => a }); const now = Date.parse('2026-12-08T12:00:00Z');
+  const settings = { ...defaults(), chatName: '메이트' };
+  const plan = (message, user) => conversation.plan({ roomId: 'r', event: { user: { id: user, nickname: '민수' }, message }, settings, now, isRegion: () => false });
+  for (const [i, text] of ['라봇아 뭐해', '라봇이 안녕', '라봇이야 심심해', '이은봇님 노래 추천해 줘', '라봇아'].entries()) assert.equal(plan(text, 'u' + i)?.trigger, 'call', text);
+  for (const [i, text] of ['로봇이 청소해 줬어요', '청소로봇이 고장났어', '오늘 산책했어요'].entries()) assert.equal(plan(text, 'x' + i), null, text);
+});
