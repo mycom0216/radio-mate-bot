@@ -29,12 +29,12 @@ test('!룰렛 shows the DJ reaction menu while the roulette game is off, even in
   const f=setup();
   f.store.transaction('a',r=>{r.settings.donationReactions={100:'노래 한 곡',10:'하트 리액션'};r.settings.quiet=true;});
   for(const cmd of ['!룰렛','!메뉴판']){const text=f.say(cmd).text;assert.ok(text.indexOf('10스푼 · 하트 리액션')<text.indexOf('100스푼 · 노래 한 곡'),text);}
-  assert.match(f.say('!룰렛','b').text,/등록된 후원 리액션이 없습니다/);
+  assert.match(f.say('!룰렛','b').text,/아직 DJ가 후원 메뉴판을 등록하지 않았어요/);
   const settings=f.store.load('a').settings;settings.quiet=false;settings.roulette=true;settings.rouletteRewards=[{id:'win',name:'노래',weight:1,miss:false}];f.store.transaction('a',r=>r.settings=validateSettings(settings));
   f.say('!내정보 생성');assert.match(f.say('!룰렛').text,/룰렛 당첨: 노래/);assert.match(f.say('!메뉴판').text,/하트 리액션/);f.store.db.close();
 });
 test('roulette wins become grouped keeps; misses only enter history; event replay cannot pay twice',()=>{
-  const f=setup();f.say('!내정보 생성');assert.match(f.say('!룰렛').text,/등록된 후원 리액션이 없습니다/);
+  const f=setup();f.say('!내정보 생성');assert.match(f.say('!룰렛').text,/아직 DJ가 후원 메뉴판을 등록하지 않았어요/);
   const settings=defaults();settings.roulette=true;assert.throws(()=>validateSettings(settings),/당첨 보상/);
   settings.rouletteRewards=[{id:'win',name:'노래',weight:1,miss:false},{id:'miss',name:'꽝',weight:1,miss:true}];validateSettings(settings);f.store.transaction('a',r=>r.settings=settings);
   f.draw(0);f.say('!룰렛');f.say('!룰렛');assert.match(f.say('!킵').text,/유효: 2026-11-30 23:59:59 \(한국 시간\)\n1\. 노래 ×2/);
