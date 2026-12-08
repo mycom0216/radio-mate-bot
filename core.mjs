@@ -12,6 +12,7 @@ import {compliment,joke} from './cheer.mjs';
 import {startChain,chainStatus,stopChain,playChain,finishIdle} from './word-chain.mjs';
 import {parseGoal,setGoal,clearGoal,goalText,addGoalDonation} from './goal.mjs';
 import {parseBotName} from './bot-tag.mjs';
+import {parseLevel,applyLevel,currentLevel,LEVEL_TEXT} from './chat-level.mjs';
 import {countChat,rankText,myChatText,ranking,rankOf,resetRace} from './chat-race.mjs';
 import {trackJoin,noteGreeting,checkLeavers} from './hit-run.mjs';
 import {noteChatter,parseRaffle,drawRaffle,raffleText,pickMenu} from './raffle.mjs';
@@ -258,7 +259,7 @@ const pollText=poll=>`🗳 ${poll.title?`${poll.title} · `:''}${poll.options.ma
 const freshUser=(id,name,month)=>({id,name,month,exp:0,pt:0,tickets:0,attendance:'',daily:{day:'',fishExp:0,fishPt:0,oddPt:0,totalPt:0},bag:{},buffs:{},book:{},keeps:[],lastCommand:0});
 const n=x=>Number(x).toLocaleString('ko-KR');
 // 느낌표 뒤 첫 낱말이 이 목록에 있으면 진짜 명령어입니다. "!간호사"처럼 정답만 입력한 말과 구분하는 데 쓰며, 겹치면 명령어가 우선입니다.
-const KNOWN_COMMANDS=['봇이름','채팅순위','채팅랭킹','채팅왕','내채팅','칭찬','아재개그','끝말잇기','잇기','목표','추첨','뭐먹지','메뉴추천','밸런스','밸런스게임','사연','익명사연','타이머','휴방','방문','생일','다음방송','정규시간','채팅방','전국날씨','날씨','맛집','카페','채팅','대화','내정보','출석','낚시','홀','짝','홀짝','복권','랭킹','랭킹조회','애청랭킹','경험치랭킹','애청지수','애청온도','온도','라디오메이트','봇호출','랭크','랭크조회','랭킹등록','랭크등록','초이스','초이스조회','초이스안내','초이스등급','초이스기준','방송기록','신청곡','신청취소','신청곡취소','신청곡목록','현재곡','다음곡','이전곡','재생','멈춤','삭제','도감','아이템','가방','버프','킵','룰렛','가위바위보','묵찌빠','주사위','숫자맞히기','퀴즈','정답','보이스카드','운세','방송시간','출석랭킹','내순번','순번','투표','방송요약','스푼','도움말','공지','낚시정보'];
+const KNOWN_COMMANDS=['봇수다','봇이름','채팅순위','채팅랭킹','채팅왕','내채팅','칭찬','아재개그','끝말잇기','잇기','목표','추첨','뭐먹지','메뉴추천','밸런스','밸런스게임','사연','익명사연','타이머','휴방','방문','생일','다음방송','정규시간','채팅방','전국날씨','날씨','맛집','카페','채팅','대화','내정보','출석','낚시','홀','짝','홀짝','복권','랭킹','랭킹조회','애청랭킹','경험치랭킹','애청지수','애청온도','온도','라디오메이트','봇호출','랭크','랭크조회','랭킹등록','랭크등록','초이스','초이스조회','초이스안내','초이스등급','초이스기준','방송기록','신청곡','신청취소','신청곡취소','신청곡목록','현재곡','다음곡','이전곡','재생','멈춤','삭제','도감','아이템','가방','버프','킵','룰렛','가위바위보','묵찌빠','주사위','숫자맞히기','퀴즈','정답','보이스카드','운세','방송시간','출석랭킹','내순번','순번','투표','방송요약','스푼','도움말','공지','낚시정보'];
 // 여러 낱말로 된 명령도 퀴즈 정답보다 먼저 인식합니다.
 KNOWN_COMMANDS.push('메뉴판','전체','전체애청지수');
 // DJ 상태(자리비움·화장실 등)입니다. DJ가 '!화장실'처럼 바로가기로 정하고, 청취자가 같은 말을 입력하면 지금 상태를 알려 줍니다.
@@ -940,6 +941,14 @@ export class Engine {
       return answer(raffleText(drawn,options));
     }
     // !뭐먹지 [아침/점심/저녁/야식/간식] → 메뉴 추천
+    // !봇수다 → 지금 봇 수다 단계 · DJ: !봇수다 끄기/조용/보통/활발 (대답·먼저 말 걸기를 한꺼번에 조절)
+    if(cmd==='봇수다'){
+      if(!arg){const now_=currentLevel(s);return answer(`🤖 봇 수다: ${now_}${LEVEL_TEXT[now_]?` (${LEVEL_TEXT[now_]})`:''}${dj?' · 바꾸기: !봇수다 끄기 / 조용 / 보통 / 활발':''}`);}
+      if(!dj)fail('봇 수다는 DJ만 바꿀 수 있어요.');
+      const level=rule(()=>parseLevel(arg));
+      applyLevel(s,level);r.settingsRevision=(r.settingsRevision||0)+1;this.conversation?.resetOpener?.(r.id);this.store.log(r.id,e.user.id,'chat-level',{level},now);
+      return answer(`🤖 봇 수다를 '${level}'(으)로 바꿨어요. ${LEVEL_TEXT[level]}.`);
+    }
     // !봇이름 → 이 방송의 봇 이름 · DJ: !봇이름 별이봇 (이름 바꾸기) · !봇이름 표시 on/off (채팅 앞에 [봇이름] 붙이기)
     if(cmd==='봇이름'){
       const shown=()=>s.botNameTag?`채팅 앞에 [${s.chatName}] 표시 중`:'채팅 앞 이름 표시 꺼짐';

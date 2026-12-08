@@ -1,0 +1,58 @@
+// 봇 말 줄이기: 조용한 기본값, 예전 기본값 방의 한 번 전환, !봇수다 단계, 대화 끼어들기 끄기를 검사합니다.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { Engine, Store, defaults, validateSettings } from '../core.mjs';
+import { Conversation } from '../converse.mjs';
+import { calmMigration, currentLevel, parseLevel } from '../chat-level.mjs';
+
+test('새 방 기본값은 조용: 자유 대화 · 조용히 · 10분 조용할 때만 먼저 말 걸기 · 끼어들기 끔', () => {
+  const s = defaults();
+  assert.deepEqual([s.chatMode, s.chatTalk, s.chatOpenerEnabled, s.chatOpenerMinutes, s.chatOpenerJoin], ['auto', 'quiet', true, 10, false]);
+  assert.equal(currentLevel(s), '조용');
+  assert.throws(() => validateSettings({ ...defaults(), chatOpenerJoin: 'yes' }), /끼어들기/);
+});
+
+test('예전 기본값 그대로인 방만 한 번 조용으로 바꾸고, DJ가 바꾼 방은 그대로 둡니다', () => {
+  const old = calmMigration({ chatMode: 'all', chatTalk: 'normal', chatOpenerEnabled: true, chatOpenerMinutes: 3 });
+  assert.deepEqual([old.chatMode, old.chatTalk, old.chatOpenerMinutes, old.chatOpenerJoin, old.chatCalmApplied], ['auto', 'quiet', 10, false, true]);
+  const custom = calmMigration({ chatMode: 'all', chatTalk: 'lively', chatOpenerEnabled: true, chatOpenerMinutes: 3 });
+  assert.deepEqual([custom.chatMode, custom.chatTalk, custom.chatOpenerMinutes, custom.chatOpenerJoin], ['all', 'lively', 3, true], '직접 고른 설정과 끼어들기 유지');
+  const again = calmMigration({ chatMode: 'all', chatTalk: 'normal', chatOpenerMinutes: 3, chatCalmApplied: true });
+  assert.equal(again.chatMode, 'all', '한 번 적용한 뒤 DJ가 다시 바꾼 값은 건드리지 않음');
+  // 저장된 옛 방을 불러올 때도 적용됩니다.
+  const store = new Store(); store.create('old', '옛 방송');
+  store.db.prepare('UPDATE rooms SET data=? WHERE id=?').run(JSON.stringify((() => { const r = store.load('old'); Object.assign(r.settings, { chatMode: 'all', chatTalk: 'normal', chatOpenerMinutes: 3 }); delete r.settings.chatCalmApplied; delete r.settings.chatOpenerJoin; return r; })()), 'old');
+  const loaded = store.load('old').settings;
+  assert.deepEqual([loaded.chatMode, loaded.chatTalk, loaded.chatOpenerMinutes, loaded.chatOpenerJoin], ['auto', 'quiet', 10, false]);
+});
+
+test('!봇수다: 누구나 단계 보기, DJ만 끄기·조용·보통·활발로 한 번에 바꾸기', () => {
+  const store = new Store(); let time = Date.parse('2026-12-08T12:00:00Z'), seq = 0;
+  const engine = new Engine(store, { now: () => time, int: a => a });
+  store.create('a', 'A');
+  const say = (message, user = 'fan') => { time += 21000; return engine.handle('a', { id: 'm' + (++seq), user: { id: user, nickname: user === 'a' ? 'DJ' : '하늘' }, message, isDj: user === 'a' }).text; };
+  assert.match(say('!봇수다'), /봇 수다: 조용 \(부르거나 인사·질문할 때만/);
+  assert.match(say('!봇수다 활발'), /DJ만/);
+  assert.match(say('!봇수다 시끄럽게', 'a'), /사용법: !봇수다 끄기/);
+  assert.match(say('!봇수다 끄기', 'a'), /'끄기'\(으\)로 바꿨어요\. 명령어에만 대답하고 먼저 말 걸지 않아요/);
+  let s = store.load('a').settings;
+  assert.deepEqual([s.chatMode, s.chatOpenerEnabled], ['off', false]);
+  validateSettings(structuredClone(s));
+  assert.match(say('!봇수다 활발', 'a'), /'활발'/);
+  s = store.load('a').settings;
+  assert.deepEqual([s.chatMode, s.chatTalk, s.chatOpenerMinutes, s.chatOpenerJoin], ['all', 'lively', 3, true]);
+  assert.match(say('!봇수다'), /봇 수다: 활발/);
+  assert.equal(parseLevel('적게'), '조용'); assert.equal(parseLevel('OFF'), '끄기');
+});
+
+test('끼어들기가 꺼져 있으면 채팅이 오가는 중에는 먼저 말 걸지 않고, 조용해지면 말 겁니다', () => {
+  const conv = new Conversation({ int: a => a }); let now = Date.parse('2026-12-08T12:00:00Z');
+  const room = { id: 'r', live: true, lastResponse: 0, settings: { ...defaults(), chatOpenerMinutes: 2 } };
+  conv.openerState('r', now);
+  now += 3 * 60000; conv.noteActivity('r', now - 1000); conv.noteSpeaker('r', 'fan', '하늘', now - 1000);
+  assert.equal(conv.takeOpener(room, now), null, '채팅 중 · 끼어들기 꺼짐');
+  room.settings.chatOpenerJoin = true;
+  assert.match(conv.takeOpener(room, now), /하늘님/, '끼어들기를 켜면 이름을 불러 끼어듦');
+  room.settings.chatOpenerJoin = false; now += 3 * 60000;
+  assert.ok(conv.takeOpener(room, now), '채팅이 간격 동안 조용하면 말 걸기');
+});

@@ -60,13 +60,14 @@ test('a queued question is cancelled if someone speaks before it is sent',async 
  assert.equal(spoon.outbox.list('dj')[0].status,'cancelled');
 });
 
-test('opener settings default to on every 3 minutes and accept a bounded idle interval',()=>{
+test('opener settings default to on every 10 minutes without joining busy chat, and accept a bounded idle interval',()=>{
  const settings=defaults();
  delete settings.chatOpenerEnabled;
  delete settings.chatOpenerMinutes;
  validateSettings(settings);
  assert.equal(settings.chatOpenerEnabled,true);
- assert.equal(settings.chatOpenerMinutes,3);
+ assert.equal(settings.chatOpenerMinutes,10);
+ assert.equal(settings.chatOpenerJoin,false);
  assert.throws(()=>validateSettings({...settings,chatOpenerMinutes:1}),/2~30/);
 });
 
@@ -78,7 +79,7 @@ test('in a busy chat where nobody talks to the bot, it calls a recent listener b
  const sent=[];
  spoon.sendDetailed=async(id,text)=>{sent.push(text);return {kind:'sent'};};
  store.create('dj','방송');
- store.transaction('dj',r=>Object.assign(r.settings,{chatOpenerEnabled:true,chatOpenerMinutes:2,chatMode:'all',quiet:false,introEnabled:false}));
+ store.transaction('dj',r=>Object.assign(r.settings,{chatOpenerEnabled:true,chatOpenerMinutes:2,chatOpenerJoin:true,chatMode:'all',quiet:false,introEnabled:false}));
  spoon.setLive('dj',true);
  const conv=engine.conversation;
  const chatter=()=>{conv.noteActivity('dj',now);conv.noteSpeaker('dj','fan','하늘',now);};

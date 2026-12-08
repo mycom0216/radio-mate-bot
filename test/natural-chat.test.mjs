@@ -207,12 +207,12 @@ test('weather requests in plain words keep working when the weather service fail
  assert.match((await t.say('서울 날씨 어때?')).text,/알아오지 못했어요/);
 });
 test('settings: free talk defaults on and is validated',()=>{
- const s=defaults();assert.equal(s.chatMode,'all');assert.equal(s.chatAllApplied,true);assert.equal(s.chatName,'메이트');assert.equal(s.chatPersona,'');
+ const s=defaults();assert.equal(s.chatMode,'auto');assert.equal(s.chatAllApplied,true);assert.equal(s.chatName,'메이트');assert.equal(s.chatPersona,'');
  for(const bad of [{chatMode:'loud'},{chatName:'메 이 트'},{chatName:'봇'},{chatName:'@메이트'},{chatPersona:'가'.repeat(201)}])assert.throws(()=>validateSettings({...defaults(),...bad}),/대화|봇 이름|말투/,JSON.stringify(bad));
  assert.equal(validateSettings({...defaults(),chatName:' 봄이 ',chatPersona:'😀'.repeat(200)}).chatName,'봄이');
  const store=new Store();store.create('old','옛 방송');
  store.db.prepare('UPDATE rooms SET data=? WHERE id=?').run(JSON.stringify((()=>{const r=store.load('old');delete r.settings.chatMode;delete r.settings.chatName;return r;})()),'old');
- assert.equal(store.load('old').settings.chatMode,'all'); // 기존 방도 불러올 때 기본값이 채워집니다. (예전 저장본은 한 번만 '모든 채팅에 대답'으로 바뀝니다)
+ assert.equal(store.load('old').settings.chatMode,'auto'); // 기존 방도 불러올 때 기본값(자유 대화)이 채워집니다.
 });
 test('the auto-chat page offers the conversation mode, name and style safely escaped',()=>{
  const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -406,13 +406,13 @@ test('DJ-all setting defaults on, validates, fills old rooms and shows in the se
 });
 
 // ───── 수다 정도(chatTalk): 조용히(기본) · 보통 · 활발 ─────
-test('수다 정도 기본값은 보통이고, 잘못된 값은 거절하며, 옛 방도 보통으로 채워집니다', () => {
- assert.equal(defaults().chatTalk, 'normal');
+test('수다 정도 기본값은 조용히이고, 잘못된 값은 거절하며, 옛 방도 조용히로 채워집니다', () => {
+ assert.equal(defaults().chatTalk, 'quiet');
  assert.throws(() => validateSettings({ ...defaults(), chatTalk: 'loud' }), /수다 정도/);
  for (const value of ['quiet', 'normal', 'lively']) assert.equal(validateSettings({ ...defaults(), chatTalk: value }).chatTalk, value);
  const store = new Store(); store.create('old', '옛 방송');
  store.db.prepare('UPDATE rooms SET data=? WHERE id=?').run(JSON.stringify((() => { const r = store.load('old'); delete r.settings.chatTalk; return r; })()), 'old');
- assert.equal(store.load('old').settings.chatTalk, 'normal', '이미 쓰던 방도 서버를 다시 시작하면 보통');
+ assert.equal(store.load('old').settings.chatTalk, 'quiet', '이미 쓰던 방도 서버를 다시 시작하면 조용히');
 });
 
 test('조용히: 모든 채팅 모드여도 평범한 말·혼잣말·감정 표현에는 끼어들지 않고, 부르거나 인사·질문에만 대답합니다', () => {
