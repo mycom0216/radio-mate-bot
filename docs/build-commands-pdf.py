@@ -18,7 +18,7 @@ spec = importlib.util.spec_from_file_location('guide_pdf', ROOT / 'docs' / 'buil
 guide = importlib.util.module_from_spec(spec); spec.loader.exec_module(guide)
 
 def main():
-    body = markdown.markdown(NEW.read_text(encoding='utf-8'), extensions=['tables'])
+    body = markdown.markdown(NEW.read_text(encoding='utf-8'), extensions=['tables', 'fenced_code'])
     body += '<div class="appendix">' + markdown.markdown(COMMANDS.read_text(encoding='utf-8'), extensions=['tables']) + '</div>'
     html = f'<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>라디오메이트 봇 명령어 안내</title><style>{guide.CSS}</style></head><body>{body}</body></html>'
     with tempfile.TemporaryDirectory() as tmp:
