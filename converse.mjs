@@ -213,7 +213,7 @@ export class Conversation{
    who=state.personal?this.pickSpeaker(room.id,now,state.lastSpeaker):null;
    state.busyAt=null;
   }else{
-   if(!botSilent)return null;
+   if(!botSilent||!room.settings.chatOpenerJoin)return null;
    who=this.pickSpeaker(room.id,now,state.lastSpeaker,{newcomer:true});
    if(!who)return null;
    state.busyAt=now; // 채팅 중에 끼어드는 말은 누가 채팅해도 취소하지 않습니다.
