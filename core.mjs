@@ -504,6 +504,7 @@ export class Engine {
       if(!reply)return null;parts=[reply];
     }
     this.conversation.record(roomId,user,now,text,{sessionMs:talkOf(s).sessionMs}); // 호출 없이 이어 말하는 시간도 수다 정도에 따라 다름
+    if(!fromDj)this.conversation.noteSpeaker(roomId,user,event.user?.nickname,now,{talked:true});
     return {natural:true,trigger:plan.trigger,assistantRequest:request,assistantText:parts[0],assistantMore:parts.slice(1),promptKey,needsRegion,aiMs:Date.now()-started};
   }
   naturalCommand(r,e,now,prepared){

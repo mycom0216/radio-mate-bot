@@ -15,6 +15,8 @@ export const TALK={
  normal:{gap:15000,fastGap:8000,perUser:6,perRoom:15,sessionMs:120000,plainAll:true,guess:true,trim:false},
  lively:{gap:8000,fastGap:4000,perUser:12,perRoom:30,sessionMs:SESSION_MS,plainAll:true,guess:true,trim:false},
 };
+// 봇 이름을 부르거나 봇과 이어 말하는 중이면 수다 정도와 상관없이 바로 대답합니다. (같은 사람 3초 간격, 5분에 20번까지만 — 도배 방지)
+export const CALL_LIMIT={gap:3000,perUser:20};
 export const talkOf=settings=>TALK[settings?.chatTalk]||TALK.quiet;
 export const SKIP='SKIP';
 const OPENERS=[
@@ -26,6 +28,16 @@ const OPENERS=[
  '오늘을 노래 제목 하나로 표현한다면 뭐가 어울릴까요?'
 ];
 
+// 최근에 채팅한 청취자를 이름으로 불러 말을 거는 문구입니다. {name}은 닉네임으로 바뀝니다.
+const PERSONAL_OPENERS=[
+ '{name}님, 지금 방송 들으면서 뭐 하고 있어요?',
+ '{name}님은 오늘 하루 어땠어요? 궁금해요 ㅎㅎ',
+ '{name}님, 요즘 자주 듣는 노래 있어요? 신청곡으로 들려줘요 ♡',
+ '{name}님 아직 계시죠? 오늘 방송 분위기 어때요?',
+ '{name}님, 오늘 맛있는 거 먹었어요?',
+ '{name}님, DJ님한테 궁금한 거 있으면 지금 물어봐요 ㅎㅎ'
+];
+export const SPEAKER_MS=900000; // 15분 안에 채팅한 청취자만 이름으로 부릅니다.
 const canOpen=settings=>settings?.chatOpenerEnabled&&settings.chatMode!=='off'&&!settings.quiet;
 
 // NFKC는 ㅎㅇ·ㅂㅂ 같은 호환 자모를 다른 문자로 바꿔 버리므로, 전각 문자(！？)만 따로 반각으로 바꿉니다.
@@ -152,7 +164,21 @@ export function naturalRequest(message,{isRegion=()=>false,now=Date.now()}={}){
 // 방 단위 설정(chatMode)에 따라 부르는 말·이어 말하기·인사·질문·감정 표현에 답하고, 청취자끼리의 수다에는 끼어들지 않습니다.
 // 메모리 상태만 가집니다(재시작하면 초기화). 한 사람이나 한 방이 대화를 독점해 채팅이 도배되지 않도록 횟수도 제한합니다.
 export class Conversation{
- constructor({int=randomIndex}={}){this.int=int;this.sessions=new Map();this.logs=new Map();this.rooms=new Map();this.texts=new Map();this.openers=new Map();}
+ constructor({int=randomIndex}={}){this.int=int;this.sessions=new Map();this.logs=new Map();this.rooms=new Map();this.texts=new Map();this.openers=new Map();this.speakers=new Map();}
+ // 방송 채팅에 말한 청취자(DJ 제외)를 기억합니다. talked=true는 봇과 대화한 사람(우선해서 말 걸기)입니다.
+ noteSpeaker(room,id,name,now,{talked=false}={}){
+  const nick=[...squash(name)].slice(0,12).join('');if(id===undefined||id===null||!nick||String(id)===String(room))return;
+  const list=this.speakers.get(room)||new Map(),prev=list.get(String(id));
+  list.delete(String(id));list.set(String(id),{name:nick,at:now,talked:talked||(!!prev?.talked&&now-prev.at<SPEAKER_MS)});
+  for(const [key,value] of list)if(now-value.at>SPEAKER_MS)list.delete(key);
+  if(list.size>100)list.delete(list.keys().next().value);
+  this.speakers.set(room,list);if(this.speakers.size>500)this.speakers.delete(this.speakers.keys().next().value);
+ }
+ // 이름으로 말을 걸 청취자: 봇과 대화한 사람 → 최근에 말한 사람 순. 바로 전에 부른 사람은 다른 사람이 있으면 건너뜁니다.
+ pickSpeaker(room,now,last=''){
+  const list=[...(this.speakers.get(room)||new Map()).entries()].filter(([,v])=>now-v.at<=SPEAKER_MS).sort((a,b)=>(b[1].talked-a[1].talked)||(b[1].at-a[1].at));
+  const pick=list.find(([id])=>id!==last)||list[0];return pick?{id:pick[0],name:pick[1].name}:null;
+ }
  openerState(room,now){
   if(!this.openers.has(room))this.openers.set(room,{lastActivity:now,nextAt:now,index:this.int(0,OPENERS.length-1)});
   return this.openers.get(room);
@@ -163,8 +189,12 @@ export class Conversation{
   if(!room.live||!canOpen(room.settings))return null;
   const state=this.openerState(room.id,now),interval=room.settings.chatOpenerMinutes*60000;
   if(now-state.lastActivity<interval||now<state.nextAt)return null;
-  const text=OPENERS[state.index];
-  state.index=(state.index+1)%OPENERS.length;
+  // 방 전체에 거는 말과 최근 채팅한 사람을 이름으로 부르는 말을 번갈아 합니다.
+  state.personal=!state.personal;
+  const who=state.personal?this.pickSpeaker(room.id,now,state.lastSpeaker):null;
+  let text;
+  if(who){state.lastSpeaker=who.id;state.personalIndex=((state.personalIndex??this.int(0,PERSONAL_OPENERS.length-1))+1)%PERSONAL_OPENERS.length;text=PERSONAL_OPENERS[state.personalIndex].replaceAll('{name}',who.name);}
+  else{text=OPENERS[state.index];state.index=(state.index+1)%OPENERS.length;}
   state.nextAt=now+interval;
   return text;
  }
@@ -180,8 +210,9 @@ export class Conversation{
   return canOpen(settings)&&prompt?.expires>now?prompt.text:'';
  }
  inSession(room,user,now){return (this.sessions.get(room+'|'+user)??0)>now;}
- allow(room,user,now,{fast=false,talk=TALK.lively}={}){
+ allow(room,user,now,{fast=false,talk=TALK.lively,call=false}={}){
   const key=room+'|'+user,mine=(this.logs.get(key)||[]).filter(time=>time>now-300000),theirs=(this.rooms.get(room)||[]).filter(time=>time>now-300000);
+  if(call)return !(mine.length&&now-mine.at(-1)<CALL_LIMIT.gap)&&mine.length<CALL_LIMIT.perUser;
   if(mine.length&&now-mine.at(-1)<(fast?talk.fastGap:talk.gap))return false;
   return mine.length<talk.perUser&&theirs.length<talk.perRoom; // 5분 안에 한 사람·한 방이 받을 수 있는 대답 수는 수다 정도에 따라 다름
  }
@@ -205,8 +236,9 @@ export class Conversation{
   const lower=text.toLowerCase();
   if(!/[가-힣a-z0-9]/iu.test(lower)&&!/^(?:ㅎㅇ|ㅂㅂ|ㄱㅅ)/u.test(lower))return null; // ㅋㅋ·ㅠㅠ·이모티콘만 있는 반응에는 답하지 않음
   const repeated=this.texts.get(roomId+'|'+user);if(repeated&&repeated.text===text&&now-repeated.time<60000)return null; // 같은 말 도배 방지
-  if(lastResponse&&now-lastResponse<(settings?.responseGap??3)*1000)return null; // 방금 다른 답이 나갔으면 겹치지 않게
   const called=callsBot(lower,names),session=this.inSession(roomId,user,now);
+  // 방금 다른 답이 나갔으면 겹치지 않게 건너뜁니다. 단, 봇을 부르거나 이어 말하는 중이면 대기열로 보내 반드시 대답합니다.
+  if(!called&&!session&&lastResponse&&now-lastResponse<(settings?.responseGap??3)*1000)return null;
   if(/^@\S+/u.test(text)&&!called)return null; // 다른 사람을 지목한 말
   const service=naturalRequest(text,{isRegion,now}),c=cues(text);
   const social=c.bye||c.thanks||c.identity||c.help||c.howAreYou||(c.greeting&&[...text].length<=30);
@@ -215,7 +247,7 @@ export class Conversation{
   const trigger=called?'call':session?'session':service?'service':social?'social':opener?'opener':guess?'guess':mode==='all'?'all':null;
   if(!trigger)return null;
   if(mode==='call'&&!opener&&trigger!=='call'&&trigger!=='session')return null;
-  if(!this.allow(roomId,user,now,{fast:trigger!=='guess'&&trigger!=='social'&&trigger!=='all',talk}))return null;
+  if(!this.allow(roomId,user,now,{fast:trigger!=='guess'&&trigger!=='social'&&trigger!=='all',talk,call:trigger==='call'||trigger==='session'}))return null;
   const wantsService=!!service&&(mode==='auto'||mode==='all'||called||session||!!opener);
   return {kind:wantsService?'service':'chat',request:wantsService?service:null,text,trigger,
    // 방 전체에 질문한 뒤에도 청취자끼리 나누는 말은 AI가 SKIP으로 건너뛸 수 있습니다.

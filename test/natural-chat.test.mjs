@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {Store,Engine,defaults,validateSettings} from '../core.mjs';
 import {Outbox} from '../outbox.mjs';
-import {naturalRequest,callsBot,botNames,cues,smallTalk,Conversation,fallbackChat,talkOf} from '../converse.mjs';
+import {naturalRequest,callsBot,botNames,cues,smallTalk,Conversation,fallbackChat,talkOf,SPEAKER_MS} from '../converse.mjs';
 import {AIChat,fitChat,firstSentence} from '../ai-chat.mjs';
 import {Lifestyle,assistantRequest} from '../lifestyle.mjs';
 import {parseWeatherQuery} from '../weather-periods.mjs';
@@ -85,8 +85,8 @@ test('one listener or one room cannot flood the chat and repeated text is ignore
  conversation.record('r','u1',now,'반가워요');now+=61000;assert.ok(plan('반가워요'.concat('요')));
  conversation.record('r','u1',now,'같은 말');now+=10000;assert.equal(plan('같은 말'),null);   // 1분 안의 똑같은 말
  const busy=new Conversation({int:a=>a});let t=FRIDAY;
- for(let i=0;i<12;i++){busy.record('r','u1',t,'말'+i);t+=9000;}
- assert.equal(busy.plan({roomId:'r',event:talkEvent('안녕하세요'),settings:settings(),now:t,isRegion}),null); // 5분에 12번까지
+ for(let i=0;i<20;i++){busy.record('r','u1',t,'말'+i);t+=9000;}
+ assert.equal(busy.plan({roomId:'r',event:talkEvent('안녕하세요'),settings:settings(),now:t,isRegion}),null); // 봇과 이어 말하는 중이어도 5분에 20번까지
  const room=new Conversation({int:a=>a});t=FRIDAY;
  for(let i=0;i<30;i++){room.record('r','u'+i,t,'말'+i);t+=1000;}
  assert.equal(room.plan({roomId:'r',event:talkEvent('안녕하세요','new'),settings:settings(),now:t,isRegion}),null); // 방 전체 5분에 30번까지
@@ -406,13 +406,13 @@ test('DJ-all setting defaults on, validates, fills old rooms and shows in the se
 });
 
 // ───── 수다 정도(chatTalk): 조용히(기본) · 보통 · 활발 ─────
-test('수다 정도 기본값은 조용히이고, 잘못된 값은 거절하며, 옛 방도 조용히로 채워집니다', () => {
- assert.equal(defaults().chatTalk, 'quiet');
+test('수다 정도 기본값은 보통이고, 잘못된 값은 거절하며, 옛 방도 보통으로 채워집니다', () => {
+ assert.equal(defaults().chatTalk, 'normal');
  assert.throws(() => validateSettings({ ...defaults(), chatTalk: 'loud' }), /수다 정도/);
  for (const value of ['quiet', 'normal', 'lively']) assert.equal(validateSettings({ ...defaults(), chatTalk: value }).chatTalk, value);
  const store = new Store(); store.create('old', '옛 방송');
  store.db.prepare('UPDATE rooms SET data=? WHERE id=?').run(JSON.stringify((() => { const r = store.load('old'); delete r.settings.chatTalk; return r; })()), 'old');
- assert.equal(store.load('old').settings.chatTalk, 'quiet', '이미 쓰던 방도 서버를 다시 시작하면 조용히');
+ assert.equal(store.load('old').settings.chatTalk, 'normal', '이미 쓰던 방도 서버를 다시 시작하면 보통');
 });
 
 test('조용히: 모든 채팅 모드여도 평범한 말·혼잣말·감정 표현에는 끼어들지 않고, 부르거나 인사·질문에만 대답합니다', () => {
@@ -428,21 +428,21 @@ test('조용히: 모든 채팅 모드여도 평범한 말·혼잣말·감정 표
  for (const talk of ['normal', 'lively']) assert.equal(plan('오늘 저는 공원에서 산책을 했어요', { chatTalk: talk }, 'x' + talk).trigger, 'all', talk);
 });
 
-test('조용히: 한 사람에게는 30초에 한 번(호출·서비스는 15초), 5분에 3번까지, 방 전체로는 5분에 8번까지만 대답합니다', () => {
+test('조용히: 한 사람에게는 30초에 한 번, 5분에 3번까지, 방 전체로는 5분에 8번까지만 대답하지만, 봇을 부르면 3초 만에도 대답합니다', () => {
  const run = talk => { const conversation = new Conversation({ int: a => a }); let now = FRIDAY;
   const ask = (message, user = 'u1') => conversation.plan({ roomId: 'r', event: { user: { id: user, nickname: '민수' }, message }, settings: settings({ chatMode: 'auto', chatTalk: talk }), now, isRegion: () => false });
   return { conversation, ask, tick: ms => { now += ms; }, now: () => now }; };
  const quiet = run('quiet');
- quiet.conversation.record('r', 'u1', quiet.now(), '안녕하세요');
+ quiet.conversation.record('r', 'u1', quiet.now(), '안녕하세요', { open: false }); // 이어 말하기가 아닌 경우의 한도
  quiet.tick(10000); assert.equal(quiet.ask('고마워요'), null, '10초 뒤: 인사류는 30초가 지나야 함');
  quiet.tick(21000); assert.ok(quiet.ask('고마워요'), '31초 뒤에는 대답');
  const call = run('quiet'); call.conversation.record('r', 'u1', call.now(), '메이트야 안녕');
- call.tick(10000); assert.equal(call.ask('메이트야 뭐해'), null, '10초 뒤: 호출도 15초가 지나야 함'); call.tick(6000); assert.ok(call.ask('메이트야 뭐해'), '16초 뒤에는 호출에 대답');
+ call.tick(2000); assert.equal(call.ask('메이트야 뭐해'), null, '2초 뒤: 도배 방지로 3초는 기다림'); call.tick(2000); assert.ok(call.ask('메이트야 뭐해'), '4초 뒤에는 호출에 바로 대답');
  // 5분에 3번
- const burst = run('quiet'); for (let i = 0; i < 3; i++) { burst.conversation.record('r', 'u1', burst.now(), '안녕' + i); burst.tick(31000); }
+ const burst = run('quiet'); for (let i = 0; i < 3; i++) { burst.conversation.record('r', 'u1', burst.now(), '안녕' + i, { open: false }); burst.tick(31000); }
  assert.equal(burst.ask('안녕하세요'), null, '5분 안에 같은 사람에게 3번 대답한 뒤에는 대답 안 함');
  // 방 전체 8번
- const room = run('quiet'); for (let i = 0; i < 8; i++) room.conversation.record('r', 'user' + i, room.now(), '안녕');
+ const room = run('quiet'); for (let i = 0; i < 8; i++) room.conversation.record('r', 'user' + i, room.now(), '안녕', { open: false });
  room.tick(40000); assert.equal(room.ask('안녕하세요', 'someone-new'), null, '방 전체로 5분에 8번이 넘으면 새 사람에게도 대답 안 함');
  // 활발은 예전 한도(8초·12번·30번)를 그대로 씁니다.
  const lively = run('lively'); lively.conversation.record('r', 'u1', lively.now(), '안녕'); lively.tick(9000); assert.ok(lively.ask('고마워요'));
@@ -494,4 +494,38 @@ test('설정 화면에 수다 정도 선택칸이 있고 현재 값이 선택되
  const ui = createExtraUI({ card: (title, body) => body, toggle: (key, label) => `[toggle:${key}]`, field: () => '', saveButton: () => '', table: () => '', empty: () => '', esc: v => String(v ?? '') });
  for (const talk of ['quiet', 'normal', 'lively']) { const html = ui.autoChat({ ...defaults(), chatTalk: talk }); assert.match(html, new RegExp(`<option value="${talk}" selected>`)); assert.equal((html.match(/<option value="(quiet|normal|lively)" selected>/g) || []).length, 1); assert.match(html, /data-field="chatTalk"/); }
  assert.match(ui.autoChat({ ...defaults() }), /수다 정도/);
+});
+
+test('봇을 부르면 방금 다른 답이 나갔어도, 5분에 여러 번이어도 대답합니다', () => {
+ const conversation = new Conversation({ int: a => a }); let now = FRIDAY;
+ const ask = (message, extra = {}) => conversation.plan({ roomId: 'r', event: { user: { id: 'u1', nickname: '민수' }, message }, settings: settings({ chatMode: 'auto', chatTalk: 'quiet' }), now, isRegion: () => false, lastResponse: now - 1000, ...extra });
+ for (let i = 0; i < 10; i++) { const plan = ask('메이트야 질문 ' + i); assert.ok(plan, i + '번째 호출'); assert.equal(plan.trigger, 'call'); conversation.record('r', 'u1', now, '메이트야 질문 ' + i, { sessionMs: 60000 }); now += 4000; }
+});
+
+test('옛 기본값(조용히·먼저 말 걸기 끔)인 방은 한 번만 보통·먼저 말 걸기 켬으로 바뀌고, 그 뒤 DJ 선택은 유지됩니다', () => {
+ const store = new Store(); store.create('old', '옛 방송');
+ store.db.prepare('UPDATE rooms SET data=? WHERE id=?').run(JSON.stringify((() => { const r = store.load('old'); Object.assign(r.settings, { chatTalk: 'quiet', chatOpenerEnabled: false, chatOpenerMinutes: 5 }); delete r.settings.chatLivelyApplied; return r; })()), 'old');
+ let s = store.load('old').settings;
+ assert.equal(s.chatTalk, 'normal'); assert.equal(s.chatOpenerEnabled, true); assert.equal(s.chatOpenerMinutes, 3);
+ store.transaction('old', r => { Object.assign(r.settings, store.load('old').settings, { chatTalk: 'quiet', chatOpenerEnabled: false }); });
+ s = store.load('old').settings;
+ assert.equal(s.chatTalk, 'quiet', 'DJ가 다시 고른 조용히는 유지'); assert.equal(s.chatOpenerEnabled, false);
+});
+
+test('먼저 말 걸기는 방 전체와, 최근 채팅한 청취자를 이름으로 부르는 말을 번갈아 합니다', () => {
+ const conversation = new Conversation({ int: a => a }); let now = FRIDAY;
+ const room = { id: 'dj', live: true, settings: { chatOpenerEnabled: true, chatOpenerMinutes: 2, chatMode: 'all', quiet: false } };
+ conversation.noteSpeaker('dj', 'dj', 'DJ', now);
+ conversation.noteSpeaker('dj', 'a', '하늘', now);
+ conversation.noteSpeaker('dj', 'b', '바다', now, { talked: true });
+ conversation.noteActivity('dj', now);
+ now += 120000; const first = conversation.takeOpener(room, now);
+ assert.match(first, /^바다님/, '봇과 대화한 사람을 먼저 부름');
+ now += 120000; const second = conversation.takeOpener(room, now);
+ assert.doesNotMatch(second, /하늘|바다/, '그다음은 방 전체에');
+ now += 120000; const third = conversation.takeOpener(room, now);
+ assert.match(third, /^하늘님/, '바로 전에 부른 사람은 건너뜀');
+ assert.ok(![first, third].some(text => text.startsWith('DJ님')), 'DJ 본인은 이름으로 부르지 않음');
+ now += SPEAKER_MS + 400000; conversation.takeOpener(room, now); const late = conversation.takeOpener(room, now + 120000);
+ assert.ok(!/하늘님|바다님/.test(late || ''), '15분이 지난 청취자는 부르지 않음');
 });
