@@ -78,3 +78,14 @@ test('일치하는 청취자가 없으면 연결하지 않습니다', () => {
   assert.match(f.say('!계정연결 존재안함 @x1', { dj: true }).text, /일치하는 청취자가 없습니다/);
   assert.equal(f.store.logs('a').filter(l => l.type === 'identity-alias').length, 0);
 });
+
+test('닉네임 없이 !계정연결 @아이디만 치면 따라 칠 문장을 알려 주고, 이미 연결된 아이디면 누구인지 알려 줍니다', () => {
+  const f = setup();
+  const hint = f.say('!계정연결 @nrnyrzj', { dj: true }).text;
+  assert.match(hint, /닉네임을 앞에 써 주세요 → !계정연결 닉네임 @nrnyrzj \(예: !계정연결 콰앙 @nrnyrzj\)/);
+  assert.ok(hint.length <= 200);
+  assert.equal(Object.values(f.store.load('a').users).some(u => u.accountAlias), false, '아무에게도 연결하지 않음');
+  f.say('!계정연결 나 @nrnyrzj', { dj: true });
+  assert.match(f.say('!계정연결 @NRNYRZJ', { dj: true }).text, /@NRNYRZJ는 이미 나님에게 연결돼 있어요/);
+  assert.match(f.say('!계정연결 @', { dj: true }).text, /사용법: !계정연결 닉네임 @스푼아이디/);
+});
