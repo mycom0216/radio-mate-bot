@@ -1,6 +1,6 @@
 import {defaultQuizQuestions} from './quiz.mjs';
-import {calmMigration} from './chat-level.mjs';
-export function extraDefaults(){return {botNameTag:false,chatRaceEnabled:true,chatRaceNotices:true,chatRaceRoulette:true,hitRunEnabled:false,hitRunMinutes:3,affinityNotices:true,listenRewards:true,listenMinutes:5,listenTickets:1,listenDailyCap:100,rps:false,dice:false,numberGuess:false,quiz:false,autoQuizEnabled:false,autoQuizMinutes:10,quizExp:50,quizTickets:1,quizExpChance:50,quizMinutes:30,quizQuestions:defaultQuizQuestions(),autoReplies:[],autoChatEnabled:false,autoChatMode:'sequential',autoChatMinutes:10,autoChatMessages:['방송에 오신 여러분, 반갑습니다! 명령어는 !도움말로 확인하세요.'],chatMode:'auto',chatTalk:'quiet',chatAllApplied:true,chatDjCall:true,chatDjAll:true,chatName:'메이트',chatPersona:'',chatOpenerEnabled:true,chatOpenerMinutes:10,chatOpenerJoin:false,chatLivelyApplied:true,chatCalmApplied:true};}
+import {calmMigration,openerJoinMigration} from './chat-level.mjs';
+export function extraDefaults(){return {botNameTag:false,chatRaceEnabled:true,chatRaceNotices:true,chatRaceRoulette:true,hitRunEnabled:false,hitRunMinutes:3,affinityNotices:true,listenRewards:true,listenMinutes:5,listenTickets:1,listenDailyCap:100,rps:false,dice:false,numberGuess:false,quiz:false,autoQuizEnabled:false,autoQuizMinutes:10,quizExp:50,quizTickets:1,quizExpChance:50,quizMinutes:30,quizQuestions:defaultQuizQuestions(),autoReplies:[],autoChatEnabled:false,autoChatMode:'sequential',autoChatMinutes:10,autoChatMessages:['방송에 오신 여러분, 반갑습니다! 명령어는 !도움말로 확인하세요.'],chatMode:'auto',chatTalk:'quiet',chatAllApplied:true,chatDjCall:true,chatDjAll:true,chatName:'메이트',chatPersona:'',chatOpenerEnabled:true,chatOpenerMinutes:10,chatOpenerJoin:true,chatLivelyApplied:true,chatCalmApplied:true,chatJoinApplied:true};}
 export function normalizeExtras(settings){
   // 이 기능이 생기기 전에 저장된 방은 한 번만 '모든 채팅에 대답'으로 바꿉니다. (이후에 DJ가 고른 방식은 그대로 유지)
   if(settings.chatAllApplied===undefined){if(settings.chatMode===undefined||settings.chatMode==='auto')settings.chatMode='all';settings.chatAllApplied=true;}
@@ -10,6 +10,8 @@ export function normalizeExtras(settings){
   settings.chatLivelyApplied=true;
   // 봇이 너무 자주 말한다는 의견에 따라, 예전 기본값 그대로인 방은 한 번만 '조용' 단계로 바꿉니다.
   calmMigration(settings);
+  // 아무도 봇에게 말을 안 걸어도 봇이 먼저 말 걸도록 (한 번만)
+  openerJoinMigration(settings);
   const d=extraDefaults();for(const [key,value]of Object.entries(d))if(settings[key]===undefined)settings[key]=value;return settings;}
 export function validateExtras(s){
   normalizeExtras(s);
