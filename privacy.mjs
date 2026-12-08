@@ -1,6 +1,7 @@
 import {touchQueue} from './song-queue.mjs';
 import {removeUserStories} from './stories.mjs';
 import {forgetChatter} from './raffle.mjs';
+import {forgetHitRun} from './hit-run.mjs';
 import {unlinkSync} from 'node:fs';
 import {join} from 'node:path';
 function removeFile(dir,id){if(!/^[a-f0-9-]{36}$/.test(id))throw Error('잘못된 파일 ID');try{unlinkSync(join(dir,id));}catch(e){if(e.code!=='ENOENT')throw e;}}
@@ -18,6 +19,7 @@ export function deleteListener(store,room,user){
     if(r.visits)delete r.visits[user];
     removeUserStories(r,user);
     forgetChatter(r,user);
+    forgetHitRun(r,user);
     if(r.poll?.votes&&Object.hasOwn(r.poll.votes,user)){const index=r.poll.votes[user];if(r.poll.options[index])r.poll.options[index].votes=Math.max(0,r.poll.options[index].votes-1);delete r.poll.votes[user];}
     if(r.report?.donors)delete r.report.donors[user];
     if(r.battle?.participants)delete r.battle.participants[user];
