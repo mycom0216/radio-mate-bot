@@ -2,16 +2,16 @@
 // 단계마다 대답 방식(chatMode)·수다 정도(chatTalk)·먼저 말 걸기(chatOpener*)를 한꺼번에 바꿉니다.
 export const CHAT_LEVELS={
   끄기:{chatMode:'off',chatTalk:'quiet',chatOpenerEnabled:false,chatOpenerMinutes:10,chatOpenerJoin:false},
-  조용:{chatMode:'auto',chatTalk:'quiet',chatOpenerEnabled:true,chatOpenerMinutes:10,chatOpenerJoin:false},
-  보통:{chatMode:'all',chatTalk:'normal',chatOpenerEnabled:true,chatOpenerMinutes:5,chatOpenerJoin:false},
+  조용:{chatMode:'auto',chatTalk:'quiet',chatOpenerEnabled:true,chatOpenerMinutes:10,chatOpenerJoin:true},
+  보통:{chatMode:'all',chatTalk:'normal',chatOpenerEnabled:true,chatOpenerMinutes:5,chatOpenerJoin:true},
   활발:{chatMode:'all',chatTalk:'lively',chatOpenerEnabled:true,chatOpenerMinutes:3,chatOpenerJoin:true},
 };
 const ALIASES={off:'끄기',꺼:'끄기',끔:'끄기',조용히:'조용',적게:'조용',quiet:'조용',normal:'보통',많이:'활발',lively:'활발'};
 export const LEVEL_TEXT={
   끄기:'명령어에만 대답하고 먼저 말 걸지 않아요',
-  조용:'부르거나 인사·질문할 때만 짧게 대답하고, 채팅이 10분 조용할 때만 먼저 말 걸어요',
-  보통:'평범한 말에도 가끔 대답하고, 채팅이 5분 조용하면 먼저 말 걸어요',
-  활발:'자주 대답하고, 3분마다 먼저 말 걸거나 대화에 끼어들어요',
+  조용:'부르거나 인사·질문할 때만 짧게 대답하고, 아무도 봇에게 말을 안 걸어도 10분마다 먼저 말 걸어요',
+  보통:'평범한 말에도 가끔 대답하고, 아무도 봇에게 말을 안 걸어도 5분마다 먼저 말 걸어요',
+  활발:'자주 대답하고, 3분마다 먼저 말 걸어요',
 };
 
 export function parseLevel(arg){
@@ -36,8 +36,17 @@ export function applyLevel(s,level){Object.assign(s,CHAT_LEVELS[level]);return s
 export function calmMigration(s){
   if(s.chatCalmApplied!==undefined)return s;
   const oldDefault=(s.chatMode===undefined||s.chatMode==='all')&&(s.chatTalk===undefined||s.chatTalk==='normal')&&(s.chatOpenerMinutes===undefined||s.chatOpenerMinutes===3);
-  if(oldDefault){s.chatMode='auto';s.chatTalk='quiet';s.chatOpenerMinutes=10;s.chatOpenerJoin=false;}
+  if(oldDefault){s.chatMode='auto';s.chatTalk='quiet';s.chatOpenerMinutes=10;s.chatOpenerJoin=true;}
   else s.chatOpenerJoin??=true;
   s.chatCalmApplied=true;
+  return s;
+}
+
+// 한 번만: 청취자나 DJ가 봇에게 말을 안 걸어도 봇이 먼저 말 걸도록, 먼저 말 걸기가 켜진 방은 '채팅 중에도 말 걸기'를 켭니다.
+// (조용 단계로 바꿀 때 잠깐 꺼 두었던 것을 되돌림. 먼저 말 걸기를 끈 방은 그대로)
+export function openerJoinMigration(s){
+  if(s.chatJoinApplied!==undefined)return s;
+  if(s.chatOpenerEnabled!==false)s.chatOpenerJoin=true;
+  s.chatJoinApplied=true;
   return s;
 }
