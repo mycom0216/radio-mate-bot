@@ -60,12 +60,12 @@ test('a queued question is cancelled if someone speaks before it is sent',async 
  assert.equal(spoon.outbox.list('dj')[0].status,'cancelled');
 });
 
-test('opener settings are off for older rooms and accept a bounded idle interval',()=>{
+test('opener settings default to on every 3 minutes and accept a bounded idle interval',()=>{
  const settings=defaults();
  delete settings.chatOpenerEnabled;
  delete settings.chatOpenerMinutes;
  validateSettings(settings);
- assert.equal(settings.chatOpenerEnabled,false);
- assert.equal(settings.chatOpenerMinutes,5);
+ assert.equal(settings.chatOpenerEnabled,true);
+ assert.equal(settings.chatOpenerMinutes,3);
  assert.throws(()=>validateSettings({...settings,chatOpenerMinutes:1}),/2~30/);
 });

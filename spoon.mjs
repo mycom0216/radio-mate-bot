@@ -144,6 +144,7 @@ export class Spoon {
               if(!banned){
                 const fromDj=data.isDj===true||String(data.user.id)===String(room);
                 if(cfg.chatOpenerEnabled&&(!fromDj||!this.engine.isBotEcho(room,data.message,Date.now())))this.engine.conversation.noteActivity(room,Date.now());
+                if(!fromDj)this.engine.conversation.noteSpeaker(room,data.user.id,data.user.nickname,Date.now());
                 const chat={...data,id:createHash('sha256').update(f.id||`${data.sentTime}:${data.user.id}:${data.message}`).digest('hex'),delivery:true};
                 this.donationVoice.chat(room,chat);
                 this.engine.noteSeen(room,data.user);await this.runChatEvent(room,chat);
