@@ -73,3 +73,21 @@ test('조용 단계여도 "봇아"·"챗봇"·"bot"처럼 봇에게 직접 말�
   assert.equal(plan('로봇 청소기 샀어요', 'x1'), null, '로봇 얘기에는 끼어들지 않음');
   assert.equal(plan('오늘 저는 공원에서 산책했어요', 'x2'), null, '평범한 말에는 끼어들지 않음');
 });
+
+test('관리 화면 봇 수다 버튼: 지금 단계를 강조하고, 누르면 그 단계 값으로 바로 저장됩니다', async () => {
+  const { chatLevelButtons, applyLevel: apply } = await import('../public/chat-levels.mjs');
+  const html = chatLevelButtons(defaults());
+  for (const level of ['끄기', '조용', '보통', '활발']) assert.match(html, new RegExp(`data-chat-level="${level}"`));
+  assert.match(html, /data-chat-level="조용" aria-pressed="true" class="primary"[^>]*>조용히</);
+  assert.match(html, /봇 수다 · 지금 조용히/);
+  assert.match(chatLevelButtons({ ...defaults(), chatMode: 'call' }), /지금 직접 설정/);
+  const off = validateSettings(apply(structuredClone(defaults()), '끄기'));
+  assert.equal(currentLevel(off), '끄기');
+  assert.equal(currentLevel(validateSettings(apply(off, '조용'))), '조용', '끈 뒤 다시 조용히로 켜기');
+  const { readFileSync } = await import('node:fs');
+  const app = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8'), extra = readFileSync(new URL('../public/extra-ui.mjs', import.meta.url), 'utf8'), server = readFileSync(new URL('../server.mjs', import.meta.url), 'utf8');
+  assert.match(app, /\$\{chatLevelButtons\(s\)\}<div class="line"><strong>낚시 게임/, '대시보드 빠른 설정에 버튼');
+  assert.match(app, /b\.dataset\.chatLevel/);
+  assert.match(extra, /\$\{chatLevelButtons\(s\)\}/, '대화 설정 화면에도 버튼');
+  assert.match(server, /'\/chat-levels\.mjs':'chat-levels\.mjs'/);
+});
