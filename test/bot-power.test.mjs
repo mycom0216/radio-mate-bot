@@ -18,7 +18,8 @@ function setup() {
 }
 
 test('봇 켜기·끄기 명령 형태를 알아듣습니다', () => {
-  for (const t of ['!봇끄기', '!봇 끄기', '!봇 off', '!봇꺼', '! 봇 OFF']) assert.equal(botPowerCommand(t), 'off', t);
+  for (const t of ['!봇끄기', '!봇 끄기', '!봇 off', '!봇꺼', '! 봇 OFF', '!강퇴', '!봇강퇴', '!봇 나가']) assert.equal(botPowerCommand(t), 'off', t);
+  assert.equal(botPowerCommand('!강퇴 닉네임'), null, '뒤에 대상이 있으면 봇 끄기가 아님');
   for (const t of ['!봇켜기', '!봇 켜기', '!봇 on', '!봇켜']) assert.equal(botPowerCommand(t), 'on', t);
   for (const t of ['!봇호출', '!봇', '봇끄기', '!봇끄기 지금']) assert.equal(botPowerCommand(t), null, t);
 });
@@ -53,4 +54,13 @@ test('예전에 저장된 방도 봇 켜짐으로 읽고, 설정 저장 검사�
   const r = f.room(); delete r.settings.botOff;
   f.store.db.prepare('UPDATE rooms SET data=? WHERE id=?').run(JSON.stringify(r), 'a');
   assert.equal(f.room().settings.botOff, false);
+});
+
+test('DJ가 !강퇴라고 하면 봇이 꺼지고, !봇켜기로 돌아옵니다', () => {
+  const f = setup();
+  assert.match(f.say('!강퇴').text, /DJ 전용/);
+  assert.match(f.say('!강퇴', { dj: true }).text, /봇을 껐어요/);
+  assert.equal(f.room().settings.botOff, true);
+  assert.equal(f.say('!내정보').text, null);
+  assert.match(f.say('!봇켜기', { dj: true }).text, /다시 켰어요/);
 });
