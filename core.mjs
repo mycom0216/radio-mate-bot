@@ -859,8 +859,8 @@ ${top===0?'참여한 사람이 없어요.':winners.length>1?`동점: ${winners.m
     }
     if(cmd==='아이템'&&bits[0]==='상점'&&!s.items.some(i=>i.enabled))return answer('판매 중인 아이템이 없습니다.');
     if(cmd==='아이템'&&bits[0]==='상점')return answer(chatPage('아이템 상점',[
-      '구매: !구매 ID/번호/이름 · 사용: !아이템 사용 ID (20분)',
-      ...s.items.flatMap((i,index)=>i.enabled?[`${index+1}. ${i.name.slice(0,28)} (${i.id}) ${n(i.price)} PT${i.stock===0?' · 품절':''}`]:[])
+      '구매: !구매 번호 또는 이름 · 사용: !아이템 사용 번호 (20분)',
+      ...s.items.flatMap((i,index)=>i.enabled?[`${index+1}. ${i.name.slice(0,28)} ${n(i.price)} PT${i.stock===0?' · 품절':''}`]:[])
     ],bits.slice(1).join(' '),'아이템 상점','판매 중인 아이템이 없습니다.'));
     if(!u&&(cmd==='내정보'||cmd==='애청지수'||cmd==='킵'||cmd==='아이템'&&bits[0]==='구매'||cmd==='정답'&&r.autoQuizRound||dj)){
       u=freshUser(e.user.id,e.user.nickname||'청취자',dates(now).month);r.users[u.id]=u;this.reset(r);if(interactionKey)u[interactionKey]=now;else u.lastCommand=now;
@@ -973,17 +973,20 @@ ${top===0?'참여한 사람이 없어요.':winners.length>1?`동점: ${winners.m
       const expiry='유효: '+keepExpiryLabel(now);
       return answer(chatPage('보유 킵',u.keeps.length?[expiry,...groupKeeps(u.keeps).map((k,i)=>`${i+1}. ${k.name} ×${k.count}`)]:[],arg,cmd,`${expiry}\n보관 중인 킵이 없습니다.`));
     }
-    if(cmd==='가방')return answer(s.items.map(i=>`${i.id}: ${i.name} ×${u.bag[i.id]||0}`).join('\n'));
+    if(cmd==='가방')return answer(s.items.map((i,index)=>`${index+1}. ${i.name} ×${u.bag[i.id]||0}`).join('\n'));
     if(cmd==='버프')return answer(s.items.filter(i=>(u.buffs[i.id]||0)>now).map(i=>`${i.name}: ${Math.ceil((u.buffs[i.id]-now)/60000)}분 남음${u.buffPaused?.[i.id]!==undefined?' (일시정지)':''}`).join('\n')||'적용 중인 효과가 없습니다.');
     if(cmd==='아이템'){
       const action=bits[0],selector=keepName(bits.slice(1).join(' '));
-      const matches=s.items.filter((i,index)=>i.id.toLowerCase()===selector.toLowerCase()||String(index+1)===selector||keepName(i.name)===selector);
-      if(matches.length!==1)fail('아이템을 하나만 정확히 지정하세요. 예: !구매 rare / !아이템 구매 1 / !아이템 사용 exp');
-      const item=matches[0];
+      // 상점에 보이는 번호(1, 2, 3)나 아이템 이름으로 고릅니다. 이름은 띄어쓰기·대소문자를 무시하고, 한 개만 맞으면 일부만 써도 됩니다(예: !구매 희귀).
+      const squeeze=value=>keepName(value).replace(/\s+/gu,'').toLowerCase(),wanted=squeeze(selector);
+      let matches=/^[1-9]\d*$/.test(selector)?s.items.filter((i,index)=>String(index+1)===selector):s.items.filter(i=>wanted&&squeeze(i.name)===wanted);
+      if(!matches.length&&wanted&&!/^[1-9]\d*$/.test(selector))matches=s.items.filter(i=>squeeze(i.name).includes(wanted));
+      if(matches.length!==1)fail('아이템을 하나만 정확히 지정하세요. 예: !구매 1 / !구매 희귀 물고기 확률 UP / !아이템 사용 2 · 목록: !아이템 상점');
+      const item=matches[0],itemNo=s.items.indexOf(item)+1;
       if(action==='구매'){
         if(!item.enabled)fail('판매 중지 상품입니다.');if(item.stock===0)fail('품절 상품입니다.');if(u.pt<item.price)fail(`포인트가 부족합니다. 필요 ${n(item.price)} PT / 보유 ${n(u.pt)} PT`);
         if(!Number.isSafeInteger((u.bag[item.id]||0)+1))fail('아이템 보유량을 더 늘릴 수 없습니다.');
-        u.pt-=item.price;if(item.stock!==null&&item.stock!==undefined){item.stock--;r.settingsRevision=(r.settingsRevision||0)+1;}u.bag[item.id]=(u.bag[item.id]||0)+1;this.store.log(r.id,u.id,'purchase',{item:item.id,price:item.price},now);return answer(`${item.name} 구매 완료 · ${n(item.price)} PT 차감\n잔액 ${n(u.pt)} PT · 가방 ${u.bag[item.id]}개\n사용: !아이템 사용 ${item.id}`);
+        u.pt-=item.price;if(item.stock!==null&&item.stock!==undefined){item.stock--;r.settingsRevision=(r.settingsRevision||0)+1;}u.bag[item.id]=(u.bag[item.id]||0)+1;this.store.log(r.id,u.id,'purchase',{item:item.id,price:item.price},now);return answer(`${item.name} 구매 완료 · ${n(item.price)} PT 차감\n잔액 ${n(u.pt)} PT · 가방 ${u.bag[item.id]}개\n사용: !아이템 사용 ${itemNo}`);
       }
       if(action==='사용'){
         if(!(u.bag[item.id]>0))fail('보유 아이템이 없습니다.');if(item.id==='odd'?!s.odd:!s.fishing)fail('관련 게임이 꺼져 있습니다.');

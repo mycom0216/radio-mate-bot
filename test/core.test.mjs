@@ -168,9 +168,9 @@ test('automatic lottery respects ticket shortage, cooldown, invalid arguments an
 });
 test('cooldown prevents rewards, quiet stops games, shop spends only PT and extends buff',()=>{
   const f=setup();f.say('!내정보 생성');assert.equal(f.say('!낚시',{wait:1000}).text,null);assert.equal(f.user().exp,0);
-  f.mutate((r,u)=>{u.pt=100000;u.exp=300;});f.say('!아이템 구매 exp');assert.equal(f.user().pt,80000);assert.equal(f.user().exp,300);
-  f.say('!아이템 사용 exp');const until=f.user().buffs.exp;
-  f.say('!아이템 구매 exp');f.say('!아이템 사용 exp');assert.equal(f.user().buffs.exp,until+1200000);
+  f.mutate((r,u)=>{u.pt=100000;u.exp=300;});f.say('!아이템 구매 2');assert.equal(f.user().pt,80000);assert.equal(f.user().exp,300);
+  f.say('!아이템 사용 2');const until=f.user().buffs.exp;
+  f.say('!아이템 구매 2');f.say('!아이템 사용 2');assert.equal(f.user().buffs.exp,until+1200000);
   f.say('!조용 on',{dj:true});const before=f.user().exp;f.say('!낚시');assert.equal(f.user().exp,before);
 });
 test('rare buff selects above-rare pool 70 percent, golden roll automatically held by default',()=>{
@@ -185,8 +185,8 @@ test('invalid settings rejected; restore cannot change a different room',()=>{
 });
 test('shop stock is consumed atomically and sold-out purchase never deducts PT',()=>{
   const f=setup();f.say('!내정보 생성');f.mutate((r,u)=>{u.pt=100000;r.settings.items.find(i=>i.id==='exp').stock=1;});
-  f.say('!아이템 구매 exp');assert.equal(f.user().pt,80000);assert.equal(f.user().bag.exp,1);
-  assert.match(f.say('!아이템 구매 exp').text,/품절/);assert.equal(f.user().pt,80000);assert.equal(f.user().bag.exp,1);
+  f.say('!아이템 구매 2');assert.equal(f.user().pt,80000);assert.equal(f.user().bag.exp,1);
+  assert.match(f.say('!아이템 구매 2').text,/품절/);assert.equal(f.user().pt,80000);assert.equal(f.user().bag.exp,1);
 });
 test('SSE parser handles split CRLF, multiple data lines, heartbeats; token encryption authenticates',async()=>{
   const encoder=new TextEncoder(),chunks=[':heartbeat\r\n\r\nid:1\r\nevent:chat\r','\ndata:{"a":\r\ndata:1}\r\n\r\n'];
