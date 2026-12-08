@@ -1,5 +1,8 @@
 name: Verify
-on: [push, pull_request]
+# GitHub Actions 결제 한도 문제로 push·PR마다 자동 실행되면 실패(X)로 표시되어,
+# 필요할 때 Actions 탭에서 직접 실행(Run workflow)하도록 바꿨습니다. 테스트는 배포 전 로컬에서 npm test로 돌립니다.
+on:
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
