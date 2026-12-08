@@ -45,7 +45,7 @@ export function defaults() {
     betMin:100, betMax:50000, levelStep:10000,
     notice:'하트를 눌러주세요 ♥', welcome:'{name}님, 어서 오세요!',
     // donation은 기본 감사 인사입니다. donationReactions에는 {"10": "하트 💖"}처럼 금액별 문구를 저장합니다.
-    donation:'{name}님, {amount} 스푼 감사합니다!', donationReactions:{}, donationMenuTitle:'', bannedWords:[],
+    donation:'{name}님, {amount} 스푼 감사합니다!', donationReactions:{}, donationMenuTitle:'', regularSchedule:'', bannedWords:[],
     // 큰 후원 복권 전체 지급: 기본은 꺼짐. 켜면 후원 스푼이 기준 이상일 때 등록된 모든 청취자에게 복권을 지급합니다.
     donationTicketEnabled:false, donationTicketMin:100, donationTicketCount:1,
     // 복권 등수별 보상: 1등(3개 일치)은 EXP+PT, 2등(2개)은 EXP만, 3등(1개)은 PT만 줍니다. 값은 관리 화면에서 바꿀 수 있습니다.
@@ -126,6 +126,10 @@ export function validateSettings(s) {
   s.donationReactions??={};
   // 메뉴판 제목(비어 있으면 '후원 메뉴판')은 한 줄, 40자 이내입니다.
   s.donationMenuTitle??='';
+  // DJ 정규 방송 시간(예: 매주 월·수·금 밤 10시~12시) · 한 줄 100자 이내, 비어 있으면 미등록
+  s.regularSchedule??='';
+  if(typeof s.regularSchedule!=='string'||[...s.regularSchedule.trim()].length>100||/[\r\n]/.test(s.regularSchedule))throw Error('정규시간은 100자 이내 한 줄로 입력하세요.');
+  s.regularSchedule=s.regularSchedule.trim();
   if(typeof s.donationMenuTitle!=='string'||[...s.donationMenuTitle.trim()].length>40||/[\r\n]/.test(s.donationMenuTitle))throw Error('메뉴판 제목은 40자 이내 한 줄로 입력하세요.');
   s.donationMenuTitle=s.donationMenuTitle.trim();
   // 저장하거나 백업을 복원할 때도 채팅에서 등록할 때와 같은 개수, 금액, 문구 길이 제한을 확인합니다.
@@ -239,7 +243,7 @@ const pollText=poll=>`🗳 ${poll.options.map((o,i)=>`${i+1}.${o.text} ${o.votes
 const freshUser=(id,name,month)=>({id,name,month,exp:0,pt:0,tickets:0,attendance:'',daily:{day:'',fishExp:0,fishPt:0,oddPt:0,totalPt:0},bag:{},buffs:{},book:{},keeps:[],lastCommand:0});
 const n=x=>Number(x).toLocaleString('ko-KR');
 // 느낌표 뒤 첫 낱말이 이 목록에 있으면 진짜 명령어입니다. "!간호사"처럼 정답만 입력한 말과 구분하는 데 쓰며, 겹치면 명령어가 우선입니다.
-const KNOWN_COMMANDS=['채팅방','전국날씨','날씨','맛집','카페','채팅','대화','내정보','출석','낚시','홀','짝','홀짝','복권','랭킹','랭킹조회','애청랭킹','경험치랭킹','애청지수','애청온도','온도','라디오메이트','봇호출','랭크','랭크조회','랭킹등록','랭크등록','초이스','초이스조회','초이스안내','초이스등급','초이스기준','방송기록','신청곡','신청취소','신청곡취소','신청곡목록','현재곡','다음곡','이전곡','재생','멈춤','삭제','도감','아이템','가방','버프','킵','룰렛','가위바위보','묵찌빠','주사위','숫자맞히기','퀴즈','정답','보이스카드','운세','방송시간','출석랭킹','내순번','순번','투표','방송요약','스푼','도움말','공지','낚시정보'];
+const KNOWN_COMMANDS=['정규시간','채팅방','전국날씨','날씨','맛집','카페','채팅','대화','내정보','출석','낚시','홀','짝','홀짝','복권','랭킹','랭킹조회','애청랭킹','경험치랭킹','애청지수','애청온도','온도','라디오메이트','봇호출','랭크','랭크조회','랭킹등록','랭크등록','초이스','초이스조회','초이스안내','초이스등급','초이스기준','방송기록','신청곡','신청취소','신청곡취소','신청곡목록','현재곡','다음곡','이전곡','재생','멈춤','삭제','도감','아이템','가방','버프','킵','룰렛','가위바위보','묵찌빠','주사위','숫자맞히기','퀴즈','정답','보이스카드','운세','방송시간','출석랭킹','내순번','순번','투표','방송요약','스푼','도움말','공지','낚시정보'];
 // 여러 낱말로 된 명령도 퀴즈 정답보다 먼저 인식합니다.
 KNOWN_COMMANDS.push('메뉴판','전체','전체애청지수');
 // DJ 상태(자리비움·화장실 등)입니다. DJ가 '!화장실'처럼 바로가기로 정하고, 청취자가 같은 말을 입력하면 지금 상태를 알려 줍니다.
@@ -248,6 +252,8 @@ KNOWN_COMMANDS.push('상태','디제이상태','복귀',...Object.keys(DJ_STATUS
 // 웹 관리 화면에서 설정을 한 번 저장하기 전에도 기능이 정상 동작하게 합니다.
 const NEW_SETTING_KEYS=['donationDonorTicketEvery','djRankDaily','djRankDailyDate','djRankMonthly','djRankMonthlyMonth','djRankPrevMonthly','djRankPrevMonth','battleTargetSpoons','battleTeamGiftSpoons','screenCaptureMin','fishingWho','fishingLuck','donationTicketEnabled','donationTicketMin','donationTicketCount','donationExpEnabled','donationExpMin','donationExpPerSpoon','donationDonorTicketEnabled','donationDonorTicketMin','donationDonorTicketCount','lotteryFirstExp','lotteryFirstPt','lotterySecondExp','lotterySecondPt','lotteryThirdExp','lotteryThirdPt','battleEnabled','battleMinutes','battleGiftSpoons','battleFirstPt','battleFirstExp','battleSecondPt','battleSecondExp','battleThirdPt','battleThirdExp'];
 // '!봇끄기', '!봇 끄기', '!봇 off' → 'off' / '!봇켜기', '!봇 켜기', '!봇 on' → 'on' / 그 밖은 null
+// 명령어(!) 없이 "정규시간", "정규 시간 언제야?", "정규방송 시간 알려줘"처럼 물어봐도 정규시간을 알려 줍니다.
+export function asksRegularSchedule(text){const t=String(text||'').trim();return [...t].length<=25&&/^정규\s*(?:방송\s*)?시간\s*(?:이|은|좀)?\s*(?:언제\S*|몇\s*시\S*|알려\S*|뭐\S*)?\s*[?？!~.ㅎㅋ]*$/u.test(t);}
 export function botPowerCommand(text){const m=/^!\s*봇\s*(끄기|꺼|off|켜기|켜|on)\s*$/iu.exec(String(text||'').trim());return m?(/^(끄기|꺼|off)$/i.test(m[1])?'off':'on'):null;}
 const COMMAND_WORDS=new Set([...KNOWN_COMMANDS,'자동운영','자동퀴즈','복권초기화','복권지급','계정연결','대결','조용','봇','봇끄기','봇켜기','게임','구매','포기','취소']);
 // 0, 음수, 소수는 받지 않습니다. 컴퓨터가 정확하게 기억할 수 있는 양의 정수만 허용합니다.
@@ -476,6 +482,7 @@ export class Engine {
     // DJ 본인과 봇이 DJ 계정으로 보낸 답변(되돌아온 것)에는 기본적으로 끼어들지 않습니다. (봇 답변이 DJ 계정으로 되돌아오기 때문에, 막지 않으면 봇이 자기 말에 계속 대답할 수 있음)
     // 다만 DJ가 봇 이름을 직접 부른 짧은 말(예: "라메야 안녕")에는 대답합니다. (설정 chatDjCall, 기본 켜짐) 이미 처리한 이벤트도 다시 AI를 부르지 않습니다.
     // 설정 chatDjAll(DJ 본인의 모든 채팅에도 대답, 기본 켜짐)이면 이름을 부르지 않은 평범한 말에도 대답합니다. 둘 다 100자 이하의 짧은 말만 대상입니다.
+    if(asksRegularSchedule(text))return null; // 정규시간 질문은 AI 대신 등록된 정규시간으로 답합니다.
     const fromDj=event.isDj===true||String(user)===String(roomId);
     const opener=this.conversation.recentOpener(roomId,s,now);
     if(fromDj){
@@ -575,6 +582,7 @@ export class Engine {
       if(s.botOff)return {text:null,suppressed:'bot-off'};
       fail('DJ 전용 명령어입니다.');
     }
+    if(!text.startsWith('!')&&asksRegularSchedule(text)){r.lastResponse=now;return {text:this.regularScheduleReply(r,false)};}
     if(preparedLottery?.natural)return this.naturalCommand(r,e,now,preparedLottery);
     if(!text.startsWith('!')&&!request){
       if(e.isDj&&r.songDeletePrompt?.actor===e.user?.id){
@@ -847,6 +855,21 @@ ${top===0?'참여한 사람이 없어요.':winners.length>1?`동점: ${winners.m
       const end=r.live&&!rep.end?now:(rep.end||r.liveSession?.last||now),played=(r.songHistory||[]).filter(x=>x.completedAt>=rep.since).length;
       const top=Object.values(rep.donors).sort((a,b)=>b.spoons-a.spoons)[0];
       return answer(`📋 ${r.live?'이번':'지난'} 방송 ${minutesText((end-rep.since)/60000)} | 신청 ${rep.requests}곡 · 재생 ${played}곡 | 후원 ${rep.donations}건 · ${n(rep.spoons)}스푼${top?` | 최고 후원 ${top.name} ${n(top.spoons)}스푼`:''}`);
+    }
+    // !정규시간 → 정규 방송 시간 안내 / DJ: !정규시간 설정 매주 월·수·금 밤 10시 / !정규시간 지우기
+    if(cmd==='정규시간'){
+      const [action,...rest]=bits;
+      if(action==='설정'||action==='지우기'){
+        if(!dj)fail('정규시간 설정은 DJ 전용입니다.');
+        const value=action==='지우기'?'':rest.join(' ').trim();
+        if(action==='설정'&&!value)fail('사용법: !정규시간 설정 매주 월·수·금 밤 10시~12시');
+        if([...value].length>100)fail('정규시간은 100자 이내로 입력해 주세요.');
+        s.regularSchedule=value;r.settingsRevision=(r.settingsRevision||0)+1;
+        this.store.log(r.id,e.user.id,'regular-schedule',{set:!!value},now);
+        return answer(value?`정규시간을 등록했어요 📅 ${value}`:'정규시간을 지웠어요.');
+      }
+      if(arg)fail('사용법: !정규시간 (DJ: !정규시간 설정 시간 / !정규시간 지우기)');
+      return answer(this.regularScheduleReply(r,dj));
     }
     if(cmd==='방송시간'){if(arg)fail('사용법: !방송시간');return answer(this.broadcastTimeReply(r,now));}
     if(cmd==='출석랭킹'){
@@ -1252,6 +1275,11 @@ ${top===0?'참여한 사람이 없어요.':winners.length>1?`동점: ${winners.m
   }
   // !방송시간: 지금 방송 중인지, 이번 방송·오늘·이번 달 방송 시간을 알려 줍니다. 봇이 연결된 동안만 세는 참고용 값이며,
   // 오늘 값은 오늘(한국 시간) 시작한 방송만 더합니다(5분 미만 방송은 집계에서 제외).
+  regularScheduleReply(r,dj=false){
+    const value=typeof r.settings.regularSchedule==='string'?r.settings.regularSchedule.trim():'';
+    if(value)return `📅 정규 방송 시간: ${value}`;
+    return dj?'아직 정규시간을 등록하지 않았어요. !정규시간 설정 매주 월·수·금 밤 10시~12시 처럼 등록해 주세요.':'DJ가 아직 정규시간을 등록하지 않았어요.';
+  }
   broadcastTimeReply(r,now){
     const temp={liveStats:structuredClone(r.liveStats||{})},session=r.liveSession;
     if(session)this.addLiveMinutes(temp,session.start,session.open?now:session.last);
