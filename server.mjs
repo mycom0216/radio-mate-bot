@@ -38,7 +38,7 @@ import { dirname,join,resolve } from 'node:path';
 import { Store,Engine,defaults,validateSettings,stampDjRank,dates,LIMIT } from './core.mjs';
 import { Spoon,spoonRegion } from './spoon.mjs';
 import {buildDiagnostics} from './diagnostics.mjs';
-import {fetchSpoonBot,unifyBotName} from './bot-identity.mjs';
+import {fetchSpoonBot,adoptSpoonName} from './bot-identity.mjs';
 const ROOT=dirname(fileURLToPath(import.meta.url));
 const env={...process.env};env.PUBLIC_URL=(env.PUBLIC_URL||'http://localhost:4310').replace(/\/$/,'');
 const production=env.NODE_ENV==='production';env.PUBLIC_URL=publicOrigin(env.PUBLIC_URL,{production});spoonRegion(env);
@@ -60,24 +60,14 @@ const voiceRetention=Number(env.VOICE_RETENTION_DAYS||0);if(!Number.isSafeIntege
 const store=new Store(join(DATA,'studio.sqlite')),engine=new Engine(store,{region:spoonRegion(env),identityKey:env.TOKEN_KEY}),spoon=new Spoon(store,engine,env);
 const profileBridgeConfig=join(DATA,'profile-bridge.json');
 const profileBridge=new ProfileBridge(store,existsSync(profileBridgeConfig)?JSON.parse(readFileSync(profileBridgeConfig,'utf8')):null);
-// 봇 이름 통합: 스푼 봇 계정 닉네임이 곧 모든 방송의 봇 이름입니다. 10분마다 스푼 닉네임을 읽어 모든 방송에 맞춥니다.
-// (스푼 반영이 처리 중일 때는 건너뜀 · 반영에 실패하면 다음 확인 때 스푼 닉네임으로 되돌아감)
+// 봇 이름은 방송마다 따로입니다. 스푼에 보이는 닉네임은 봇 계정 하나라 모든 방송이 같고(예: 라봇이),
+// 기본 이름(메이트) 그대로인 방송은 한 번만 스푼 닉네임으로 맞춥니다. DJ가 다른 이름을 정하면 그 방송 채팅 앞에만 [이름]이 붙습니다.
 const spoonBot={name:'',photo:'',checked:0};
 async function refreshSpoonBot(){
-  if(!profileBridge.enabled||profileBridge.status('').busy)return;
-  try{Object.assign(spoonBot,await fetchSpoonBot(profileBridge.config.botId,{base:env.SPOON_USER_API}),{checked:Date.now()});unifyBotName(store,spoonBot.name);}catch{}
+  if(!profileBridge.enabled)return;
+  try{Object.assign(spoonBot,await fetchSpoonBot(profileBridge.config.botId,{base:env.SPOON_USER_API}),{checked:Date.now()});engine.spoonBotName=spoonBot.name;adoptSpoonName(store,spoonBot.name);}catch{}
 }
-// 봇 이름(·사진)을 바꾸면 스푼 봇 계정에 반영을 요청하고, 모든 방송의 봇 이름을 같이 바꿉니다.
-function renameBot(roomId,name,avatar=null){
-  if(!profileBridge.enabled)return {spoon:'off'};
-  try{profileBridge.enqueue(roomId,{name,avatar});}catch(error){return {spoon:'error',message:error.message};}
-  spoonBot.name=name;unifyBotName(store,name);return {spoon:'queued'};
-}
-if(profileBridge.enabled){
-  setTimeout(()=>void refreshSpoonBot(),3000).unref();setInterval(()=>void refreshSpoonBot(),600000).unref();
-  // 채팅 !봇이름 새이름 (DJ) → 스푼 닉네임과 모든 방송 이름도 함께
-  engine.onBotRename=(roomId,name)=>setImmediate(()=>{const result=renameBot(roomId,name);if(result.spoon==='error')console.warn('bot rename:',result.message);});
-}
+if(profileBridge.enabled){setTimeout(()=>void refreshSpoonBot(),3000).unref();setInterval(()=>void refreshSpoonBot(),600000).unref();}
 // 후원 순간 캡처를 서버에 보관할 폴더와 한도(환경변수로 조절): 기본 data/captures · 방마다 최근 30일 · 1000장 · 3GB
 spoon.captures.configure({dir:join(DATA,'captures'),maxFiles:Math.max(50,Math.min(100000,Number(env.CAPTURE_MAX_FILES)||1000)),retentionDays:Math.max(1,Math.min(3650,Number(env.CAPTURE_RETENTION_DAYS)||30)),maxBytes:Math.max(50*1024**2,(Number(env.CAPTURE_MAX_GB)||3)*1024**3)});
 const botCall=new BotCall(store,spoon);
@@ -390,11 +380,8 @@ const server=createServer(async(req,res)=>{
       }
       if(path==='/api/logout'){sessions.delete(sessionKey(req));if(sandbox?.has(roomId))sandbox.remove(roomId);res.setHeader('Set-Cookie','studio=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0');reply(res,200,{ok:true});return;}
       if(path==='/api/settings'){
-        const profile=b.botProfile===undefined?null:validateBotProfile(b.botProfile);const settings=validateSettings(profile?{...b.settings,chatName:profile.name}:b.settings);let oldName='';store.transaction(roomId,r=>{checkSettingsRevision(r,b.expectedRevision);store.backup(roomId);const old=r.settings;oldName=old.chatName;engine.syncBuffs(r);r.settings=settings;if(profile)r.botAvatar=profile.avatar;stampDjRank(old,settings);engine.syncBuffs(r);r.settingsRevision=(r.settingsRevision||0)+1;if(JSON.stringify([old.autoChatEnabled,old.autoChatMode,old.autoChatMinutes,old.autoChatMessages])!==JSON.stringify([settings.autoChatEnabled,settings.autoChatMode,settings.autoChatMinutes,settings.autoChatMessages]))delete r.autoChat;if(b.name)r.name=String(b.name).slice(0,50);store.log(roomId,'dj','settings-update',{});});
-        // 봇 이름이나 사진을 바꾸면 스푼 봇 계정과 모든 방송에 함께 반영합니다. (테스트 공간 제외)
-        const newPhoto=b.photoChanged===true&&profile?.avatar?profile.avatar:null;
-        const spoonResult=profile&&!isDemo(roomId)&&(profile.name!==oldName||newPhoto)?renameBot(roomId,profile.name,newPhoto):{};
-        reply(res,200,{ok:true,...spoonResult});return;
+        const profile=b.botProfile===undefined?null:validateBotProfile(b.botProfile);const settings=validateSettings(profile?{...b.settings,chatName:profile.name}:b.settings);let oldName='';store.transaction(roomId,r=>{checkSettingsRevision(r,b.expectedRevision);store.backup(roomId);const old=r.settings;oldName=old.chatName;if(profile&&profile.name!==oldName)settings.botNameTag=profile.name!==spoonBot.name;/* 스푼 닉네임과 다른 이름이면 이 방송 채팅 앞에 [이름] */engine.syncBuffs(r);r.settings=settings;if(profile)r.botAvatar=profile.avatar;stampDjRank(old,settings);engine.syncBuffs(r);r.settingsRevision=(r.settingsRevision||0)+1;if(JSON.stringify([old.autoChatEnabled,old.autoChatMode,old.autoChatMinutes,old.autoChatMessages])!==JSON.stringify([settings.autoChatEnabled,settings.autoChatMode,settings.autoChatMinutes,settings.autoChatMessages]))delete r.autoChat;if(b.name)r.name=String(b.name).slice(0,50);store.log(roomId,'dj','settings-update',{});});
+        reply(res,200,{ok:true});return;
       }
       if(path==='/api/test-like'){
         if(!isDemo(roomId))throw Error('로컬 테스트 모드에서만 사용할 수 있습니다.');

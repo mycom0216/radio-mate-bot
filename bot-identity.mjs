@@ -1,5 +1,5 @@
-// 봇 이름 통합: 스푼 봇 계정의 닉네임이 곧 모든 방송에서 봇을 부르는 이름입니다.
-// 스푼 공개 프로필(로그인 없이 읽을 수 있는 정보)만 읽고, 바꾸는 일은 운영 PC의 프로필 연결 확장이 합니다.
+// 스푼 봇 계정의 공개 프로필(로그인 없이 읽을 수 있는 닉네임·사진)을 읽어, 기본 이름 그대로인 방송의 봇 이름을 맞춥니다.
+// 봇 이름은 방송마다 따로이며, 스푼 닉네임 자체는 바꾸지 않습니다.
 import {parseBotName} from './bot-tag.mjs';
 
 export const SPOON_USER_API='https://kr-api.spooncast.net/users/';
@@ -15,14 +15,17 @@ export async function fetchSpoonBot(botId,{base=SPOON_USER_API,fetchImpl=fetch}=
 // 봇 이름 규칙(공백 없이 2~12자)에 맞으면 그 이름, 아니면 null
 export function usableBotName(name){try{return parseBotName(name);}catch{return null;}}
 
-// 모든 방송의 봇 이름을 같은 이름으로 맞추고, 바뀐 방송 수를 돌려줍니다.
-export function unifyBotName(store,name){
+// 기본 이름(메이트) 그대로인 방송만 한 번 스푼 닉네임으로 맞춥니다. DJ가 정한 이름은 그대로 둡니다. 바뀐 방송 수를 돌려줍니다.
+export const DEFAULT_BOT_NAME='메이트';
+export function adoptSpoonName(store,name){
   const value=usableBotName(name);if(!value)return 0;
   let changed=0;
   for(const id of store.ids()){
-    if(store.load(id)?.settings?.chatName===value)continue;
-    store.transaction(id,room=>{room.settings.chatName=value;room.settingsRevision=(room.settingsRevision||0)+1;});
-    changed++;
+    if(store.load(id)?.settings?.chatNameSpoonApplied)continue;
+    store.transaction(id,room=>{
+      if(room.settings.chatName===DEFAULT_BOT_NAME){room.settings.chatName=value;room.settings.botNameTag=false;changed++;}
+      room.settings.chatNameSpoonApplied=true;room.settingsRevision=(room.settingsRevision||0)+1;
+    });
   }
   return changed;
 }

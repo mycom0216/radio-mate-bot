@@ -29,6 +29,7 @@ import {chatPage} from './pagination.mjs';
 import {DJ_STATUS_PRESETS,DJ_STATUS_CLEAR,DJ_STATUS_MAX,setDjStatus,djStatusLine,djElapsed} from './dj-status.mjs';
 import {fortuneReply} from './fortune.mjs';
 import {shieldText,parseShield,applyShield,parseGift,giftPt} from './shield-gift.mjs';
+import {parseToneExample,addExample,addAvoid,listTone,removeExample,TONE_MAX,AVOID_MAX} from './tone-training.mjs';
 import {Outbox} from './outbox.mjs';
 import {LOTTERY_RANKS,drawLottery,lotteryPrize,lotteryRewardTable} from './lottery.mjs';
 import {playQuiz,plainQuizAnswer,activeQuizRound} from './quiz.mjs';
@@ -262,7 +263,7 @@ const n=x=>Number(x).toLocaleString('ko-KR');
 // 느낌표 뒤 첫 낱말이 이 목록에 있으면 진짜 명령어입니다. "!간호사"처럼 정답만 입력한 말과 구분하는 데 쓰며, 겹치면 명령어가 우선입니다.
 const KNOWN_COMMANDS=['봇상태','봇수다','봇이름','채팅순위','채팅랭킹','채팅왕','내채팅','칭찬','아재개그','끝말잇기','잇기','목표','추첨','뭐먹지','메뉴추천','밸런스','밸런스게임','사연','익명사연','타이머','휴방','방문','생일','다음방송','정규시간','채팅방','전국날씨','날씨','맛집','카페','채팅','대화','내정보','출석','낚시','홀','짝','홀짝','복권','랭킹','랭킹조회','애청랭킹','경험치랭킹','애청지수','애청온도','온도','라디오메이트','봇호출','랭크','랭크조회','랭킹등록','랭크등록','초이스','초이스조회','초이스안내','초이스등급','초이스기준','방송기록','신청곡','신청취소','신청곡취소','신청곡목록','현재곡','다음곡','이전곡','재생','멈춤','삭제','도감','아이템','가방','버프','킵','룰렛','가위바위보','묵찌빠','주사위','숫자맞히기','퀴즈','정답','보이스카드','운세','방송시간','출석랭킹','내순번','순번','투표','방송요약','스푼','도움말','공지','낚시정보'];
 // 여러 낱말로 된 명령도 퀴즈 정답보다 먼저 인식합니다.
-KNOWN_COMMANDS.push('메뉴판','전체','전체애청지수','실드','쉴드','선물','명령어');
+KNOWN_COMMANDS.push('메뉴판','전체','전체애청지수','실드','쉴드','선물','명령어','말투','말투학습','말투좋아','말투별로','말투목록','말투삭제','말투초기화');
 // DJ 상태(자리비움·화장실 등)입니다. DJ가 '!화장실'처럼 바로가기로 정하고, 청취자가 같은 말을 입력하면 지금 상태를 알려 줍니다.
 KNOWN_COMMANDS.push('상태','디제이상태','복귀',...Object.keys(DJ_STATUS_PRESETS));
 // 아래 설정은 해당 기능이 생기기 전에 저장된 방에는 없습니다. Store.load가 없는 값을 기본값으로 채워서,
@@ -496,7 +497,7 @@ export class Engine {
   plainQuizEvent(r,event,now){const answer=plainQuizAnswer(r,r.users[event.user?.id],event.message,now);return answer===null?null:{...event,message:'!정답 '+answer};}
   // ───── 명령어 없는 대화 ─────
   // talk: 수다 정도(조용히·보통·활발)에 따라 AI 답변의 길이와 말투가 달라집니다. (settings.chatTalk, 기본 조용히)
-  chatContext(roomId,event,settings,extra={}){return {store:this.store,room:roomId,user:event.user?.id,channel:'spoon',nickname:event.user?.nickname,botName:settings.chatName,persona:settings.chatPersona,talk:['quiet','normal','lively'].includes(settings.chatTalk)?settings.chatTalk:'quiet',int:this.int,...extra};}
+  chatContext(roomId,event,settings,extra={}){return {store:this.store,room:roomId,user:event.user?.id,channel:'spoon',nickname:event.user?.nickname,botName:settings.chatName,persona:settings.chatPersona,tone:{examples:settings.chatToneExamples||[],avoid:settings.chatToneAvoid||[]},talk:['quiet','normal','lively'].includes(settings.chatTalk)?settings.chatTalk:'quiet',int:this.int,...extra};}
   async assistantParts(request,context){
     if(!this.lifestyle)return ['대화 도우미가 준비 중입니다.'];
     const parts=this.lifestyle.answerParts?await this.lifestyle.answerParts(request,context):[await this.lifestyle.answer(request,context)];
@@ -575,6 +576,8 @@ export class Engine {
     const [text,...more]=[prepared.assistantText,...(prepared.assistantMore||[])].map(part=>String(part||'').trim()).filter(Boolean);
     if(!text)return {text:null};
     r.lastResponse=now;
+    // 말투 훈련용: 봇이 방금 한 말과 그 말을 끌어낸 청취자 말 (DJ가 !말투좋아 / !말투별로 로 평가)
+    r.lastTalk={q:String(e.message||'').slice(0,60),a:text.slice(0,120),at:now};
     // aiMs: AI·날씨 등 답을 만드는 데 걸린 시간(밀리초). 반응이 느릴 때 어디서 걸리는지 운영 기록에서 확인할 수 있습니다.
     this.store.log(r.id,e.user.id,'natural-chat',{trigger:prepared.trigger,kind:prepared.assistantRequest.kind,aiMs:prepared.aiMs},now);
     return {text:text.slice(0,200),...(more.length?{more:more.map(part=>part.slice(0,200))}:{})};
@@ -933,6 +936,23 @@ export class Engine {
       return answer(`🎵 ${parts.join(' · ')}${mine.length>3?` 외 ${mine.length-3}곡`:''} / 전체 대기 ${r.songs.length}곡`);
     }
     // !목표 → 스푼 목표 진행 상황 · DJ: !목표 1000 이름 / !목표 끝
+    // 말투 훈련 (DJ): !말투학습 청취자 말 => 봇 대답 · !말투좋아 · !말투별로 · !말투목록 · !말투삭제 번호 · !말투초기화
+    if(cmd==='말투'||cmd.startsWith('말투')&&['말투학습','말투좋아','말투별로','말투목록','말투삭제','말투초기화'].includes(cmd)){
+      const count=()=>`예시 ${(s.chatToneExamples||[]).length}/${TONE_MAX} · 피할 말투 ${(s.chatToneAvoid||[]).length}/${AVOID_MAX}`;
+      if(cmd==='말투')return answer(`🎙 말투 훈련: ${count()}${dj?' | 가르치기 !말투학습 졸려 => 노래 듣고 푹 자요~ | 방금 봇 말 평가 !말투좋아 · !말투별로 | !말투목록':''}`);
+      if(!dj)fail('봇 말투는 DJ가 가르쳐요.');
+      const touch=type=>{r.settingsRevision=(r.settingsRevision||0)+1;this.store.log(r.id,e.user.id,'tone-training',{type},now);};
+      if(cmd==='말투학습'){const example=rule(()=>parseToneExample(arg));addExample(s,example);touch('example');return answer(`🎙 배웠어요! "${example.q}"에는 "${example.a}" 같은 말투로 말할게요. (${count()})`);}
+      if(cmd==='말투좋아'||cmd==='말투별로'){
+        const last=r.lastTalk;
+        if(!last||now-last.at>30*60000)fail('평가할 봇의 최근 대화가 없어요. 봇이 대화한 뒤 30분 안에 써 주세요.');
+        if(cmd==='말투좋아'){addExample(s,{q:last.q,a:last.a});touch('like');return answer(`🎙 좋아요! "${last.a.slice(0,40)}" 같은 말투를 더 쓸게요. (${count()})`);}
+        rule(()=>addAvoid(s,last.a));touch('dislike');return answer(`🎙 알겠어요. "${last.a.slice(0,40)}" 같은 말투는 피할게요. (${count()})`);
+      }
+      if(cmd==='말투목록')return answer(chatPage('말투 훈련',listTone(s),arg,'말투목록','아직 가르친 말투가 없어요. !말투학습 청취자 말 => 봇 대답'));
+      if(cmd==='말투삭제'){const gone=rule(()=>removeExample(s,Number(arg)));touch('remove');return answer(`🎙 "${gone.q} → ${gone.a}" 예시를 지웠어요. (${count()})`);}
+      if(cmd==='말투초기화'){if(arg!=='확인')fail('가르친 말투를 모두 지우려면 !말투초기화 확인');s.chatToneExamples=[];s.chatToneAvoid=[];touch('reset');return answer('🎙 가르친 말투를 모두 지웠어요.');}
+    }
     // !실드 → 지금 실드 개수 · DJ: !실드 +3 / -1 / 초기화
     if(cmd==='실드'||cmd==='쉴드'){
       if(!arg)return answer(shieldText(r));
@@ -978,9 +998,10 @@ export class Engine {
       if(/^표시/u.test(arg))fail('사용법: !봇이름 표시 on/off');
       const name=rule(()=>parseBotName(arg));
       s.chatName=name;r.settingsRevision=(r.settingsRevision||0)+1;this.store.log(r.id,e.user.id,'bot-name',{name},now);
-      // 운영 PC의 스푼 프로필 연결이 켜져 있으면 스푼 닉네임과 모든 방송의 봇 이름도 함께 바뀝니다.
-      if(this.onBotRename){this.onBotRename(r.id,name);return answer(`🤖 이제 제 이름은 ${name}예요! 스푼 닉네임도 1분 안에 ${name}(으)로 바뀌어요.`);}
-      return answer(`🤖 이제 제 이름은 ${name}예요!${s.botNameTag?'':' 채팅 앞에도 이름을 붙이려면 !봇이름 표시 on'}`);
+      // 이름은 이 방송에만 적용됩니다. 스푼 닉네임(공유 봇 계정)과 다르면 채팅 앞에 [이름]을 자동으로 붙여 바로 보이게 합니다.
+      if(this.spoonBotName&&name===this.spoonBotName){s.botNameTag=false;return answer(`🤖 이제 제 이름은 ${name}예요! 스푼 닉네임과 같아서 이름표는 뗄게요.`);}
+      s.botNameTag=true;
+      return answer(`🤖 이 방송에서 제 이름은 이제 ${name}예요! 채팅 앞에 [${name}]을 붙여서 말할게요. (끄기: !봇이름 표시 off)`);
     }
     // 채팅왕: !채팅순위 · !내채팅 · DJ: !채팅왕 (1위 발표 + 룰렛 보상) · !채팅순위 초기화
     if(['채팅순위','채팅랭킹','채팅왕','내채팅'].includes(cmd)){
