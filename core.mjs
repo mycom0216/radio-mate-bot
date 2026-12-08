@@ -28,6 +28,7 @@ import {savedSongVideo,rememberSongVideo} from './song-library.mjs';
 import {chatPage} from './pagination.mjs';
 import {DJ_STATUS_PRESETS,DJ_STATUS_CLEAR,DJ_STATUS_MAX,setDjStatus,djStatusLine,djElapsed} from './dj-status.mjs';
 import {fortuneReply} from './fortune.mjs';
+import {shieldText,parseShield,applyShield,parseGift,giftPt} from './shield-gift.mjs';
 import {Outbox} from './outbox.mjs';
 import {LOTTERY_RANKS,drawLottery,lotteryPrize,lotteryRewardTable} from './lottery.mjs';
 import {playQuiz,plainQuizAnswer,activeQuizRound} from './quiz.mjs';
@@ -261,7 +262,7 @@ const n=x=>Number(x).toLocaleString('ko-KR');
 // 느낌표 뒤 첫 낱말이 이 목록에 있으면 진짜 명령어입니다. "!간호사"처럼 정답만 입력한 말과 구분하는 데 쓰며, 겹치면 명령어가 우선입니다.
 const KNOWN_COMMANDS=['봇상태','봇수다','봇이름','채팅순위','채팅랭킹','채팅왕','내채팅','칭찬','아재개그','끝말잇기','잇기','목표','추첨','뭐먹지','메뉴추천','밸런스','밸런스게임','사연','익명사연','타이머','휴방','방문','생일','다음방송','정규시간','채팅방','전국날씨','날씨','맛집','카페','채팅','대화','내정보','출석','낚시','홀','짝','홀짝','복권','랭킹','랭킹조회','애청랭킹','경험치랭킹','애청지수','애청온도','온도','라디오메이트','봇호출','랭크','랭크조회','랭킹등록','랭크등록','초이스','초이스조회','초이스안내','초이스등급','초이스기준','방송기록','신청곡','신청취소','신청곡취소','신청곡목록','현재곡','다음곡','이전곡','재생','멈춤','삭제','도감','아이템','가방','버프','킵','룰렛','가위바위보','묵찌빠','주사위','숫자맞히기','퀴즈','정답','보이스카드','운세','방송시간','출석랭킹','내순번','순번','투표','방송요약','스푼','도움말','공지','낚시정보'];
 // 여러 낱말로 된 명령도 퀴즈 정답보다 먼저 인식합니다.
-KNOWN_COMMANDS.push('메뉴판','전체','전체애청지수');
+KNOWN_COMMANDS.push('메뉴판','전체','전체애청지수','실드','쉴드','선물','명령어');
 // DJ 상태(자리비움·화장실 등)입니다. DJ가 '!화장실'처럼 바로가기로 정하고, 청취자가 같은 말을 입력하면 지금 상태를 알려 줍니다.
 KNOWN_COMMANDS.push('상태','디제이상태','복귀',...Object.keys(DJ_STATUS_PRESETS));
 // 아래 설정은 해당 기능이 생기기 전에 저장된 방에는 없습니다. Store.load가 없는 값을 기본값으로 채워서,
@@ -825,6 +826,7 @@ export class Engine {
       if(preparedLottery?.assistantMore?.length)reply.more=preparedLottery.assistantMore.map(part=>String(part).slice(0,200));
       return reply;
     }
+    if(cmd==='명령어')cmd='도움말'; // !명령어 도 도움말로
     if(cmd==='도움말'&&arg==='2')return answer('더보기 | 신청곡 !내순번(내 대기 순서) | 후원 !메뉴판(리액션 목록) | DJ상태 !상태 · DJ !화장실·!자리비움·!통화중 → !복귀 | 투표 !투표 번호 · !투표 결과 · DJ !투표 시작 보기1 | 보기2 · !투표 종료 | !전체 애청지수 [페이지] | DJ !방송요약(신청·후원 집계) | 게임 !묵찌빠 가위/바위/보 → 묵/찌/빠');
     if(cmd==='도움말')return answer(`시작 !내정보 · !출석 | 신청곡 !신청곡 · !이전곡 · !현재곡 · !다음곡 · DJ !재생 !멈춤 !삭제 | 정보 !랭킹 · !킵 · !스푼 · !운세 · !방송시간 · !출석랭킹 · !보이스카드 | 게임 !복권${s.fishing?' · !낚시':''}${s.odd?' · !홀/!짝':''}${s.roulette?' · !룰렛':''}${s.rps?' · !가위바위보':''}${s.dice?' · !주사위':''}${s.numberGuess?' · !숫자맞히기':''}${s.quiz?' · !퀴즈 → 정답만 입력 · !포기':''} | !도움말 2`);
     if(cmd==='채팅방')return answer(r.chat?.enabled&&r.chat.token?`우리 방송 대화방 ♡ ${this.publicUrl}/chat/${r.chat.token} (스푼과 별도 채팅방)`:'DJ가 아직 앱 채팅방을 열지 않았습니다.');
@@ -931,6 +933,14 @@ export class Engine {
       return answer(`🎵 ${parts.join(' · ')}${mine.length>3?` 외 ${mine.length-3}곡`:''} / 전체 대기 ${r.songs.length}곡`);
     }
     // !목표 → 스푼 목표 진행 상황 · DJ: !목표 1000 이름 / !목표 끝
+    // !실드 → 지금 실드 개수 · DJ: !실드 +3 / -1 / 초기화
+    if(cmd==='실드'||cmd==='쉴드'){
+      if(!arg)return answer(shieldText(r));
+      if(!dj)fail('실드는 DJ가 늘리고 줄여요. 개수는 !실드 로 볼 수 있어요.');
+      const change=rule(()=>applyShield(r,rule(()=>parseShield(arg)),e.user.id,now));
+      this.store.log(r.id,e.user.id,'shield',{change:change.change,count:change.count},now);
+      return answer(change.change===0?`🛡 실드는 그대로 ${change.count}개예요.`:`🛡 실드 ${change.change>0?'+':''}${change.change} → 지금 ${change.count}개`);
+    }
     if(cmd==='목표'){
       if(!arg)return answer(goalText(r.spoonGoal));
       if(!dj)fail('스푼 목표는 DJ가 정해요. 진행 상황은 !목표 로 볼 수 있어요.');
@@ -1097,6 +1107,14 @@ ${top===0?'참여한 사람이 없어요.':winners.length>1?`동점: ${winners.m
       u=freshUser(e.user.id,e.user.nickname||'청취자',dates(now).month);r.users[u.id]=u;this.reset(r);if(interactionKey)u[interactionKey]=now;else u.lastCommand=now;
     }
     if(!u)fail('먼저 !내정보 를 입력하면 프로필이 자동으로 만들어집니다.');
+    // !선물 닉네임 100 → 내 PT를 다른 청취자에게 (한 번 1만 · 하루 1만PT까지)
+    if(cmd==='선물'){
+      const gift=rule(()=>parseGift(arg));
+      const to=r.users[this.target(r,gift.target)];
+      const result=rule(()=>giftPt(u,to,gift.amount,dates(now).day));
+      this.store.log(r.id,u.id,'pt-gift',{to:to.id,amount:gift.amount},now);
+      return answer(`🎁 ${u.name}님이 ${to.name}님에게 ${n(gift.amount)}PT 선물! (내 PT ${n(result.left)})`);
+    }
     const quiz=playQuiz(this,r,u,cmd,arg,now,fail);if(quiz!==null)return answer(quiz);
     const mini=playMiniGame(this,r,u,cmd,arg,now,fail);if(mini!==null)return answer(mini);
     const active=id=>u.buffPaused?.[id]===undefined&&(u.buffs[id]||0)>now;
