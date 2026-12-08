@@ -6,6 +6,10 @@ import {ScreenCapture} from './screen-capture.mjs';
 import {DonationVoice} from './donation-voice.mjs';
 import {expandWeatherTokens,hasWeatherTokens} from './weather-extras.mjs';
 import { createCipheriv, createDecipheriv, randomBytes, createHash } from 'node:crypto';
+// 방송 시작 전(404)에는 최대 10초 간격으로 다시 확인해 DJ가 방송을 켜면 10초 안에 연결합니다.
+// 오류로 실패한 경우에만 간격을 최대 60초까지 늘립니다.
+export const LIVE_WAIT_MAX=10000;
+export function liveRetryDelay(backoff,waitingForLive){return waitingForLive?Math.min(backoff,LIVE_WAIT_MAX):backoff;}
 const REGIONS={kr:'https://kr-openapi.spooncast.net',jp:'https://jp-openapi.spooncast.net'};
 export function spoonRegion(env={}){const region=String(env.SPOON_REGION||'kr').toLowerCase();if(!REGIONS[region])throw Error('SPOON_REGION은 kr 또는 jp여야 합니다.');return region;}
 // SPOON_API_BASE exists only so tests can point at a local mock; it is ignored in production.
@@ -119,12 +123,13 @@ export class Spoon {
   start(room){if(this.running.has(room)||!this.configured()||!this.store.db.prepare('SELECT 1 FROM tokens WHERE room=?').get(room))return;const controller=new AbortController();this.running.set(room,controller);void this.loop(room,controller).catch(()=>{});}
   async loop(room,controller){let backoff=5000;const signal=controller.signal;
     try{while(!signal.aborted){
+      let waitingForLive=false;
       try{
         this.status.set(room,'방송 대기 / 연결 중');
         const token=await this.access(room);if(signal.aborted)return;
         const res=await fetch(`${this.base}/v1/live/events`,{headers:{Authorization:`Bearer ${token}`,Accept:'text/event-stream'},signal:AbortSignal.any([signal,AbortSignal.timeout(65*60*1000)])});
         if(signal.aborted)return;
-        if(res.status===404){this.setLive(room,false);this.status.set(room,'방송 시작 대기');}
+        if(res.status===404){this.setLive(room,false);this.status.set(room,'방송 시작 대기');waitingForLive=true;}
         else if(res.status===401||res.status===403){this.setLive(room,false);this.status.set(room,`재연결 또는 권한 확인 필요 (${res.status})`);return;}
         else if(!res.ok)throw Error(`API ${res.status}`);
         else {
@@ -170,7 +175,8 @@ export class Spoon {
           this.setLive(room,false);
         }
       }catch(e){if(signal.aborted)return;this.setLive(room,false);this.status.set(room,'연결 재시도 중');this.store.log(room,'system','connection-error',{message:e.message});}
-      await new Promise(resolve=>{const timer=setTimeout(done,backoff);function done(){clearTimeout(timer);signal.removeEventListener('abort',done);resolve();}signal.addEventListener('abort',done,{once:true});});backoff=Math.min(60000,backoff*1.5);
+      const wait=liveRetryDelay(backoff,waitingForLive);
+      await new Promise(resolve=>{const timer=setTimeout(done,wait);function done(){clearTimeout(timer);signal.removeEventListener('abort',done);resolve();}signal.addEventListener('abort',done,{once:true});});backoff=Math.min(60000,backoff*1.5);
     }}finally{if(this.running.get(room)===controller&&this.store.load(room)){this.setLive(room,false);this.running.delete(room);}}
   }
   setLive(room,live){this.store.transaction(room,r=>{this.engine.syncBuffs(r);if(r.live!==live){r.listenerSnapshot={};this.engine.conversation.resetOpener(room);}if(live&&r.live!==true)for(const key of this.timers.keys())if(key.startsWith(room+':'))this.timers.set(key,Date.now()); /* 방송 시작 때 공지가 한꺼번에 나가지 않도록 */ r.live=live;this.engine.syncBuffs(r);if(live&&!r.introDueAt)r.introDueAt=Date.now()+600000;
