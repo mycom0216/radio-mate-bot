@@ -11,7 +11,8 @@ export const SESSION_MS=180000; // 봇이 답한 뒤 3분 동안은 "이어서 �
 // 호출 없이 이어 말하는 시간(sessionMs), 평범한 말·혼잣말 끼어들기 여부(plainAll·guess), 대답을 첫 문장만으로 줄일지(trim).
 // quiet(기본): 부르거나 인사·고마움·질문 서비스(날씨·맛집)에만 짧게 / normal: 평범한 말에도 가끔 / lively: 예전 동작
 export const TALK={
- quiet:{gap:30000,fastGap:15000,perUser:3,perRoom:8,sessionMs:60000,plainAll:false,guess:false,trim:true},
+ // quiet: 끼어들지는 않지만, 말을 걸면 잘 대답하도록 한도는 넉넉히 (같은 사람 10초·5분 6번, 방 5분 15번, 이어 말하기 2분)
+ quiet:{gap:10000,fastGap:5000,perUser:6,perRoom:15,sessionMs:120000,plainAll:false,guess:false,trim:true},
  normal:{gap:15000,fastGap:8000,perUser:6,perRoom:15,sessionMs:120000,plainAll:true,guess:true,trim:false},
  lively:{gap:8000,fastGap:4000,perUser:12,perRoom:30,sessionMs:SESSION_MS,plainAll:true,guess:true,trim:false},
 };
@@ -76,6 +77,8 @@ const RX={
  howAreYou:/(?:뭐\s*해|뭐하|밥\s*(?:먹|드셨)|식사\s*(?:하|했)|잘\s*지냈|잘\s*있었|기분\s*어때|컨디션\s*어때|오늘\s*어땠)/u,
  emotion:/(?:심심|피곤|힘들|우울|슬퍼|슬프|외로|졸려|졸립|배고|행복|신나|기뻐|짜증|아파|아프|속상|보고\s*싶|그리워|떨려|무서|걱정|불안|스트레스|지쳤|지친|화나|억울)/u,
  address:/(?<![가-힣a-z0-9])(?:디제이|방장|봇|로봇|챗봇|에이아이)|(?<![a-z0-9])(?:dj|bot|ai)(?![a-z0-9])/u,
+ // 봇에게 직접 하는 말: '봇아 뭐해', '챗봇님', 'bot' → 이름을 부른 것처럼 바로 대답 (로봇은 제외)
+ botAddress:/(?<![가-힣a-z0-9])(?:봇|챗봇)|(?<![a-z0-9])bot(?![a-z0-9])/u,
  question:/[?？]|(?:뭐야|뭐예요|뭐에요|뭔가요|뭐지|어때요?|어떄요?|어떻게|인가요|나요|까요|ㄹ까요?|할까요?|할래요?)/u,
 };
 export function cues(text){
@@ -262,7 +265,7 @@ export class Conversation{
   const lower=text.toLowerCase();
   if(!/[가-힣a-z0-9]/iu.test(lower)&&!/^(?:ㅎㅇ|ㅂㅂ|ㄱㅅ)/u.test(lower))return null; // ㅋㅋ·ㅠㅠ·이모티콘만 있는 반응에는 답하지 않음
   const repeated=this.texts.get(roomId+'|'+user);if(repeated&&repeated.text===text&&now-repeated.time<60000)return null; // 같은 말 도배 방지
-  const called=callsBot(lower,names),session=this.inSession(roomId,user,now);
+  const called=callsBot(lower,names)||RX.botAddress.test(lower),session=this.inSession(roomId,user,now);
   // 방금 다른 답이 나갔으면 겹치지 않게 건너뜁니다. 단, 봇을 부르거나 이어 말하는 중이면 대기열로 보내 반드시 대답합니다.
   if(!called&&!session&&lastResponse&&now-lastResponse<(settings?.responseGap??3)*1000)return null;
   if(/^@\S+/u.test(text)&&!called)return null; // 다른 사람을 지목한 말

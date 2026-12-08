@@ -31,7 +31,7 @@ test('!봇수다: 누구나 단계 보기, DJ만 끄기·조용·보통·활발�
   const engine = new Engine(store, { now: () => time, int: a => a });
   store.create('a', 'A');
   const say = (message, user = 'fan') => { time += 21000; return engine.handle('a', { id: 'm' + (++seq), user: { id: user, nickname: user === 'a' ? 'DJ' : '하늘' }, message, isDj: user === 'a' }).text; };
-  assert.match(say('!봇수다'), /봇 수다: 조용 \(부르거나 인사·질문할 때만 짧게 대답하고, 아무도 봇에게 말을 안 걸어도 10분마다 먼저 말 걸어요\)/);
+  assert.match(say('!봇수다'), /봇 수다: 조용 \(이름을 부르거나 \"봇아\"처럼 말을 걸면 바로 짧게 대답하고, 아무도 봇에게 말을 안 걸어도 10분마다 먼저 말 걸어요\)/);
   assert.match(say('!봇수다 활발'), /DJ만/);
   assert.match(say('!봇수다 시끄럽게', 'a'), /사용법: !봇수다 끄기/);
   assert.match(say('!봇수다 끄기', 'a'), /'끄기'\(으\)로 바꿨어요\. 명령어에만 대답하고 먼저 말 걸지 않아요/);
@@ -64,4 +64,12 @@ test('끼어들기가 꺼져 있으면 채팅이 오가는 중에는 먼저 말 
   assert.match(conv.takeOpener(room, now), /하늘님/, '끼어들기를 켜면 이름을 불러 끼어듦');
   room.settings.chatOpenerJoin = false; now += 3 * 60000;
   assert.ok(conv.takeOpener(room, now), '채팅이 간격 동안 조용하면 말 걸기');
+});
+
+test('조용 단계여도 "봇아"·"챗봇"·"bot"처럼 봇에게 직접 말하면 이름을 부른 것처럼 바로 대답합니다 (로봇 얘기는 제외)', () => {
+  const conversation = new Conversation({ int: a => a }); const now = Date.parse('2026-12-08T12:00:00Z');
+  const plan = (message, user) => conversation.plan({ roomId: 'r', event: { user: { id: user, nickname: '민수' }, message }, settings: defaults(), now, isRegion: () => false });
+  for (const [i, text] of ['봇아 오늘 뭐 들을까', '챗봇님 심심해요', 'bot 너 이름 뭐야', '메이트야 노래 추천해줘'].entries()) assert.equal(plan(text, 'u' + i)?.trigger, 'call', text);
+  assert.equal(plan('로봇 청소기 샀어요', 'x1'), null, '로봇 얘기에는 끼어들지 않음');
+  assert.equal(plan('오늘 저는 공원에서 산책했어요', 'x2'), null, '평범한 말에는 끼어들지 않음');
 });
