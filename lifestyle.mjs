@@ -45,6 +45,13 @@ export function assistantRequest(message){
  }
  return {kind,arg};
 }
+// Promise.allSettled와 같지만 한 번에 limit개씩만 실행합니다. (외부 API에 요청이 한꺼번에 몰리지 않도록)
+async function settleLimited(list,limit,run){
+ const results=new Array(list.length);let next=0;
+ const worker=async()=>{while(next<list.length){const i=next++;try{results[i]={status:'fulfilled',value:await run(list[i])};}catch(reason){results[i]={status:'rejected',reason};}}};
+ await Promise.all(Array.from({length:Math.min(limit,list.length)},worker));
+ return results;
+}
 export class Lifestyle {
  constructor({clientId='',clientSecret='',provider='hub',weatherProxyURL='',weatherProxyKey='',weatherSource='openmeteo',weatherDb=null,kmaKey='',kmaBase='',kmaKeyParam='',defaultRegion='',log=()=>{},fetcher=fetch,now=Date.now}={}){
   Object.assign(this,{clientId,clientSecret,provider,weatherProxyURL,weatherProxyKey,defaultRegion,fetcher,now,log});this.cache=new Map();this.pending=new Map();this.weatherRetryAt=new Map();
@@ -273,6 +280,11 @@ export class Lifestyle {
   if(!rows.length)return `오늘 선택된 지역의 ${kind} 검색 결과가 없어요. ${guide}`;
   return [`전국 ${kind} 추천 · 네이버 지역 검색`,...rows,guide].join('\n');
  }
+// 넓게 찾기(extended): 네이버 지역 검색은 검색어 1번에 최대 5곳이라, 음식·카페 종류별·근처 지역별 검색어를 최대 PLACE_QUERY_MAX개까지 만들어
+// 결과를 합칩니다. (검색 1번에 API 호출이 최대 60번 · 결과는 5분 동안 캐시) 결과는 최대 PLACE_MAX곳까지 돌려줍니다.
+ static PLACE_QUERY_MAX=60;
+ static PLACE_MAX=1000;
+ static PLACE_CONCURRENCY=6;
  async places({region='',kind='맛집',meal='',foodType='',extended=false}={}){
   region=String(region).trim();if(/[\r\n]/.test(region))throw Error('지역을 입력해주세요. 예: 광주 동명동');
   region=diningRegion(region);if(!region||region.length>60)throw Error('지역을 입력해주세요. 예: 광주 동명동');
@@ -289,11 +301,15 @@ export class Lifestyle {
    // 기준 지점이 한 곳으로 정해지면 동네예보 격자가 다른 가까운 동(시·군·구 기준이면 가까운 시·군·구) 2곳도 함께 검색해 근거리 장소까지 보여 줍니다.
    const terms=kind==='카페'?[foodType,'카페'].filter(Boolean).join(' '):[foodType,'맛집'].filter(Boolean).join(' ');
    const nearQueries=center?(center.level==='dong'?nearbyCells(center,{limit:2}).map(x=>`${x.place.sigungu} ${x.place.name.replace(/[0-9]+(?=동$)/u,'')} ${terms}`):nearbyDistricts(center,{limit:2}).map(x=>`${x.place.id.replace(x.place.province,PROVINCE_NAME[x.place.province]||x.place.province)} ${terms}`)):[];
-   const queries=[...new Set([query,...(extended?alternatives:[]),...nearQueries])];
-   const primary=await this.placeItems(query),extra=await Promise.allSettled(queries.slice(1).map(query=>this.placeItems(query)));
+   // 넓게 찾기: 종류별(한식·국밥·…·디저트 / 커피·디저트·…) 검색어를 기준 지역과 근처 지역에 대해 만듭니다.
+   const suffix=kind==='카페'?'카페':'맛집',types=(kind==='카페'?cafeTypes:foodTypes).filter(type=>type!==foodType);
+   const nearAreas=nearQueries.map(near=>near.slice(0,near.length-terms.length).trim()).filter(Boolean);
+   const wide=extended&&!foodType?[region,...nearAreas].flatMap(area=>types.map(type=>`${area} ${type} ${suffix}`)):[];
+   const queries=[...new Set([query,...(extended?alternatives:[]),...nearQueries,...wide])].slice(0,Lifestyle.PLACE_QUERY_MAX);
+   const primary=await this.placeItems(query),extra=await settleLimited(queries.slice(1),Lifestyle.PLACE_CONCURRENCY,query=>this.placeItems(query));
    const items=[],seen=new Set();for(const item of [...primary,...extra.flatMap(result=>result.status==='fulfilled'?result.value:[])]){const key=(item.title+'|'+item.address).normalize('NFKC').replace(/\s/gu,'').toLocaleLowerCase('ko');if(item.title.trim()&&!seen.has(key)){seen.add(key);items.push(item);}}
-   const ranked=this.rankByDistance(items,center);
-   return {configured:true,source:'네이버 지역 검색',query,searchUrl,queries,expanded:extended,fetchedAt:new Date(this.now()).toISOString(),items:ranked,center:center?{label:center.level==='dong'?placeLabel(center):districtLabel(center),lat:center.lat,lon:center.lon}:null,nearby:nearQueries.length>0,partial:extra.some(result=>result.status==='rejected'),note:extended?'최대 3개 검색어의 결과를 합쳐 중복을 제외했습니다. 최대 15곳이며 통합 인기 순위가 아닙니다. 영업시간·가격은 방문 전 확인하세요. 영업시간·전화번호는 각 장소의 지도 보기에서 확인할 수 있습니다.':'네이버 검색 관련도 순입니다. 영업시간·가격은 방문 전 확인하세요. 영업시간·전화번호는 각 장소의 지도 보기에서 확인할 수 있습니다.'};
+   const ranked=this.rankByDistance(items,center).slice(0,Lifestyle.PLACE_MAX);
+   return {configured:true,source:'네이버 지역 검색',query,searchUrl,queries,expanded:extended,fetchedAt:new Date(this.now()).toISOString(),items:ranked,center:center?{label:center.level==='dong'?placeLabel(center):districtLabel(center),lat:center.lat,lon:center.lon}:null,nearby:nearQueries.length>0,partial:extra.some(result=>result.status==='rejected'),note:extended?`검색어 ${queries.length}개(음식 종류·근처 지역별)의 결과를 합쳐 중복을 제외했습니다. 최대 ${Lifestyle.PLACE_MAX}곳이며 통합 인기 순위가 아닙니다.`+' 영업시간·가격은 방문 전 확인하세요. 영업시간·전화번호는 각 장소의 지도 보기에서 확인할 수 있습니다.':'네이버 검색 관련도 순입니다. 영업시간·가격은 방문 전 확인하세요. 영업시간·전화번호는 각 장소의 지도 보기에서 확인할 수 있습니다.'};
   });
  }
  // 현재 날씨를 여러 지역에 대해 한 줄로 비교합니다.

@@ -70,7 +70,7 @@ test('expanded search surfaces authentication failure instead of returning empty
 });
 test('secondary search failure returns verified primary items with an explicit partial indicator',async()=>{
  let calls=0;const service=new Lifestyle({clientId:'id',clientSecret:'secret',fetcher:async()=>++calls===1?{ok:true,json:async()=>({items:[item('확인된 식당')]})}:{ok:false,status:400}});
- const r=await service.places({region:'서울',extended:true});assert.equal(r.items.length,1);assert.equal(r.partial,true);assert.equal(calls,3);
+ const r=await service.places({region:'서울',extended:true});assert.equal(r.items.length,1);assert.equal(r.partial,true);assert.equal(calls,r.queries.length);assert.ok(calls>3);
 });
 test('different food categories have separate cache entries',async()=>{
  let calls=0;const service=new Lifestyle({clientId:'id',clientSecret:'secret',fetcher:async()=>{calls++;return {ok:true,json:async()=>({items:[]})};}});
@@ -85,4 +85,23 @@ test('전화번호는 형식이 맞을 때만 결과와 채팅 답변에 표시�
  assert.match(result.note,/영업시간·전화번호/);
  const chat=await service.answer({kind:'맛집',arg:'서울 마포'});
  assert.match(chat,/☎02-123-4567/);assert.ok(chat.length<=200);assert.ok(!chat.includes('javascript'));
+});
+test('넓게 찾기는 음식 종류·근처 지역별 검색어를 최대 60개까지 만들고, 동시에 6개까지만 요청하며 결과는 최대 PLACE_MAX곳',async()=>{
+ let active=0,peak=0,calls=0;const queries=[];
+ const service=new Lifestyle({clientId:'id',clientSecret:'secret',fetcher:async url=>{const batch=++calls;queries.push(url.searchParams.get('query'));active++;peak=Math.max(peak,active);await new Promise(r=>setTimeout(r,2));active--;return {ok:true,json:async()=>({items:Array.from({length:5},(_,i)=>item(`검색${batch} 식당${i}`,`서울 마포구 ${batch}-${i}`))})};}});
+ const r=await service.places({region:'서울 마포구',extended:true});
+ assert.ok(r.queries.length>20&&r.queries.length<=Lifestyle.PLACE_QUERY_MAX,String(r.queries.length));
+ assert.equal(new Set(queries).size,queries.length,'같은 검색어는 한 번만');assert.equal(calls,r.queries.length);
+ assert.ok(queries.some(q=>/한식 맛집$/.test(q))&&queries.some(q=>/국밥 맛집$/.test(q)),'음식 종류별 검색어');
+ assert.ok(peak<=Lifestyle.PLACE_CONCURRENCY,'동시 요청 '+peak);
+ assert.ok(r.items.length>100,'결과가 15곳 제한 없이 늘어남: '+r.items.length);assert.match(r.note,/최대 1000곳/);
+ const max=Lifestyle.PLACE_MAX;Lifestyle.PLACE_MAX=7;
+ try{const capped=await new Lifestyle({clientId:'id',clientSecret:'secret',fetcher:async url=>({ok:true,json:async()=>({items:Array.from({length:5},(_,i)=>item(url.searchParams.get('query')+i))})})}).places({region:'서울 마포구',extended:true});assert.equal(capped.items.length,7);}
+ finally{Lifestyle.PLACE_MAX=max;}
+});
+test('카페 넓게 찾기는 카페 종류 검색어를 쓰고, 종류를 고르면 예전처럼 적게 찾습니다',async()=>{
+ const queries=[];const service=new Lifestyle({clientId:'id',clientSecret:'secret',fetcher:async url=>{queries.push(url.searchParams.get('query'));return {ok:true,json:async()=>({items:[]})};}});
+ await service.places({kind:'카페',region:'서울 마포구',extended:true});
+ assert.ok(queries.length>5&&queries.every(q=>q.includes('카페')),queries.join());
+ queries.length=0;await service.places({region:'부산',foodType:'국밥',extended:true});assert.ok(queries.length<=3);
 });
