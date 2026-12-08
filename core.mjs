@@ -20,7 +20,7 @@ import {addStory,takeStory,cancelStory,storyPreview,storyCount,clearStories} fro
 import {parseTimer,durationText,addTimer,timerList,cancelTimers,parseOffDay,addOffDay,removeOffDay,upcomingOffDays,offDayLabel,offDayNotice} from './dj-tools.mjs';
 import {recordVisit,welcomeText,visitSummary} from './visits.mjs';
 import {parseBirthday,birthdayLabel,setBirthday,birthdayGreeting,birthdaysToday} from './birthday.mjs';
-import {parseTicketGrant,resolveTarget,cleanAccountAlias,userTag} from './targets.mjs';
+import {parseTicketGrant,resolveTarget,cleanAccountAlias,userTag,spoonHandle} from './targets.mjs';
 import {deleteSongCommand} from './song-deletion.mjs';
 import {affinityScore,affinityRank,creditChat,collectAffinityNotices} from './public/affinity.mjs';
 import {temperatureEvent,officialTemperature,temperatureSummary} from './public/affinity.mjs';
@@ -717,6 +717,13 @@ export class Engine {
       // 연결해 두면 이후 '!복권지급 @스푼아이디 3'처럼 아이디로 지급할 수 있습니다. (스푼 공식 API는 @아이디를 알려 주지 않아 DJ가 한 번 연결합니다.)
       if(cmd==='계정연결'){
         const idText=bits.at(-1)||'',nameText=bits.slice(0,-1).join(' ');
+        // '!계정연결 @아이디'처럼 닉네임을 빠뜨리면: 이미 연결된 아이디면 누구인지, 아니면 그대로 따라 칠 수 있는 문장을 알려 줍니다.
+        const onlyHandle=!nameText&&idText.startsWith('@')?spoonHandle(idText):null;
+        if(onlyHandle){
+          const key=onlyHandle.toLowerCase(),owner=Object.values(r.users).find(u=>u.accountAlias&&String(u.accountAlias).toLowerCase()===key);
+          if(owner)return answer(`@${onlyHandle}는 이미 ${owner.name}님에게 연결돼 있어요. 바로 !복권지급 @${onlyHandle} 3 처럼 쓰면 돼요.`);
+          fail(`누구의 아이디인지 닉네임을 앞에 써 주세요 → !계정연결 닉네임 @${onlyHandle} (예: !계정연결 콰앙 @${onlyHandle}) · 그 청취자가 이 방송에서 채팅한 적이 있어야 찾을 수 있어요.`);
+        }
         // 마지막 낱말이 @로 시작하는 아이디여야 하고, 그 앞에는 대상 청취자의 닉네임(일부 가능)이나 고유 ID가 있어야 합니다.
         if(!nameText||!idText.startsWith('@')||idText.length<2)fail('사용법: !계정연결 닉네임 @스푼아이디 (예: !계정연결 콰앙 @kwaang)');
         const uid=this.target(r,nameText),user=r.users[uid];
