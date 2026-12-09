@@ -33,6 +33,7 @@ import {WeatherDb} from './weather-db.mjs';
 import {RoomChat} from './chat-room.mjs';
 import {connectionView,djLabel} from './connection-state.mjs';
 import {setDjStatus,activeDjStatus} from './dj-status.mjs';
+import {quickSetup} from './quick-setup.mjs';
 import {applySongAction} from './song-queue.mjs';
 import {AndroidAuth} from './android-auth.mjs';
 import {Sessions} from './sessions.mjs';
@@ -471,6 +472,8 @@ const server=createServer(async(req,res)=>{
         if(kind==='talk'){const {assistantRequest}=await import('./lifestyle.mjs');reply(res,200,{text:await lifestyle.answer(assistantRequest('!채팅 '+String(b.text||'').slice(0,200)))});return;}
         throw Error('지원하지 않는 검색입니다.');
       }
+      // [DJ] POST /api/quick-setup : 관리 화면 처음 시작 카드의 한 번에 시작 버튼. 비어 있는 메뉴판·퀴즈를 시작 세트로 채우고 꺼진 게임을 켭니다(이미 만든 것은 그대로). 저장 전 자동 백업.
+      if(path==='/api/quick-setup'){let result;store.transaction(roomId,r=>{store.backup(r.id);result=quickSetup(r.settings);if(result.changed.length){r.settingsRevision=(r.settingsRevision||0)+1;store.log(r.id,'dj','quick-setup',{changed:result.changed},Date.now());}});reply(res,200,{ok:true,changed:result.changed,text:result.text});return;}
       // 관리 화면의 DJ 상태 버튼: {status:'화장실'}로 설정, {status:null}로 해제합니다.
       if(path==='/api/dj-status'){let result;store.transaction(roomId,r=>{result=setDjStatus(r,b.status,Date.now());});store.log(roomId,'dj','dj-status',{text:result.cleared?null:result.status.text});reply(res,200,{ok:true,djStatus:result.cleared?null:result.status});return;}
       // DJ가 방송하는 스푼 @아이디를 적어 두면 연결 화면에 어떤 계정인지 보여 줍니다(표시용, 연결 권한과는 무관).
