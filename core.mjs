@@ -1,5 +1,6 @@
 import {setAutomation} from './automation.mjs';
 import {parseMenuPaste} from './public/menu-paste.mjs';
+import {parseDday,ddayLines,ddayLabel,parsePicks,DDAY_MAX,DDAY_NAME_MAX} from './broadcast-tools.mjs';
 import {assistantRequest} from './lifestyle.mjs';
 import {Conversation,squash,callsBot,botNames,talkOf,fallbackChat} from './converse.mjs';
 import {diningQuery,diningPrompt,normalizeCommand} from './dining.mjs';
@@ -264,7 +265,7 @@ const n=x=>Number(x).toLocaleString('ko-KR');
 // 느낌표 뒤 첫 낱말이 이 목록에 있으면 진짜 명령어입니다. "!간호사"처럼 정답만 입력한 말과 구분하는 데 쓰며, 겹치면 명령어가 우선입니다.
 const KNOWN_COMMANDS=['봇상태','봇수다','봇이름','채팅순위','채팅랭킹','채팅왕','내채팅','칭찬','아재개그','끝말잇기','잇기','목표','추첨','뭐먹지','메뉴추천','밸런스','밸런스게임','사연','익명사연','타이머','휴방','방문','생일','다음방송','정규시간','채팅방','전국날씨','날씨','맛집','카페','채팅','대화','내정보','출석','낚시','홀','짝','홀짝','복권','랭킹','랭킹조회','애청랭킹','경험치랭킹','애청지수','애청온도','온도','라디오메이트','봇호출','랭크','랭크조회','랭킹등록','랭크등록','초이스','초이스조회','초이스안내','초이스등급','초이스기준','방송기록','신청곡','신청취소','신청곡취소','신청곡목록','현재곡','다음곡','이전곡','재생','멈춤','삭제','도감','아이템','가방','버프','킵','룰렛','가위바위보','묵찌빠','주사위','숫자맞히기','퀴즈','정답','보이스카드','운세','방송시간','출석랭킹','내순번','순번','투표','방송요약','스푼','도움말','공지','낚시정보'];
 // 여러 낱말로 된 명령도 퀴즈 정답보다 먼저 인식합니다.
-KNOWN_COMMANDS.push('메뉴판','전체','전체애청지수','실드','쉴드','선물','명령어','말투','말투학습','말투좋아','말투별로','말투목록','말투삭제','말투초기화','후원순위','내후원','주제');
+KNOWN_COMMANDS.push('메뉴판','전체','전체애청지수','실드','쉴드','선물','명령어','말투','말투학습','말투좋아','말투별로','말투목록','말투삭제','말투초기화','후원순위','내후원','주제','디데이','골라줘','동전','응원','신청접수');
 // DJ 상태(자리비움·화장실 등)입니다. DJ가 '!화장실'처럼 바로가기로 정하고, 청취자가 같은 말을 입력하면 지금 상태를 알려 줍니다.
 KNOWN_COMMANDS.push('상태','디제이상태','복귀',...Object.keys(DJ_STATUS_PRESETS));
 // 아래 설정은 해당 기능이 생기기 전에 저장된 방에는 없습니다. Store.load가 없는 값을 기본값으로 채워서,
@@ -1144,6 +1145,54 @@ ${top===0?'참여한 사람이 없어요.':winners.length>1?`동점: ${winners.m
       if(before!==undefined)poll.options[before].votes--;
       poll.options[index].votes++;poll.votes[uid]=index;
       return answer(`${index+1}번 ${poll.options[index].text} ${before===undefined?'투표 완료':'로 투표를 바꿨어요'}! (현재 ${poll.options[index].votes}표)`);
+    }
+    // 디데이(!디데이): 기념일·정규 방송 등 날짜까지 남은 날. DJ가 '!디데이 설정 2027-01-01 새해' / '!디데이 삭제 1' (최대 5개)
+    if(cmd==='디데이'){
+      const list=r.ddays??=[];
+      if(bits[0]==='설정'||bits[0]==='추가'){
+        if(!dj)fail('디데이 설정은 DJ만 할 수 있어요. 날짜는 !디데이 로 볼 수 있어요.');
+        const day=parseDday(bits[1],now),name=bits.slice(2).join(' ').trim();
+        if(!day||!name)fail('사용법: !디데이 설정 2027-01-01 새해 (또는 !디데이 설정 12-25 크리스마스)');
+        if([...name].length>DDAY_NAME_MAX)fail(`이름은 ${DDAY_NAME_MAX}자 이내로 적어 주세요.`);
+        const at=list.findIndex(x=>x.name===name);
+        if(at<0&&list.length>=DDAY_MAX)fail(`디데이는 최대 ${DDAY_MAX}개예요. !디데이 삭제 번호 로 정리해 주세요.`);
+        if(at>=0)list[at]={name,day};else list.push({name,day});
+        list.sort((a,b)=>a.day.localeCompare(b.day));
+        this.store.log(r.id,e.user.id,'dday',{action:'set',day},now);
+        return answer(`📅 ${name} ${ddayLabel(day,now)} (${day}) 으로 저장했어요!`);
+      }
+      if(bits[0]==='삭제'||bits[0]==='지우기'){
+        if(!dj)fail('디데이 삭제는 DJ만 할 수 있어요.');
+        const key=bits.slice(1).join(' ').trim();
+        const at=/^[1-9]\d*$/u.test(key)?Number(key)-1:list.findIndex(x=>x.name===key);
+        if(!list[at])fail('지울 디데이를 못 찾았어요. !디데이 로 번호를 확인해 주세요.');
+        const [gone]=list.splice(at,1);return answer(`📅 ${gone.name} 디데이를 지웠어요.`);
+      }
+      if(bits.length)fail('사용법: !디데이 · DJ: !디데이 설정 2027-01-01 새해 / !디데이 삭제 1');
+      return answer(list.length?chatPage('📅 디데이',ddayLines(list,now),arg,cmd,''):(dj?'등록된 디데이가 없어요. !디데이 설정 2027-01-01 새해 처럼 정해 보세요.':'아직 DJ가 디데이를 정하지 않았어요.'));
+    }
+    // 골라줘(!골라줘 치킨 피자 족발) · 동전(!동전): 누구나, 결정 못 할 때 봇이 대신 골라 줘요
+    if(cmd==='골라줘'){
+      const picks=rule(()=>parsePicks(arg));
+      return answer(`🎯 ${u?.name||e.user.nickname||'청취자'}님, 저는 "${picks[this.int(0,picks.length-1)]}" 추천해요! (${picks.length}개 중)`);
+    }
+    if(cmd==='동전')return answer(`🪙 ${u?.name||e.user.nickname||'청취자'}님의 동전 던지기 결과: ${this.int(0,1)?'앞면':'뒷면'}!`);
+    // 응원(!응원): 청취자가 DJ를 응원하면 오늘 응원 횟수를 세어 알려 줘요 (한국 시간 하루 기준)
+    if(cmd==='응원'){
+      const day=dates(now).day;
+      if(r.cheer?.day!==day)r.cheer={day,total:0,by:{}};
+      const c=r.cheer,id=String(e.user?.id||'');
+      c.total++;if(id&&(c.by[id]||Object.keys(c.by).length<500))c.by[id]=(c.by[id]||0)+1;
+      return answer(`💪 ${u?.name||e.user.nickname||'청취자'}님이 DJ를 응원해요! 오늘 응원 ${n(c.total)}번${id&&c.by[id]>1?` (내 응원 ${n(c.by[id])}번)`:''}`);
+    }
+    // 신청곡 접수 켜기·끄기(!신청접수 on/off): 관리 화면의 '신청곡 받기' 스위치를 채팅으로 바꿉니다.
+    if(cmd==='신청접수'){
+      if(!arg)return answer(`🎵 신청곡 접수는 지금 ${s.requests?'열려 있어요':'닫혀 있어요'}.${dj?' (!신청접수 on / off)':''}`);
+      if(!dj)fail('신청곡 접수는 DJ만 바꿀 수 있어요.');
+      if(!['on','off'].includes(arg))fail('사용법: !신청접수 on / off');
+      s.requests=arg==='on';r.settingsRevision=(r.settingsRevision||0)+1;
+      this.store.log(r.id,e.user.id,'requests-toggle',{on:s.requests},now);
+      return answer(s.requests?'🎵 신청곡 접수를 열었어요! !신청곡 가수 - 제목':'🎵 신청곡 접수를 닫았어요. 다시 받으려면 !신청접수 on');
     }
     // 이번 방송 후원 순위(!후원순위 [페이지]) · 내 후원(!내후원): 방송 요약과 같은 집계(r.report.donors)를 씁니다.
     if(cmd==='후원순위'||cmd==='내후원'){
