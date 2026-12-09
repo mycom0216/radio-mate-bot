@@ -82,6 +82,7 @@ import {Outbox} from './outbox.mjs';
 import {LOTTERY_RANKS,drawLottery,lotteryPrize,lotteryRewardTable} from './lottery.mjs';
 import {playQuiz,plainQuizAnswer,activeQuizRound} from './quiz.mjs';
 import {isHelpAsk,startText,helpTopic,helpTopicName,suggestCommand,suggestText} from './easy-help.mjs';
+import {quickSetup,setupChecklist} from './quick-setup.mjs';
 import {extraDefaults,normalizeExtras,validateExtras,keywordReply,keywordMatches,playMiniGame} from './extras.mjs';
 import {parseSongRequest,songVideoId,youtubeId,musicPlatform,groupKeeps,keepName,keepExpiryLabel} from './public/song-utils.mjs';
 // ── Node 내장 모듈 ── (외부 패키지 없이 SQLite·암호·파일 기능을 씁니다)
@@ -357,7 +358,7 @@ KNOWN_COMMANDS.push('메뉴판','전체','전체애청지수','실드','쉴드',
 // DJ 상태(자리비움·화장실 등)입니다. DJ가 '!화장실'처럼 바로가기로 정하고, 청취자가 같은 말을 입력하면 지금 상태를 알려 줍니다.
 KNOWN_COMMANDS.push('상태','디제이상태','복귀',...Object.keys(DJ_STATUS_PRESETS));
 // 쉬운 도움말: !시작/!처음(3단계 안내), !DJ도움말(DJ 필수 명령)
-KNOWN_COMMANDS.push('시작','처음','DJ도움말','디제이도움말');
+KNOWN_COMMANDS.push('시작','처음','DJ도움말','디제이도움말','빠른설정','설정점검');
 // 아래 설정은 해당 기능이 생기기 전에 저장된 방에는 없습니다. Store.load가 없는 값을 기본값으로 채워서,
 // 웹 관리 화면에서 설정을 한 번 저장하기 전에도 기능이 정상 동작하게 합니다.
 const NEW_SETTING_KEYS=['donationDonorTicketEvery','djRankDaily','djRankDailyDate','djRankMonthly','djRankMonthlyMonth','djRankPrevMonthly','djRankPrevMonth','battleTargetSpoons','battleTeamGiftSpoons','screenCaptureMin','fishingWho','fishingLuck','donationTicketEnabled','donationTicketMin','donationTicketCount','donationExpEnabled','donationExpMin','donationExpPerSpoon','donationDonorTicketEnabled','donationDonorTicketMin','donationDonorTicketCount','lotteryFirstExp','lotteryFirstPt','lotterySecondExp','lotterySecondPt','lotteryThirdExp','lotteryThirdPt','battleEnabled','battleMinutes','battleGiftSpoons','battleFirstPt','battleFirstExp','battleSecondPt','battleSecondExp','battleThirdPt','battleThirdExp'];
@@ -1154,6 +1155,16 @@ export class Engine {
     if(cmd==='명령어')cmd='도움말'; // !명령어 도 도움말로
     // 쉬운 도움말 (누구나): !시작 · !처음 = 처음 온 사람용 3단계 / !도움말 신청곡|게임|정보|DJ = 주제별 한 줄 / !DJ도움말 = DJ 필수 명령
     if(cmd==='시작'||cmd==='처음')return answer(startText());
+    // 빠른 설정 (DJ 전용): 메뉴판·퀴즈·게임을 한 번에 시작 세트로 채웁니다. 이미 만든 것은 건드리지 않고(멱등), 적용 전에 자동 백업합니다.
+    // 설정점검 (DJ 전용): 메뉴판·퀴즈·게임·신청곡·정규시간이 준비됐는지 한 줄로 알려 줍니다.
+    if(cmd==='빠른설정'||cmd==='설정점검'){
+      if(!dj)fail('DJ 전용 명령어입니다.');
+      if(cmd==='설정점검')return answer(setupChecklist(s));
+      this.store.backup(r.id);
+      const result=quickSetup(s);
+      if(result.changed.length){r.settingsRevision=(r.settingsRevision||0)+1;this.store.log(r.id,e.user?.id||'dj','quick-setup',{changed:result.changed},now);}
+      return answer(result.text);
+    }
     if(cmd==='DJ도움말'||cmd==='디제이도움말')return answer(helpTopic('DJ',s));
     if(cmd==='도움말'&&helpTopicName(arg))return answer(helpTopic(helpTopicName(arg),s));
     if(cmd==='도움말'&&arg==='2')return answer('더보기 | 신청곡 !내순번(내 대기 순서) | 후원 !메뉴판(리액션 목록) | DJ상태 !상태 · DJ !화장실·!자리비움·!통화중 → !복귀 | 투표 !투표 번호 · !투표 결과 · DJ !투표 시작 보기1 | 보기2 · !투표 종료 | !전체 애청지수 [페이지] | DJ !방송요약(신청·후원 집계) | 게임 !묵찌빠 가위/바위/보 → 묵/찌/빠');

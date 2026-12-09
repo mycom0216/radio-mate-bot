@@ -52,6 +52,8 @@
 | `song-queue.mjs`, `song-library.mjs`, `song-deletion.mjs`, `music-links.mjs` | 신청곡 |
 | `spam-guard.mjs` | 도배 방지(같은 말 5번 / 5초 8번 → 1분 제한) |
 | `cute-tone.mjs` | 귀여운 말투·애교, 강도(약하게·보통·강하게) |
+| `easy-help.mjs` | 쉬운 도움말(!시작·주제별·오타 추천) |
+| `quick-setup.mjs` | 빠른 설정(!빠른설정·!설정점검, 관리 화면 "처음 시작" 카드) |
 | `dj-status.mjs`, `dj-tools.mjs`, `regular-schedule.mjs` | 자리비움·DJ 도구·정기 방송 |
 | `chat-level.mjs`, `visits.mjs`, `birthday.mjs`, `fortune.mjs` 등 | 레벨, 방문, 생일, 운세 등 |
 
