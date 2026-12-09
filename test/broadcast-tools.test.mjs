@@ -1,0 +1,89 @@
+// 디데이·골라줘·동전·응원·신청접수 명령을 검사합니다.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { Engine, Store } from '../core.mjs';
+import { parseDday, ddayLabel, parsePicks } from '../broadcast-tools.mjs';
+
+const NOW = Date.parse('2026-12-09T03:00:00Z'); // 한국 시간 2026-12-09 12:00
+function setup(int = (a, b) => a) {
+  const store = new Store(); let time = NOW, seq = 0;
+  const engine = new Engine(store, { now: () => time, int });
+  store.create('a', 'A');
+  const say = (message, user = 'u1', nickname = '하늘') => { time += 21000; return engine.handle('a', { id: 'm' + (++seq), user: { id: user, nickname }, message, isDj: user === 'dj' }).text || ''; };
+  return { store, say, advance: ms => { time += ms; } };
+}
+
+test('디데이 날짜 해석: 여러 형식, 지난 날짜(MM-DD)는 내년, 없는 날짜는 거절', () => {
+  assert.equal(parseDday('2027-01-01', NOW), '2027-01-01');
+  assert.equal(parseDday('2027/1/5', NOW), '2027-01-05');
+  assert.equal(parseDday('12-25', NOW), '2026-12-25');
+  assert.equal(parseDday('1월 1일', NOW), '2027-01-01', '올해 지난 날짜는 다가오는 해로');
+  assert.equal(parseDday('12-09', NOW), '2026-12-09', '오늘은 오늘로');
+  for (const bad of ['', '내일', '2027-02-30', '13-01', '2027-13-01']) assert.equal(parseDday(bad, NOW), null, bad);
+  assert.equal(ddayLabel('2026-12-25', NOW), 'D-16');
+  assert.equal(ddayLabel('2026-12-09', NOW), 'D-DAY 🎉');
+  assert.equal(ddayLabel('2026-12-01', NOW), 'D+8');
+});
+
+test('!디데이: DJ만 설정·삭제, 날짜순 목록, 같은 이름은 덮어쓰기, 최대 5개', () => {
+  const f = setup();
+  assert.match(f.say('!디데이'), /아직 DJ가 디데이를 정하지 않았어요/);
+  assert.match(f.say('!디데이', 'dj', 'DJ'), /!디데이 설정/);
+  assert.match(f.say('!디데이 설정 12-25 크리스마스'), /DJ만/);
+  assert.match(f.say('!디데이 설정 12-25 크리스마스', 'dj', 'DJ'), /크리스마스 D-16 \(2026-12-25\) 으로 저장/);
+  f.say('!디데이 설정 2027-01-01 새해', 'dj', 'DJ');
+  f.say('!디데이 설정 12-10 정규방송', 'dj', 'DJ');
+  const list = f.say('!디데이');
+  assert.ok(list.indexOf('정규방송 D-1') < list.indexOf('크리스마스 D-16') && list.indexOf('크리스마스') < list.indexOf('새해 D-23'), list);
+  f.say('!디데이 설정 12-24 크리스마스', 'dj', 'DJ');
+  assert.match(f.say('!디데이'), /크리스마스 D-15/, '같은 이름은 날짜만 바뀜');
+  assert.match(f.say('!디데이 설정 내일 오늘', 'dj', 'DJ'), /사용법/);
+  assert.match(f.say('!디데이 설정 3-1 ' + '가'.repeat(21), 'dj', 'DJ'), /20자/);
+  f.say('!디데이 설정 3-1 봄', 'dj', 'DJ'); f.say('!디데이 설정 4-1 만우절', 'dj', 'DJ');
+  assert.match(f.say('!디데이 설정 5-5 어린이날', 'dj', 'DJ'), /최대 5개/);
+  assert.match(f.say('!디데이 삭제 1', 'dj', 'DJ'), /정규방송 디데이를 지웠어요/);
+  assert.match(f.say('!디데이 삭제 봄', 'dj', 'DJ'), /봄 디데이를 지웠어요/);
+  assert.match(f.say('!디데이 삭제 9', 'dj', 'DJ'), /못 찾았어요/);
+  assert.match(f.say('!디데이 삭제 1'), /DJ만/);
+});
+
+test('!골라줘: 띄어쓰기·쉼표 구분, 개수·길이 제한, 항목 중 하나를 돌려줍니다', () => {
+  assert.deepEqual(parsePicks('치킨 피자 족발'), ['치킨', '피자', '족발']);
+  assert.deepEqual(parsePicks('떡볶이 라면, 순대 국밥'), ['떡볶이 라면', '순대 국밥'], '쉼표가 있으면 쉼표로만 나눔');
+  assert.deepEqual(parsePicks('a a b'), ['a', 'b'], '중복 제거');
+  assert.throws(() => parsePicks('하나'), /사용법/);
+  assert.throws(() => parsePicks('1 2 3 4 5 6 7 8 9 10 11'), /최대 10개/);
+  assert.throws(() => parsePicks('가 ' + '나'.repeat(21)), /20자/);
+  const first = setup((a, b) => a), last = setup((a, b) => b);
+  assert.match(first.say('!골라줘 치킨 피자 족발'), /하늘님, 저는 "치킨" 추천해요! \(3개 중\)/);
+  assert.match(last.say('!골라줘 치킨 피자 족발'), /"족발" 추천/);
+  assert.match(first.say('!골라줘 하나'), /사용법/);
+});
+
+test('!동전: 앞면 또는 뒷면', () => {
+  assert.match(setup((a, b) => a).say('!동전'), /하늘님의 동전 던지기 결과: 뒷면!/);
+  assert.match(setup((a, b) => b).say('!동전'), /결과: 앞면!/);
+});
+
+test('!응원: 하루 단위로 응원 횟수를 세고 다음 날 새로 시작합니다', () => {
+  const f = setup();
+  assert.match(f.say('!응원'), /하늘님이 DJ를 응원해요! 오늘 응원 1번$/);
+  assert.match(f.say('!응원', 'u2', '바다'), /바다님이 DJ를 응원해요! 오늘 응원 2번$/);
+  assert.match(f.say('!응원'), /오늘 응원 3번 \(내 응원 2번\)/);
+  f.advance(24 * 3600000);
+  assert.match(f.say('!응원'), /오늘 응원 1번$/);
+});
+
+test('!신청접수: 누구나 상태 확인, DJ만 켜고 끄며 설정이 바뀝니다', () => {
+  const f = setup();
+  assert.match(f.say('!신청접수'), /지금 (열려|닫혀) 있어요\.$/);
+  assert.match(f.say('!신청접수 off'), /DJ만/);
+  assert.match(f.say('!신청접수 off', 'dj', 'DJ'), /닫았어요/);
+  assert.equal(f.store.load('a').settings.requests, false);
+  f.say('!내정보 생성');
+  assert.match(f.say('!신청곡 아이유 - 좋은 날', 'u1'), /닫혀 있습니다/);
+  assert.match(f.say('!신청접수', 'dj', 'DJ'), /닫혀 있어요\. \(!신청접수 on \/ off\)/);
+  assert.match(f.say('!신청접수 켜기', 'dj', 'DJ'), /사용법/);
+  assert.match(f.say('!신청접수 on', 'dj', 'DJ'), /열었어요/);
+  assert.equal(f.store.load('a').settings.requests, true);
+});
