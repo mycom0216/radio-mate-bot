@@ -459,6 +459,8 @@ const server=createServer(async(req,res)=>{
       // 연결 도우미 화면이 3초마다 묻는 가벼운 상태 조회입니다.
       if(req.method==='GET'&&path==='/api/connect-status'){const r=store.load(roomId);reply(res,200,isDemo(roomId)?{dj:'테스트 공간',connected:false,phase:'demo',state:'테스트 공간입니다. 실제 방송에는 연결되지 않아요.',waitingSeconds:0,handle:''}:{...connectionView(r,spoon.connectionInfo(roomId)),handle:r.spoonHandle||'',nickname:r.djProfile?.nickname||''});return;}
       // [DJ] GET /api/room : 화면 전체 상태(safeRoom). 읽기 전에 일일·월간 초기화 규칙을 적용합니다.
+      // [DJ] GET /api/donation-summary : 이번 방송 후원 합계·상위 후원자·스티커별(스푼 donations.read 권한 필요, 읽기 전용). 데모 방에서는 사용할 수 없습니다.
+      if(req.method==='GET'&&path==='/api/donation-summary'){if(isDemo(roomId))throw Error('데모 방에서는 실제 후원 내역을 볼 수 없어요.');reply(res,200,{ok:true,...await spoon.donationSummary(roomId)});return;}
       if(req.method==='GET'&&path==='/api/room'){store.transaction(roomId,r=>engine.reset(r));reply(res,200,safeRoom(roomId));return;}
       // [DJ] GET /api/voice-inbox : 음성 메시지 수신함과 접수 링크.
       if(req.method==='GET'&&path==='/api/voice-inbox'){
