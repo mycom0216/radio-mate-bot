@@ -128,3 +128,20 @@ export function kstClock(ms){
   const d=new Date(ms+9*3600000),h=d.getUTCHours(),m=d.getUTCMinutes();
   return `${h<12?'오전':'오후'} ${h%12||12}시 ${String(m).padStart(2,'0')}분`;
 }
+
+// ── 날짜 · 새해 · 별명 · 위로 ──
+const WEEKDAYS=['일','월','화','수','목','금','토'];
+export function kstDateLabel(ms){
+  const d=new Date(ms+9*3600000);
+  return `${d.getUTCFullYear()}년 ${d.getUTCMonth()+1}월 ${d.getUTCDate()}일 ${WEEKDAYS[d.getUTCDay()]}요일`;
+}
+// 새해(다음 1월 1일)까지 남은 날수. 1월 1일 당일은 0.
+export function daysToNewYear(ms){
+  const d=new Date(ms+9*3600000),y=d.getUTCFullYear();
+  if(d.getUTCMonth()===0&&d.getUTCDate()===1)return {days:0,year:y};
+  return {days:Math.round((Date.UTC(y+1,0,1)-Date.UTC(y,d.getUTCMonth(),d.getUTCDate()))/86400000),year:y+1};
+}
+export const NICK_ADJ=['졸린','씩씩한','배고픈','반짝이는','느긋한','수줍은','용감한','엉뚱한','포근한','신나는'];
+export const NICK_NOUN=['고양이','토끼','다람쥐','펭귄','곰돌이','강아지','여우','햄스터','수달','부엉이'];
+export function nicknameToday(userId,day){return `${pick(`${userId}|${day}`,NICK_ADJ,'adj')} ${pick(`${userId}|${day}`,NICK_NOUN,'noun')}`;}
+export const COMFORTS=['오늘도 여기까지 온 것만으로 충분히 잘한 거예요.','힘들면 잠깐 쉬어가도 괜찮아요. 천천히 가도 돼요.','당신 이야기를 들어 주는 사람이 여기 있어요.','따뜻한 물 한 잔 마시고 숨을 크게 쉬어 봐요.','내일은 오늘보다 조금 더 가벼울 거예요.','잘하고 있어요. 스스로를 조금만 더 칭찬해 줘요.'];
