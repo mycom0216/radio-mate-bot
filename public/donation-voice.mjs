@@ -1,6 +1,13 @@
+// public/donation-voice.mjs — 10스푼 이상 후원 알림음과 채팅 낭독 재생기(DonationVoicePlayer)
+// 브라우저의 Web Audio(알림음)와 SpeechSynthesis(낭독)만 사용하며, 서버 호출은 생성자로 받은 read 콜백이 합니다(/api/donation-voice).
+// 쓰이는 곳: app.js(대시보드 탭 안에서 켜기), voice-alert.mjs(별도 낭독 창). 브라우저는 사용자가 화면을 누르기 전에는 소리를 막으므로 '잠금(locked)' 상태를 따로 다룹니다.
+// 후원 소식을 서버에 물어보는 간격(2초).
 const INTERVAL_MS = 2000;
+// 읽기 대기열 최대 길이. 소리 재생이 밀릴 때 오래된 후원이 끝없이 쌓이는 것을 막습니다.
 const MAX_QUEUE = 30;
 
+// 후원 알림음+채팅 낭독 재생기. read(after,roomId) 콜백으로 새 이벤트를 받아 대기열에 쌓고 하나씩 소리/음성(SpeechSynthesis)으로 재생합니다.
+// 생성 인자: read(서버 조회), onStop(멈췄을 때), onError(오류 알림), onUnlock(브라우저 소리 잠금이 풀렸을 때)
 export class DonationVoicePlayer {
   constructor({read, onStop, onError, onUnlock}) {
     this.read = read;
@@ -80,6 +87,7 @@ export class DonationVoicePlayer {
     this.timer = setTimeout(() => void this.poll(audio), INTERVAL_MS);
   }
 
+  // 주기적 조회: 마지막 위치(cursor) 이후 새 이벤트를 받아 대기열에 넣습니다. 소리가 아직 잠겨 있으면 지난 소식을 버립니다.
   async poll(audio) {
     try {
       const {cursor, events} = await this.read(this.cursor, this.room);
@@ -144,6 +152,7 @@ export class DonationVoicePlayer {
     });
   }
 
+  // 대기열 맨 앞 이벤트 하나를 재생합니다(한 번에 하나만).
   async play(audio) {
     if (this.playing) return;
     this.playing = true;

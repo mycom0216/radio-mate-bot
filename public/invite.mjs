@@ -1,14 +1,22 @@
+// public/invite.mjs — 연결 도우미 페이지(invite.html) 스크립트
+// 한 화면에서 1) 스푼 계정 동의 2) 방송 켜기 3) 봇 자동 연결 순서를 보여 주고 3초마다 상태를 새로 고칩니다.
+// 서버 API: /api/session, /api/connect-status(연결 상태), /api/reconnect(다시 연결), /api/bot-call-link(호출 링크 발급),
+//           /api/bot-call-public/<토큰>(링크로 연 사람용 상태·연결), /api/bot-call-code, /api/spoon-handle(@아이디 저장). 동의 화면은 /oauth/start.
+// 연결: connect-ui.mjs(순수 함수), invite-tools.mjs(주소·반복 확인·복사), request-json.mjs(요청)
 import {requestJSON} from './request-json.mjs';
 import {callToken,portableCallUrl,watchConnection,copyCallUrl} from './invite-tools.mjs';
 import {connectStartUrl,inAppBrowser,chromeIntentUrl,stepStates,waitingMeta,managerTip} from './connect-ui.mjs';
 // 연결 도우미: 한 화면에서 1) 스푼 계정 동의 2) 방송 켜기 3) 봇 자동 연결 순서를 보여 주고, 3초마다 상태를 스스로 새로 고칩니다.
+// [준비] 화면 요소(#invite-*, #connect-*)와 현재 주소에서 호출 토큰을 읽어 둡니다.
 const $=s=>document.querySelector(s);
 const account=$('#invite-account'),status=$('#invite-status'),button=$('#invite-summon'),authorize=$('#invite-authorize'),copy=$('#invite-copy'),linkBox=$('#invite-link');
 const card=$('#connect-card'),hint=$('#connect-hint'),meta=$('#connect-meta'),form=$('#connect-form'),handleInput=$('#connect-handle'),saveHandle=$('#connect-save-handle');
 const token=callToken(location.pathname),codeEntry=/^\/call\/?$/.test(location.pathname);
 $('#device-code-panel').hidden=!codeEntry;
+// session: /api/session 결과, checking: 상태 확인이 겹쳐 실행되지 않게 하는 잠금.
 let session=null,checking=false;
 const request=(path,data)=>requestJSON(path,data,{csrf:session?.csrf||''});
+// 토큰(/call/<토큰>)으로 열렸으면 공개 호출 API, 아니면 로그인한 DJ 본인용 재연결 API 를 씁니다.
 const endpoint=token?'/api/bot-call-public/'+token:'/api/reconnect';
 
 // 카카오톡 등 앱 안 브라우저 안내
@@ -17,6 +25,7 @@ if(inApp){$('#inapp-warning').hidden=false;const intent=chromeIntentUrl(location
  $('#inapp-copy').onclick=async()=>{status.textContent=await copyCallUrl(location.href,linkBox)?'주소를 복사했어요. Chrome·Safari 주소창에 붙여 넣으세요.':'아래 주소를 길게 눌러 복사하세요.';};}
 
 function markSteps(state){const s=stepStates(state);document.querySelectorAll('.connect-steps li').forEach(li=>{li.classList.toggle('done',s[li.dataset.step]==='done');li.classList.toggle('current',s[li.dataset.step]==='current');});}
+// 서버가 준 연결 상태(view.phase: waiting/connected/reconsent …)를 단계 표시·안내 문구·버튼에 반영합니다.
 function render(view){
  card.dataset.phase=view.phase||'starting';account.textContent=view.state||'방송 연결을 기다리고 있어요.';
  hint.hidden=!view.hint;hint.textContent=view.hint||'';meta.textContent=waitingMeta(view);
@@ -24,11 +33,13 @@ function render(view){
  const tip=managerTip(view),tipBox=document.querySelector('#manager-tip');if(tipBox){tipBox.hidden=!tip;tipBox.textContent=tip;}
  if(view.phase==='reconsent'){authorize.textContent='스푼 계정으로 다시 동의하기';authorize.classList.add('primary');}
 }
+// 상태를 서버에서 한 번 확인해 render() 합니다(화면이 숨겨져 있거나 이미 확인 중이면 건너뜀). watchConnection 이 3초마다 호출합니다.
 async function check(){if(document.hidden||checking)return;checking=true;try{
  if(token)render(await request(endpoint));
  else if(session?.loggedIn&&!session.testing){const view=await request('/api/connect-status');render(view);if(document.activeElement!==handleInput&&!handleInput.value)handleInput.value=view.handle?'@'+view.handle:'';}
 }catch(error){status.textContent=error.message;}finally{checking=false;}}
 
+// 첫 진입: /api/session 으로 로그인 여부를 보고 화면 모드(DJ 본인 / 호출 링크 / 코드 입력)를 정합니다.
 async function initialize(){try{
  button.hidden=true;copy.hidden=true;$('#invite-device-code').hidden=true;
  if(token){

@@ -1,4 +1,9 @@
+// [bot-profile.mjs] 방(DJ)별 봇 프로필(이름+PNG 사진) 입력 검증.
+// 주요 export: validateBotProfile(input) -> {name, avatar}.
+// 연결: server.mjs의 봇 프로필 저장 라우트가 호출합니다.
+// 보안: 사진은 data URL의 PNG만 허용하고 PNG 시그니처·IHDR·IEND 구조와 크기(320KB, 512x512 이하)를 직접 검사해 이상한 파일 업로드를 막습니다.
 // Profiles belong to the authenticated DJ's room; never to the shared Spoon account.
+// 이름: 공백·특수문자 없이 2~12자. avatar: 빈 문자열(사진 없음) 또는 base64 PNG data URL. 검사를 통과한 값만 돌려줍니다.
 export function validateBotProfile(input){
   const name=typeof input?.name==='string'?input.name.trim():'';
   if(!/^[^\s@!"'`<>]{2,12}$/u.test(name))throw Error('봇 이름은 공백 없이 2~12자로 입력하세요.');

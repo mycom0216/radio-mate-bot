@@ -1,3 +1,5 @@
+// [live-http-check.mjs] 개발용 점검 스크립트: 실행 중인 로컬 서버(PORT, 기본 4395)에 데모 세션으로 로그인해 맛집·카페 추천 명령과 장소 검색 API 응답을 확인합니다.
+// 쿠키+CSRF 토큰+Origin 헤더를 직접 붙여 server.mjs의 보호 장치를 통과하는 방식을 보여 주는 예시이기도 합니다. 운영 코드가 아닙니다.
 import assert from 'node:assert/strict';
 const base='http://127.0.0.1:'+(process.env.PORT||4395);
 const login=await fetch(base+'/api/demo',{method:'POST'});assert.equal(login.status,200);

@@ -1,10 +1,18 @@
 // 명령어(!) 없이 건네는 말을 알아듣고, 대답할 때와 가만히 있을 때를 정하는 규칙 모음입니다.
 // 외부 요청·DB 접근이 없는 순수 로직이며, 실제 답변은 core.mjs(Engine)가 lifestyle(AI·날씨·맛집)과 이어서 만듭니다.
+// [converse.mjs 읽는 법] 크게 네 부분입니다.
+// 1) 상수: 수다 정도(TALK)·호출 제한(CALL_LIMIT)·먼저 말 거는 문구(OPENERS 등)
+// 2) 말 알아듣기: 봇을 부르는지(callsBot/botNames), 말투 단서(cues·RX), 규칙으로 하는 말동무(smallTalk)
+// 3) naturalRequest: "서울 날씨 알려줘" 같은 명령어 없는 말을 "!날씨 서울"과 같은 요청으로 바꿔 줌
+// 4) Conversation 클래스: 방·사용자별 상태(이어 말하기, 횟수 제한, 먼저 말 걸기)를 들고 plan()으로 "대답할지/무엇으로 대답할지"를 결정
+// 모든 시각은 epoch 밀리초이며, 시계 의존 값(now)을 인자로 받아 테스트하기 쉽게 되어 있습니다. 호출하는 쪽은 core.mjs(Engine)입니다.
 import {foodTypes,cafeTypes} from './public/dining-guide.mjs';
 import {koreaDate,shiftDate,weatherRange} from './weather-periods.mjs';
 import {firstSentence} from './ai-chat.mjs';
 
+// chatMode(방 설정): off=대답 안 함 / call=봇을 부르거나 이어 말할 때만 / auto=부름+서비스 질문(날씨·맛집)+인사 등 / all=거의 모든 채팅에 대답
 export const CHAT_MODES=['off','call','auto','all'];
+// 봇 기본 이름(방 설정에 이름이 없을 때). botNames()와 AI 지침에서 씁니다.
 export const DEFAULT_CHAT_NAME='메이트';
 export const SESSION_MS=180000; // 봇이 답한 뒤 3분 동안은 "이어서 말하는 중"으로 봅니다.
 // 수다 정도(설정 chatTalk)별 대답 빈도: 같은 사람에게 다시 대답하기까지의 최소 간격(gap·fastGap=호출·서비스 질문), 5분 동안의 한 사람·한 방 횟수,
@@ -18,8 +26,11 @@ export const TALK={
 };
 // 봇 이름을 부르거나 봇과 이어 말하는 중이면 수다 정도와 상관없이 바로 대답합니다. (같은 사람 3초 간격, 5분에 20번까지만 — 도배 방지)
 export const CALL_LIMIT={gap:3000,perUser:20};
+// 방 설정의 chatTalk(quiet|normal|lively)에 맞는 TALK 값. 설정이 없거나 이상하면 가장 조용한 quiet로 합니다.
 export const talkOf=settings=>TALK[settings?.chatTalk]||TALK.quiet;
+// AI가 "끼어들지 않기로" 할 때 돌려주는 약속된 한 단어(프롬프트의 SKIP 지시와 짝). 지금 ai-chat.mjs는 이 한 단어를 보면 null을 돌려줍니다.
 export const SKIP='SKIP';
+// 채팅이 조용할 때 봇이 방 전체에 거는 말(차례대로 돌려 씁니다). 이름을 부르는 문구는 아래 PERSONAL_OPENERS / DJ_OPENERS / GROUP_OPENERS.
 const OPENERS=[
  'DJ님, 오늘 방송은 어떤 분위기로 가볼까요?',
  '여러분은 오늘 어떤 노래에 손이 가나요? 한 곡씩 들려주세요.',
@@ -68,26 +79,38 @@ const GROUP_OPENERS=[
  '{names} 오늘 기분 10점 만점에 몇 점이에요? ㅎㅎ',
  '{names} DJ님한테 하고 싶은 말 있으면 지금 해요 ㅎㅎ'
 ];
+// 설정한 간격(chatOpenerMinutes)과 별개로, 방송 연결 후 첫 말은 이 시간 동안 채팅이 조용하면 곧바로 겁니다.
 export const FIRST_OPENER_MS=60000; // 방송 연결 후 채팅이 1분 조용하면 첫 말을 겁니다.
+// 이름으로 부를 대상은 이 시간 안에 채팅한 사람으로 제한합니다(오래 전에 나간 사람을 부르지 않도록).
 export const SPEAKER_MS=900000; // 15분 안에 채팅한 청취자만 이름으로 부릅니다.
+// 먼저 말 걸기를 해도 되는 방인지: 설정에서 켜져 있고(chatOpenerEnabled), 대답 모드가 off가 아니며, 조용 모드(게임·자동 안내 쉬기)가 아닐 때.
 const canOpen=settings=>settings?.chatOpenerEnabled&&settings.chatMode!=='off'&&!settings.quiet;
 
 // NFKC는 ㅎㅇ·ㅂㅂ 같은 호환 자모를 다른 문자로 바꿔 버리므로, 전각 문자(！？)만 따로 반각으로 바꿉니다.
 const halfWidth=text=>text.replace(/[！-～]/gu,ch=>String.fromCharCode(ch.charCodeAt(0)-0xFEE0)).replace(/　/gu,' ');
+// 공백·전각 문자를 정리한 비교용 문자열. NFC 정규화 → 전각(！？ 등)을 반각으로 → 연속 공백을 한 칸으로 → trim. (한글 자모를 깨뜨리는 NFKC는 일부러 쓰지 않음)
 export const squash=text=>halfWidth(String(text??'').normalize('NFC')).replace(/\s+/gu,' ').trim();
+// 문자열을 정규식 안에 그대로 넣을 수 있게 특수문자를 이스케이프합니다.
 const escapeRe=value=>value.replace(/[.*+?^${}()|[\]\\]/gu,'\\$&');
+// min~max(포함) 사이 난수 정수. 테스트에서는 Conversation의 int 인자로 고정값 함수를 넣어 문구 선택을 결정적으로 만듭니다.
 const randomIndex=(min,max)=>min+Math.floor(Math.random()*(max-min+1));
 
 // ───────── 봇을 부르는 말 ─────────
 // 설정한 이름 + 라디오메이트 · 라메. "룸메이트"처럼 다른 낱말의 일부는 부른 것으로 보지 않습니다.
 // '라봇이'처럼 '이'로 끝나는 이름은 부를 때 '라봇아·라봇!'처럼 '이'를 빼고 부르므로 줄기('라봇')도 부르는 말로 봅니다.
 export const botNames=settings=>[...new Set([settings?.chatName||DEFAULT_CHAT_NAME,'라디오메이트','라메'].map(name=>squash(name).toLowerCase()).flatMap(name=>/[가-힣]이$/u.test(name)&&[...name].length>=3?[name,name.slice(0,-1)]:[name]).filter(name=>[...name].length>=2))];
+// text에 names 중 하나가 "낱말 시작"으로 들어 있으면 봇을 부른 것으로 봅니다. 앞에 한글·영문·숫자가 붙어 있으면(룸메이트 속 '메이트') 부른 것이 아닙니다.
+// 예: callsBot('메이트야 안녕',['메이트']) → true, callsBot('룸메이트랑 놀아',['메이트']) → false
 export function callsBot(text,names){
  if(!names?.length)return false;
  return new RegExp('(?<![가-힣a-z0-9])(?:'+names.map(escapeRe).join('|')+')','u').test(squash(text).toLowerCase());
 }
 
 // ───────── 말투 단서 ─────────
+// 말투 단서 정규식 모음(모두 squash+소문자화한 문장에 적용). 반응 종류별로 한 가지씩이며 cues()가 한꺼번에 검사합니다.
+// - bye 작별 / greeting 인사 / thanks 고마움 / identity "너 누구야" / help "뭐 할 수 있어" / howAreYou "뭐해" / emotion 감정 표현
+// - address "DJ·봇·AI"처럼 부르는 말 / botAddress 봇에게 직접 하는 말(아래 설명) / question 물음표·의문형 어미
+// 인사 정규식의 '안녕(?!히)'는 "안녕히 가세요"(작별)를 인사로 잘못 읽지 않게 하는 부정 전방탐색입니다.
 const RX={
  bye:/(?:안녕히\s*(?:계|가)|잘\s*자|굿\s*나잇|먼저\s*(?:갈게|가볼게|들어갈게|나갈게|자러)|가볼게|들어갈게|나갈게|이만\s*(?:가|갈|나)|퇴근|내일\s*(?:봐|또)|다음에\s*(?:봐|또)|자러\s*(?:갈|가)|바이바이|ㅂㅂ|빠이)/u,
  greeting:/(?:안녕(?!히)|안뇽|하이|헬로|할로|ㅎㅇ|방가|반가워|반갑|처음\s*(?:왔|와|뵙|인사)|왔어요|왔습니다|들어왔|굿\s*모닝|좋은\s*(?:아침|저녁|밤|하루)|하이루)/u,
@@ -103,6 +126,7 @@ const RX={
  botAddress:/(?<![가-힣a-z0-9])(?:봇|챗봇)|(?<![가-힣a-z0-9])[가-힣]{1,4}(?<!로)봇(?:아|야|님|이(?:야|아)?)(?![가-힣])|(?<![a-z0-9])bot(?![a-z0-9])/u,
  question:/[?？]|(?:뭐야|뭐예요|뭐에요|뭔가요|뭐지|어때요?|어떄요?|어떻게|인가요|나요|까요|ㄹ까요?|할까요?|할래요?)/u,
 };
+// 문장에서 말투 단서를 뽑아 {bye,greeting,thanks,identity,help,howAreYou,emotion,address,question} 불리언으로 돌려줍니다. 작별이면 인사는 false로 둡니다("잘 자요 안녕"의 중복 방지).
 export function cues(text){
  const t=squash(text).toLowerCase(),bye=RX.bye.test(t);
  return {bye,greeting:!bye&&RX.greeting.test(t),thanks:RX.thanks.test(t),identity:RX.identity.test(t),help:RX.help.test(t),howAreYou:RX.howAreYou.test(t),emotion:RX.emotion.test(t),address:RX.address.test(t),question:RX.question.test(t)};
@@ -110,7 +134,9 @@ export function cues(text){
 
 // ───────── AI 없이도 하는 말동무 ─────────
 export const fallbackChat='음, 그건 제가 잘 모르겠어요 ㅎㅎ 대신 "서울 날씨"나 "광주 맛집 추천"처럼 물어보면 알려드릴 수 있어요 ♡';
+// 시(0~23, KST) → 시간대 이름: 5~10 morning, 11~17 day, 18~22 evening, 그 밖 night. 인사 문구 고를 때 씁니다.
 const dayPart=hour=>hour>=5&&hour<11?'morning':hour>=11&&hour<18?'day':hour>=18&&hour<23?'evening':'night';
+// 시간대별 인사 문구. {who}는 smallTalk가 "하늘님"처럼 바꾸고, 이름이 없으면 비웁니다(공백·문장부호를 정리).
 const GREETINGS={
  morning:['{who} 좋은 아침이에요~ 오늘도 힘차게 시작해봐요 ♡','{who} 안녕하세요! 아침부터 와주셔서 반가워요 ㅎㅎ','굿모닝이에요 {who}! 오늘 하루도 잘 부탁해요 ♡'],
  day:['{who} 안녕하세요~ 반가워요! 오늘 하루는 어때요? ♡','어서 와요 {who}! 편하게 놀다 가세요 ㅎㅎ','{who} 반가워요~ 오늘 기분은 어때요?'],
@@ -123,6 +149,8 @@ const NIGHT_BYES=['잘 자요 {who}~ 좋은 꿈 꿔요 ♡','{who} 푹 자고 �
 const HOW=['저는 방송 들으면서 기다리고 있었어요 ㅎㅎ 오늘은 어떻게 지냈어요?','저야 늘 여기 있죠~ 오늘 하루는 어땠어요?'];
 const COMFORT=['그랬군요… 제가 옆에서 같이 있을게요 ♡','에고, 마음이 쓰였겠어요. 여기서 편하게 얘기해도 돼요 ㅎㅎ','{who} 오늘 고생 많았어요. 잠깐 쉬어가도 괜찮아요 ♡'];
 // 규칙으로 답할 수 있는 말(인사·고마움·작별·소개·기능 문의 등)에만 대답하고, 모르는 말은 null입니다. emotion은 AI가 없을 때의 위로 한마디까지 허용합니다.
+// smallTalk 동작: 입력이 비면 null → bye(22시~5시는 밤 인사) → thanks → identity → help → howAreYou → greeting(30자 이하) → emotion(옵션) 순서로 규칙에 맞으면 한 문구를 돌려주고, 아무 것도 안 맞으면 null입니다.
+// int는 난수 정수 함수(테스트용 주입), hour는 KST 시(0~23), name은 청취자 닉네임(12자까지만 사용).
 export function smallTalk(text,{name='',botName=DEFAULT_CHAT_NAME,hour=12,int=randomIndex,emotion=false}={}){
  const t=squash(text).toLowerCase();if(!t)return null;
  const who=name?[...String(name)].slice(0,12).join('')+'님':'',pick=list=>list[int(0,list.length-1)];
@@ -139,8 +167,12 @@ export function smallTalk(text,{name='',botName=DEFAULT_CHAT_NAME,hour=12,int=ra
 }
 
 // ───────── 명령어 없이 하는 날씨·맛집·카페 질문 ─────────
+// 자연어 날씨·맛집 질문에서 낱말을 쪼갤 때 쓰는 핵심 낱말. 긴 낱말이 먼저 오도록 정렬되어 있어야 합니다(예: '전국날씨'가 '날씨'보다 앞, '미세먼지'가 '먼지'보다 앞).
 const KEYWORDS=['전국날씨','초미세먼지','미세먼지','기상특보','맛집추천','추천맛집','카페추천','추천카페','알려주세요','추천해주세요','알려줄래','알려줘','추천해줘','이번주','다음주','옷차림','시간별','브리핑','대한민국','우리나라','지역별','시도별','날씨','기온','우산','일출','일몰','특보','맛집','카페','오늘','내일','모레','글피'];
+// 위 낱말을 앞뒤 공백으로 갈라 주는 정규식. 예: '서울날씨알려줘' → '서울 날씨 알려줘' 로 쪼개 낱말 단위로 볼 수 있게 합니다.
 const SPLIT=new RegExp('('+KEYWORDS.map(escapeRe).join('|')+')','gu');
+// 낱말 분류표(naturalRequest의 판별용): PERIODS 기간 / MARKERS "전국·전체·지역별" 표시 / WEATHER_NOUNS 날씨 관련 명사 / MODE_WORDS 부가 기능 낱말(우산·옷차림 등)
+// DINING_NOUNS 맛집·카페 낱말 / CUES 부탁·질문 표시(알려줘·어때·추천 등) / RAIN_VERBS "비 와요" 류 동사 / PARTICLES 조사 / STRIP 낱말 끝 조사 떼기 / MEALS 식사시간.
 const PERIODS=new Set(['이번주','다음주','오늘','내일','현재','지금']);
 const MARKERS=new Set(['전국','전국날씨','대한민국','한국','우리나라','전체','전지역','각','각지역','지역','지역별','시도별','도별','지방별','전부','모든','모두']);
 const WEATHER_NOUNS=new Set(['전국날씨','날씨','기온','온도','우산','옷차림','일출','일몰','미세먼지','초미세먼지','먼지','특보','기상특보','브리핑','시간별','시간대별','어제']);
@@ -151,13 +183,20 @@ const RAIN_VERBS=new Set(['와','와요','올까','올까요','오나','오나�
 const PARTICLES=/^(?:은|는|이|가|도|을|를|만|의|에|엔|에서|으로|로|랑|이랑|하고|과|와|요|야|이야|인데|인가|인가요|이에요|예요)$/u;
 const STRIP=/(?:에서|에는|으로|은|는|이|가|도|을|를|만|의|에|엔|로)$/u;
 const MEALS=new Set(['아침','점심','저녁']);
+// 동네·역·거리 이름처럼 보이는 낱말(예: 역삼동, 광교역, 홍대거리). 지역 사전에 없어도 맛집·카페 검색어로는 받아 줍니다.
 const LOCAL=/^[가-힣]{1,8}(?:동|구|시|군|읍|면|리|역|로|길|거리|시장|대학교|해수욕장)$/u;
 // 날씨 서비스가 모르는 시간 표현(주말·지난주·올해 등)은 엉뚱한 날씨를 답하지 않도록 아예 다루지 않습니다. 낱말로 쪼개기 전에 원문에서 찾습니다.
 const UNSUPPORTED_TIME=/(?:이번|다음)\s*주말|주말|지난\s*주|그제|그저께|올해|내년|이번\s*달|다음\s*달/u;
 // 모레·글피는 날씨 서비스가 날짜로만 알아듣습니다. 이번 주를 넘어가면 다음 주 범위로 안내합니다.
+// 모레·글피를 날씨 서비스가 알아듣는 날짜로 바꿉니다. 이번 주 범위 안이면 'YYYY-MM-DD', 넘어가면 '다음주 YYYY-MM-DD'.
 const dayToken=(offset,now)=>{const date=shiftDate(koreaDate(now),offset);return weatherRange('thisWeek',now).dates.includes(date)?date:'다음주 '+date;};
 // 반환: {kind:'날씨'|'전국날씨'|'맛집'|'카페', arg} — 기존 !명령어와 같은 형식이라 lifestyle.answer에 그대로 넣을 수 있습니다. 애매하면 null(=보통 대화로 넘김).
 // 규칙: ① 날씨·맛집 같은 핵심 낱말이 있고 ② 알려줘·어때·? 같은 부탁/질문 표시가 있거나 군더더기 없는 명사구(예: "이번주 전국날씨")여야 합니다. "오늘 날씨 좋다" 같은 혼잣말은 건드리지 않습니다.
+// naturalRequest 규칙 요약(예시):
+// "서울 날씨 알려줘" → {kind:'날씨', arg:'서울'} / "이번주 전국날씨" → {kind:'전국날씨', arg:'이번주'} / "비 와요?" → {kind:'날씨', arg:'우산'} (물음표나 부탁 표시가 있을 때만)
+// "광주 동명동 카페 추천해줘" → {kind:'카페', arg:'광주 동명동'} / "오늘 날씨 좋다" → null (혼잣말)
+// 처리: 60자·12낱말 이하만 보고 → 낱말을 분류(기간·지역·부가기능·부탁표시·모르는 낱말) → 맛집·카페면 날씨 낱말이 섞였거나 지역 낱말이 너무 많으면 포기 → 날씨면 모르는 낱말이 거의 없을 때만 인정.
+// isRegion(낱말)은 날씨 서비스가 아는 지역 이름인지 알려 주는 함수로 호출한 쪽(core.mjs)이 넣어 줍니다.
 export function naturalRequest(message,{isRegion=()=>false,now=Date.now()}={}){
  const original=squash(message);if(!original||original.startsWith('!')||[...original].length>60)return null;
  const asked=/[?？]/u.test(original);
@@ -200,6 +239,7 @@ export function naturalRequest(message,{isRegion=()=>false,now=Date.now()}={}){
 // ───────── 언제 끼어들까 ─────────
 // 방 단위 설정(chatMode)에 따라 부르는 말·이어 말하기·인사·질문·감정 표현에 답하고, 청취자끼리의 수다에는 끼어들지 않습니다.
 // 메모리 상태만 가집니다(재시작하면 초기화). 한 사람이나 한 방이 대화를 독점해 채팅이 도배되지 않도록 횟수도 제한합니다.
+// 메모리 상태: sessions(이어 말하기 만료 시각), logs·rooms(5분 안 대답 시각 기록), texts(같은 말 도배 방지), openers(방별 먼저 말 걸기 상태), speakers(방별 최근 채팅 청취자).
 export class Conversation{
  constructor({int=randomIndex}={}){this.int=int;this.sessions=new Map();this.logs=new Map();this.rooms=new Map();this.texts=new Map();this.openers=new Map();this.speakers=new Map();}
  // 방송 채팅에 말한 청취자(DJ 제외)를 기억합니다. talked=true는 봇과 대화한 사람(우선해서 말 걸기)입니다.
@@ -233,6 +273,7 @@ export class Conversation{
  // 봇이 먼저 말을 거는 때는 두 가지입니다. (둘 다 설정한 간격마다 최대 한 번)
  //  1) 채팅이 간격 동안 조용할 때 → 방 전체에 거는 말과 최근 채팅한 사람을 이름으로 부르는 말을 번갈아
  //  2) 채팅은 오가는데 봇이 간격 동안 아무 말도 안 했을 때(아무도 봇에게 말을 걸지 않음) → 최근 채팅한 청취자를 이름으로 불러 대화에 끼어듦
+ // 반환: 보낼 문구(문자열) 또는 null. 문구를 낸 뒤에는 nextAt을 interval만큼 뒤로 미룹니다. 실제 전송 직전에 canDeliverOpener로 다시 확인하세요.
  takeOpener(room,now){
   if(!room.live||!canOpen(room.settings))return null;
   const state=this.openerState(room.id,now),interval=room.settings.chatOpenerMinutes*60000;
@@ -265,10 +306,12 @@ export class Conversation{
   state.nextAt=now+interval;
   return text;
  }
+ // 문구를 만든 뒤 전송 전에 상황이 바뀌지 않았는지 확인합니다: 방송 중·설정 유지·그 사이 새 채팅이 없었고(busyAt 예외)·만든 지 30초 안일 때만 true.
  canDeliverOpener(room,created,now){
   const state=this.openers.get(room?.id);
   return !!(room?.live&&canOpen(room.settings)&&state&&(state.busyAt===created||state.lastActivity<created)&&now-created<30000);
  }
+ // 전송에 성공한 문구를 90초 동안 기억해 두었다가, 그 질문에 대한 청취자 답을 AI가 맥락에 맞게 이어 가게 합니다(recentOpener).
  openerDelivered(room,text,now){
   const state=this.openers.get(room);if(state)state.prompt={text,expires:now+90000};
  }
@@ -276,7 +319,9 @@ export class Conversation{
   const prompt=this.openers.get(room)?.prompt;
   return canOpen(settings)&&prompt?.expires>now?prompt.text:'';
  }
+ // 이 사용자가 아직 "이어 말하기" 구간(봇이 마지막으로 답한 뒤 sessionMs 동안)에 있는지.
  inSession(room,user,now){return (this.sessions.get(room+'|'+user)??0)>now;}
+ // 대답을 내보내도 되는지(도배 방지). call=true(봇을 부름·이어 말하기)면 같은 사람 3초 간격·5분 20번(CALL_LIMIT)만, 그 밖에는 수다 정도(talk)별 간격·5분 한도를 씁니다.
  allow(room,user,now,{fast=false,talk=TALK.lively,call=false}={}){
   const key=room+'|'+user,mine=(this.logs.get(key)||[]).filter(time=>time>now-300000),theirs=(this.rooms.get(room)||[]).filter(time=>time>now-300000);
   if(call)return !(mine.length&&now-mine.at(-1)<CALL_LIMIT.gap)&&mine.length<CALL_LIMIT.perUser;
@@ -292,6 +337,12 @@ export class Conversation{
   if(this.rooms.size>500)this.rooms.delete(this.rooms.keys().next().value);
  }
  // 반환: null(가만히 있기) 또는 {kind:'service'|'chat', request, text, trigger, mayskip, fallback}
+ // plan 결정 순서(위에서 아래로 먼저 맞는 것):
+ // 1) 대답 모드 off·사용자 없음·명령어('!')·200자 초과·URL·자음/이모티콘만 있는 글·60초 안 같은 말 반복 → 대답 안 함(null)
+ // 2) 방금 다른 답이 나간 직후(responseGap 초)는 건너뜀(단, 봇을 부르거나 이어 말하는 중이면 예외), '@사람' 지목은 봇을 부르지 않았으면 무시
+ // 3) trigger 결정(우선순위): call(부름) > session(이어 말하기) > service(날씨·맛집 질문) > social(인사·작별·고마움 등) > opener(봇이 건넨 말에 대한 답) > guess(질문·감정·호칭) > all(모든 채팅)
+ // 4) 조용 모드·call 모드 제한, 그리고 allow()의 횟수 제한을 통과해야 합니다.
+ // 반환 kind는 서비스 요청이면 'service'(request 포함), 아니면 'chat'(AI 또는 fallback 문구로 대화)입니다.
  plan({roomId,event,settings,now,names=botNames(settings),isRegion=()=>false,lastResponse=0,opener=''}){
   const talk=talkOf(settings);
   // 조용히 모드에서는 "모든 채팅에 대답"을 "자유 대화"처럼 줄여, 평범한 말에는 끼어들지 않습니다.

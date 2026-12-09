@@ -1,7 +1,18 @@
+// [outbox.mjs] 봇 채팅 "발송 대기열(아웃박스)".
+// 역할: 봇이 방송 채팅에 보낼 문장을 SQLite `outbox` 테이블에 쌓아 두고, 한 번에 하나씩 안전하게 내보냅니다.
+// 주요 export: Outbox 클래스 (enqueue / list / retry / cancel / flush).
+// 연결: store(상태 저장소, db 보유)를 받아 쓰고, 실제 전송 함수(send)는 호출하는 쪽(server.mjs/spoon.mjs)이 넘겨 줍니다.
+//       말투 변환은 cute-tone.mjs가 담당합니다.
+// 상태 흐름: pending -> sending -> sent | pending(재시도·지연) | uncertain(전송 여부 불확실) | failed | expired | cancelled
+// 알아둘 점:
+//  - 중복 발송이 "누락"보다 더 나쁘다고 보아, 전송 직전에 sending으로 먼저 표시합니다. 응답을 못 받은 경우(ambiguous)는 자동 재전송하지 않고 uncertain으로 두어 DJ가 직접 재시도하게 합니다.
+//  - event_key가 같은 문장은 INSERT OR IGNORE 로 한 번만 쌓입니다(이벤트 중복 처리 방지).
 import { randomUUID } from 'node:crypto';
 import { cuteText, aegyoText } from './cute-tone.mjs';
 export class Outbox {
+  // store: 상태 저장소. db는 같은 SQLite 연결, locks는 "지금 전송 중인 방" 집합입니다(같은 프로세스 내 중복 전송 루프 방지).
   constructor(store) { this.store=store;this.db=store.db;this.locks=new Set(); }
+  // 대기열에 문장 1개를 넣습니다. key는 이벤트 고유 키(같은 key는 무시되어 중복 발송을 막음), 글자 수는 스푼 채팅 한도에 맞춰 200자로 자릅니다([...text]는 이모지를 한 글자로 세기 위함).
   enqueue(room,key,text,now=Date.now()) {
     if(!text)return;
     // 귀여운 말투: 방마다 !귀염 끄기 로 끌 수 있어요. 봇이 먼저 말 거는 글(chat-opener)은 매번 애교를 더해요. 봇 자신의 글이 되돌아와도 알아보도록 저장 문구를 바꿔서 보관해요.
@@ -10,8 +21,11 @@ export class Outbox {
     this.db.prepare('INSERT OR IGNORE INTO outbox(id,room,event_key,text,created,due,attempts,status) VALUES(?,?,?,?,?,?,0,?)')
       .run(randomUUID(),room,key,[...text].slice(0,200).join(''),now,now,'pending');
   }
+  // DJ 화면에 보여 줄 "아직 안 나간" 메시지 목록(최대 100개, 오래된 순).
   list(room){return this.db.prepare("SELECT id,text,created,attempts,status,due FROM outbox WHERE room=? AND status!='sent' ORDER BY created LIMIT 100").all(room);}
+  // 불확실·실패·만료 상태의 메시지를 DJ가 수동으로 다시 대기(pending)로 돌립니다. 시도 횟수와 생성 시각을 초기화해 만료 기준(10분)에 바로 걸리지 않게 합니다.
   retry(room,id){this.db.prepare("UPDATE outbox SET status='pending',attempts=0,created=?,due=? WHERE room=? AND id=? AND status IN ('uncertain','failed','expired')").run(Date.now(),Date.now(),room,id);}
+  // 아직 안 나간(pending) 또는 실패한 메시지를 취소합니다. 이미 전송 중(sending)인 것은 취소할 수 없습니다.
   cancel(room,id){this.db.prepare("UPDATE outbox SET status='cancelled' WHERE room=? AND id=? AND status IN ('pending','failed')").run(room,id);}
   // 대기열에서 보낼 메시지를 꺼내 보냅니다. 기본은 한 번에 1개이고, max를 늘리면 쌓여 있는 메시지를 이어서 보냅니다.
   // (이어 보낼 때 앞 메시지와의 간격은 send 함수가 알아서 기다립니다) 한 번이라도 '보냄'이 아니면 그 자리에서 멈춥니다.
@@ -20,6 +34,7 @@ export class Outbox {
     if(this.locks.has(room))return;this.locks.add(room);
     try {
      for(let count=0;count<max;count++){
+      // at: 첫 반복은 호출자가 준 now(테스트에서 시간 고정 가능), 이어 보내는 반복은 실제 현재 시각을 씁니다. 아래에서 10분(600000ms) 넘게 못 나간 대기 메시지는 오래된 소식이므로 만료 처리합니다.
       const at=count?Date.now():now;
       this.db.prepare("UPDATE outbox SET status='expired' WHERE room=? AND status='pending' AND created<?").run(room,at-600000);
       const row=this.db.prepare("SELECT * FROM outbox WHERE room=? AND status='pending' AND due<=? ORDER BY created,rowid LIMIT 1").get(room,at);
@@ -33,6 +48,7 @@ export class Outbox {
       else if(kind==='deferred')this.db.prepare("UPDATE outbox SET status='pending',attempts=attempts-1,due=? WHERE id=? AND status='sending'").run(now+5000,row.id);
       else if(kind==='retry'&&row.attempts<4)this.db.prepare("UPDATE outbox SET status='pending',due=? WHERE id=? AND status='sending'").run(now+Math.min(60000,5000*2**row.attempts),row.id);
       else this.db.prepare("UPDATE outbox SET status=? WHERE id=? AND status='sending'").run(kind==='ambiguous'?'uncertain':kind==='cancelled'?'cancelled':'failed',row.id);
+      // 보냄/취소가 아니면(지연·재시도·불확실·실패) 순서를 지키기 위해 뒤 메시지를 건너뛰지 않고 여기서 멈춥니다.
       if(kind!=='sent'&&kind!=='cancelled')return;
      }
     }finally{this.locks.delete(room);}

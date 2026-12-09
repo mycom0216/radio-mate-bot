@@ -1,3 +1,47 @@
+// =====================================================================================
+// public/app.js — RadioMate 관리 화면(DJ 대시보드) 전체를 그리는 단일 페이지 앱(SPA)
+// -------------------------------------------------------------------------------------
+// [역할]  index.html 이 불러오는 메인 스크립트입니다. 서버(server.mjs)가 주는 방송 상태(room)를
+//         받아 HTML 문자열로 만들어 #content 에 넣고(render), 버튼·입력 이벤트를 받아 다시 서버에 보냅니다.
+//         프레임워크 없이 "상태 변수 → render() → innerHTML" 방식이라 코드를 위에서 아래로 읽으면 됩니다.
+//         (용량 때문에 압축 스타일의 아주 긴 한 줄이 많습니다. 줄 위의 주석을 먼저 읽으세요.)
+//
+// [화면(page)]  dashboard(대시보드) · games(게임) · shop(상점) · songs(신청곡) · fans(청취자·팬랭킹)
+//               notices(공지) · records(기록·보상) · settings(운영·백업) · autoChat(자동채팅)
+//               voice(음성메시지) · test(명령어 테스트, 데모 전용) · help(명령어 안내)
+//               chat / lifestyle / ai (커뮤니티 화면 — community.mjs 가 그림)
+//
+// [서버 통신]  모든 호출은 api(path,data) 한 함수를 거칩니다(request-json.mjs 의 requestJSON 래퍼).
+//     data 가 없으면 GET, 있으면 POST(JSON) 이며 CSRF 토큰(X-CSRF-Token)을 자동으로 붙입니다.
+//     주요 엔드포인트:  /api/session(로그인·설정 여부) · /api/room(방송 전체 상태, 4초마다 갱신)
+//       /api/settings(설정 저장) · /api/song(신청곡 조작) · /api/test·/api/test-like·/api/test-donation(모의 테스트)
+//       /api/voice-inbox·/api/voice-action(음성메시지) · /api/screen-capture*(후원 캡처) · /api/dj-status
+//       /api/donation-voice(후원 낭독) · /api/diagnostics(점검) · /api/backup·/api/logout 등
+//
+// [파일 구조 지도 — 위에서 아래 순서]
+//   1) import                      : 화면 조각·순수 함수 모듈(.mjs)을 가져옵니다.
+//   2) 헬퍼·전역 상태              : $, esc, num, session/room/page/dirty/busy …, api(), toast()
+//   3) 후원 낭독(donationVoice)    : 후원 알림음·채팅 낭독 자동 켜기
+//   4) 화면 부품                   : card/toggle/field/table 같은 HTML 조각 + 각종 *Panel() 카드
+//   5) render()                    : page 값에 따라 html 을 만들어 #content 에 넣는 핵심 함수
+//   6) collect()/reload()/bindForms(): 화면 → 설정 객체 수집, 서버에서 다시 읽기, 폼 제출 연결
+//   7) 클릭 이벤트 위임            : document 'click' 한 곳에서 data-action / data-* 로 모든 버튼 처리
+//   8) init()                      : 첫 로그인 확인과 화면 시작
+//   9) descriptions / commandGroups: 페이지 설명 문구, 명령어 안내 데이터
+//  10) 검색·변경 감지·테스트 도구  : searchBox/applyFilter, setDirty/mayLeave, sendTest/sendDonation
+//  11) 재생(Playback)·음성 재생·4초 새로 고침(refreshSharedRoom)
+//
+// [commandGroups 와 문서·테스트의 연결]
+//   commandGroups 는 "명령어 안내" 화면의 데이터이자 문서의 원본입니다.
+//   docs/build-commands.mjs 가 이 파일에서 commandGroups 선언의 여는 대괄호부터 닫는 대괄호(줄 맨 앞의 닫는 대괄호+세미콜론)까지만 잘라 읽어
+//   docs/COMMANDS.md 를 만들고, test/guide-commands.test.mjs 가 둘이 일치하는지 검사합니다.
+//   -> 그 구간의 내용·모양(선언 시작 문자열과 끝 모양)을 바꾸면 테스트가 깨집니다.
+//
+// [연결 파일]  index.html(껍데기) · styles.css · bot-profile-ui/operations-ui/diagnostics-ui/extra-ui/community.mjs(화면 조각)
+//              chat-levels/studio-state/studio-icons/menu-paste/affinity.mjs(순수 로직) · playback/youtube-player/
+//              playback-position/song-utils.mjs(신청곡 재생) · donation-voice.mjs · request-json.mjs · 서버: server.mjs/core.mjs
+// =====================================================================================
+// [가져오기] 화면 조각(UI)·순수 함수 모듈입니다. 모듈별로 분리되어 있어 이름만 봐도 용도를 알 수 있습니다.
 import {botProfilePanel,botAccountPanel,profilePhoto,profileSyncText} from './bot-profile-ui.mjs';
 import {mountCommunity} from './community.mjs';
 import {spoonChargeUrl} from './spoon-charge.mjs';
@@ -16,17 +60,38 @@ import {groupKeeps,songVideoId,keepExpiryLabel} from './song-utils.mjs';
 import {requestJSON} from './request-json.mjs';
 import {diagnosticsHTML} from './diagnostics-ui.mjs';
 import {DonationVoicePlayer} from './donation-voice.mjs';
+// [헬퍼]
+// $(선택자)  : document.querySelector 줄임말(없으면 null)
+// esc(값)    : HTML 특수문자(& < > 따옴표)를 이스케이프. 서버에서 온 글자를 innerHTML 에 넣기 전에 반드시 통과시켜 XSS 를 막습니다.
+// num(값)    : 숫자를 한국식 천 단위 쉼표 문자열로(null/NaN 은 0).
 const $=s=>document.querySelector(s),esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),num=v=>Number(v||0).toLocaleString('ko-KR');
+// [핵심 상태 변수]
+// session : /api/session 결과(loggedIn, csrf, demo, configured …)
+// room    : /api/room 결과. 방송 전체 상태(settings, users, songs, current …) — 화면은 전부 이 값에서 그려집니다.
+// page    : 지금 보는 화면 이름(titles 의 키). /player 주소로 열면 신청곡 화면부터 시작
+// chats   : 명령어 테스트 대화 기록   dirty: 저장 안 한 변경이 있는지   savedRoom: 마지막 저장본(되돌리기·충돌 비교용)
+// busy    : 서버 요청 처리 중 여부(중복 클릭 방지)   toastTimer: 알림 자동 숨김 타이머
 let session,room,page=location.pathname==='/player'?'songs':'dashboard',chats=[],toastTimer,dirty=false,savedRoom,busy=false;
+// voiceInbox: 음성메시지 수신함 데이터 / historyRoom: 테스트 기록을 저장 중인 방 id / navigationVersion: 메뉴를 빠르게 연타할 때 늦게 도착한 응답을 버리기 위한 번호 / diagnostics: 운영 점검 결과
 let voiceInbox=null,historyRoom=null,navigationVersion=0,diagnostics=null;
+// 테스트 대화 기록(chats)을 새로 고침해도 남도록 sessionStorage 에 저장합니다. 방(room) id 별로 따로 저장하며, 저장 공간이 막혀도 화면이 죽지 않게 예외를 삼킵니다.
 function persistHistory(){if(historyRoom)try{sessionStorage.setItem('studio-test:'+historyRoom,JSON.stringify({chats,identity:testIdentity}));}catch{}}
+// 방이 바뀌었을 때 그 방의 테스트 기록을 sessionStorage 에서 복원합니다(parseTestHistory 가 깨진 값을 걸러 줌). 같은 방이면 아무것도 하지 않습니다.
 function restoreHistory(id){if(historyRoom===id)return;historyRoom=id;try{const data=parseTestHistory(sessionStorage.getItem('studio-test:'+id));chats=data?.chats||[];if(data?.identity)testIdentity=data.identity;}catch{chats=[];}}
+// 검색창 입력값을 화면을 다시 그려도 유지하기 위한 보관소(팬·기록·도움말 화면별).
 const filters={fans:'',records:'',help:''};
+// 명령어 테스트에서 '누가 말하는지'(고유 ID·닉네임·DJ 여부). 새로 고침 뒤에도 복원됩니다.
 let testIdentity={user:'listener-1',name:'청취자1',dj:false};
+// 페이지 이름 -> 화면 제목. 이 키 목록이 곧 page 로 쓸 수 있는 값의 전부입니다. (아래 descriptions 와 키가 같아야 합니다.)
 const titles={ai:'AI와 다정한 대화',chat:'방송 채팅방',lifestyle:'날씨 · 여행 · 교통',dashboard:'방송 대시보드',games:'게임 설정',shop:'아이템 상점',songs:'신청곡 관리',fans:'청취자 · 팬랭킹',notices:'공지 · 자동 안내',records:'기록 · 보상 관리',settings:'운영 · 백업',autoChat:'자동채팅',voice:'음성메시지 수신함',test:'명령어 테스트',help:'명령어 안내'};
+// 낚시 물고기 등급 이름. 인덱스(0~4)가 서버의 rarity 숫자와 같습니다.
 const rarities=['일반','고급','희귀','영웅','전설'];
+// 서버 호출 공통 함수. path 만 주면 GET, data 를 주면 POST(JSON). CSRF 토큰을 자동 첨부하고, AI·테스트·생활정보처럼 느린 요청은 30초, 나머지는 15초 뒤 시간 초과 처리합니다. 로그인이 풀리면(401) 상단 세션 안내(#session-alert)를 보여 줍니다.
 async function api(path,data){return requestJSON(path,data,{csrf:session?.csrf||'',timeoutMs:(path.startsWith('/api/test')||path.startsWith('/api/ai-talk')||path.startsWith('/api/lifestyle'))?30000:15000,onUnauthorized:()=>{if($('#session-alert'))$('#session-alert').hidden=false;}});}
+// ── 후원 알림음·채팅 낭독 ── 10스푼 이상 후원 알림음과 채팅 낭독을 이 탭에서 재생합니다.
+// 서버(/api/donation-voice)에서 새 소식을 받아 DonationVoicePlayer(donation-voice.mjs)가 읽어 줍니다. 별도 창은 voice-alert.mjs 참고.
 const donationVoiceButton=$('#donation-voice');
+// 낭독 버튼의 켜짐/꺼짐 표시(aria-pressed·색)를 맞춥니다.
 function showDonationVoiceState(enabled){
  donationVoiceButton.setAttribute('aria-pressed',String(enabled));
  donationVoiceButton.classList.toggle('primary',enabled);
@@ -43,10 +108,15 @@ const donationVoice=new DonationVoicePlayer({
 });
 // 후원 알림음·채팅 낭독은 DJ가 버튼을 누르지 않아도 화면을 열면 자동으로 켜지고, 꺼져 있으면 20초마다 다시 켭니다.
 // DJ가 버튼으로 끄면 그 탭에서만 꺼 두고(새로고침·다시 열기 전까지), 다음에 화면을 열면 저절로 다시 켜집니다.
+// 낭독 자동 시작 선호값 키. sessionStorage 에 '0' 이면 DJ가 이 탭에서 껐다는 뜻입니다.
 const VOICE_PREF='donation-voice-auto';
+// 브라우저 자동재생 차단이 풀린 시각(ms). 같은 클릭이 '켜기'와 '끄기'로 두 번 처리되는 것을 막는 데 씁니다.
 let voiceUnlockedAt=0;
+// 낭독 자동 시작 선호값 읽기/쓰기. 인자 없이 부르면 '자동으로 켜도 되나?'(true/false), 값을 주면 저장합니다.
 function voicePref(value){try{if(value===undefined)return sessionStorage.getItem(VOICE_PREF)!=='0';sessionStorage.setItem(VOICE_PREF,value?'1':'0');}catch{return true;}}
+// 20초마다 낭독이 꺼져 있으면 다시 켜 보는 재시도 타이머.
 setInterval(()=>void autoStartDonationVoice(),20000);
+// 로그인한 방이 있고 낭독이 꺼져 있으며 DJ가 끈 적이 없을 때만 자동으로 켭니다. 실패해도 조용히 넘어갑니다.
 async function autoStartDonationVoice(){
  if(!session?.loggedIn||!session.room||donationVoice.enabled||!voicePref())return;
  try{
@@ -56,6 +126,7 @@ async function autoStartDonationVoice(){
   if(donationVoice.locked){toast('화면을 한 번 누르면 후원 알림음 · 채팅 낭독이 자동으로 켜져요.');}
  }catch{}
 }
+// 낭독 버튼 클릭: 켜져 있으면 끄고(이 탭에서만 꺼 둠), 꺼져 있으면 켭니다.
 donationVoiceButton.onclick=()=>void run(async()=>{
  // 잠겨 있던 소리를 이 버튼 클릭으로 막 열었으면 끄지 않고 켜진 상태로 둡니다.
  if(donationVoice.enabled&&Date.now()-voiceUnlockedAt<1500)return;
@@ -71,6 +142,7 @@ donationVoiceButton.onclick=()=>void run(async()=>{
  }finally{donationVoiceButton.disabled=false;}
 });
 addEventListener('pagehide',()=>donationVoice.stop());
+// 화면 아래 알림(#toast)을 5초 동안 보여 줍니다. 저장 완료·오류 메시지에 모두 씁니다.
 function toast(text){$('#toast').textContent=text;$('#toast').hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('#toast').hidden=true,5000);}
 // 인사 없이 나간 청취자 목록 (스푼 봇 API에 강퇴 기능이 없어 DJ가 스푼 앱에서 직접 강퇴합니다)
 function hitRunPanel(){
@@ -80,10 +152,15 @@ function hitRunPanel(){
     :`${room.listeningStatus?`<p class="small">⚠️ ${esc(room.listeningStatus)}</p>`:''}${list.length?`<table><thead><tr><th>닉네임</th><th>입장</th><th>나간 것 확인</th></tr></thead><tbody>${list.map(x=>`<tr><td>${esc(x.name)}</td><td>${time(x.joinedAt)}</td><td>${time(x.checkedAt)}</td></tr>`).join('')}</tbody></table>`:'<p class="small">아직 기록이 없어요.</p>'}`;
   return card(`인사 없이 나간 청취자${s.hitRunEnabled&&list.length?` (${list.length})`:''}`,`${body}<p class="small">입장 후 ${s.hitRunMinutes||3}분 안에 채팅 없이 나간 청취자예요. 채팅으로는 알리지 않습니다. 스푼 봇 API에는 강퇴 기능이 없어 필요하면 스푼 앱에서 직접 강퇴해 주세요. 봇 매니저 지정과 청취자 목록 권한이 필요하며, 1분마다 확인합니다. 최근 7일 · 최대 100명까지 보관합니다.</p>`);
 }
+// [화면 부품] card(제목,본문,오른쪽추가) : 카드 한 장의 HTML 문자열. 아래 toggle/field/table/empty 도 모두 HTML 문자열을 돌려줍니다. 제목·본문은 호출하는 쪽이 esc() 처리해야 합니다.
 function card(title,body,extra=''){return `<section class="card"><div class="section-head"><h2>${title}</h2>${extra}</div>${body}</section>`;}
+// 스위치(체크박스) HTML. data-setting=설정키 로 collect()가 값을 거둬 갑니다. 기본값은 현재 room.settings[key].
 function toggle(key,label,value=room.settings[key]){return `<label class="switch"><input type="checkbox" data-setting="${key}" ${value?'checked':''}>${label}</label>`;}
+// 입력칸 HTML(숫자·글자 등). data-field=설정키 로 collect()가 거둬 갑니다. hint 는 아래 작은 안내 글.
 function field(label,key,value=room.settings[key],type='number',hint=''){return `<label class="field">${label}<input data-field="${key}" type="${type}" value="${esc(value)}">${hint?`<span class="small">${hint}</span>`:''}</label>`;}
+// 내용이 없을 때 보여 주는 빈 상태 안내 상자.
 function empty(t){return `<div class="empty">${t}</div>`;}
+// [후원 캡처 카드] 한 줄로 길게 쓰인 함수: 후원 순간을 화면 캡처로 남기는 확장 기능의 연결 상태·연결 코드 발급·서버 보관 캡처 목록 영역을 그립니다. 연결 정보는 /api/screen-capture, 목록은 loadCaptureFiles()가 채웁니다. 기록(records) 화면에 표시됩니다.
 function screenCapturePanel(){const config=room.screenCapture,enabled=config&&config.expiresAt>Date.now();return card('후원 순간 실제 방송 화면 캡처',`<p>기준 스푼(기본 200스푼) 이상 후원 이벤트를 수신하면 PC Chrome·Edge 확장 기능이 선택한 스푼 방송 탭의 보이는 영역을 즉시부터 1초 간격으로 최대 5장 연속 PNG로 저장해 후원 모션 전후 화면을 담습니다. 결제 영수증이나 생성 이미지가 아닌 실제 화면입니다.</p><p class="small">1. <a href="/extensions/donation-capture.zip" download>캡처 확장 ZIP 다운로드</a> 후 압축을 풀고 브라우저 확장 관리 화면에서 개발자 모드 → 압축해제된 확장 로드로 설치하세요.<br>2. 아래에서 연결 정보를 발급·복사한 뒤, PC 스푼 방송 탭에서 확장 아이콘을 누르고 붙여넣으세요.<br>3. 대상 DJ 방송인지 확인하고 연결 → 5장 연속 테스트 캡처를 누른 뒤 방송 탭을 활성 상태로 유지하세요.</p><p>대상 DJ: <strong>${esc(room.name)}</strong> · ${enabled?'후원 감지 연결 발급됨 · '+new Date(config.expiresAt).toLocaleString('ko-KR')+'까지':'연결 정보 미발급 또는 만료'}</p>${captureStatusHtml(room.captureStatus,Date.now())}${field('캡처할 후원 기준 (스푼 이상, 한 번에)','screenCaptureMin')}<p class="small">후원 한 건이 이 스푼 이상일 때만 캡처합니다. 기본 300스푼이며, 더 작은 후원은 캡처하지 않습니다. 값을 바꾼 뒤 아래 저장을 눌러 주세요.</p>${saveButton()}<div class="actions"><button data-action="capture-issue" ${room.id==='demo'?'disabled':''}>캡처 연결 정보 발급</button><button data-action="capture-revoke" ${room.id==='demo'?'disabled':''}>서버 연결 해제</button></div><label class="field">확장 기능에 붙여넣을 연결 정보<textarea id="capture-setup" rows="4" readonly placeholder="연결 정보를 발급하면 표시됩니다. 다른 사람에게 공유하지 마세요."></textarea></label><button data-action="capture-copy">연결 정보 복사</button><p class="small">12시간 유효하며 발급할 때 이전 연결은 해제됩니다. 확장 기능이 찍은 PNG는 그 PC의 다운로드/RadioMate-Captures에 저장하고, 서버 업로드가 켜져 있으면 이 서버에도 보관합니다(확장 버전 1.2.0 이상, 영상 녹화는 1.3.0 이상). 서버에 보관된 캡처는 아래에서 태블릿·폰을 포함한 어떤 기기에서든 내려받을 수 있습니다. 다른 탭·최소화·10초 지난 후원은 건너뜁니다. 브라우저·탭을 닫으면 캡처가 중지됩니다. 후원 모션을 인식하는 방식이 아닌 약 4초간 연속 화면 저장입니다. 모션이 늦거나 꺼져 있으면 포함되지 않을 수 있습니다. 기존 확장은 ZIP을 다시 받아 교체하고 확장 관리 화면에서 새로고침 후 방송 탭에 재연결하세요(버전 1.3.0). 모바일 스푼 앱의 자동 화면 캡처는 지원하지 않습니다(태블릿·폰의 스푼 앱 화면은 직접 찍을 수 없고, 방송을 PC 브라우저로 보고 있는 곳에 확장 기능을 설치해야 합니다). 충전·결제 정보는 수집하지 않고 DJ에게 전달된 후원을 감지합니다.</p>`)+card('서버에 보관된 후원 캡처',`<p class="small">확장 기능이 올린 캡처를 이 서버가 돌아가는 PC에 보관합니다(방마다 최근 30일·1000장). 사진 아래 <b>저장</b>을 누르면 지금 보고 있는 기기(태블릿·폰은 갤러리/다운로드)에 내려받습니다. 후원 한 건의 사진 5장(영상 녹화를 켰다면 영상 포함)은 <b>ZIP</b>으로 한 번에 받을 수 있어요.</p><div class="actions"><button data-action="capture-files-refresh">상태·목록 새로고침</button><button data-action="capture-files-clear">서버 캡처 모두 지우기</button></div><div id="capture-files" class="capture-files" aria-live="polite"><p class="small">불러오는 중…</p></div>`);}
 // 캡처가 안 될 때 어디서 막혔는지 보여 주는 진단: 확장이 서버에 마지막으로 접속한 때와, 마지막으로 받은 후원이 캡처 대상이 되었는지(아니면 이유)를 표시합니다.
 // (서버를 다시 시작하면 초기화되는 값입니다)
@@ -113,6 +190,7 @@ function captureFilesHtml(data){
     const zipText=videos.length?`영상${images.length?'+사진 '+images.length+'장':''} ZIP으로 저장`:`${images.length}장 ZIP으로 저장`;
     return `<article class="capture-event"><h3>${esc(first.nickname)} · ${num(first.amount)}스푼${first.amount===0?' (테스트)':''}</h3><p class="small">${esc(time(first.time))} · ${videos.length?'영상 '+videos.length+'개 · ':''}사진 ${images.length}장</p><div class="capture-grid">${videoHtml}${imageHtml}</div><div class="actions"><a class="button" href="/api/screen-capture/zip/${encodeURIComponent(eventId)}" download>${zipText}</a></div></article>`;}).join('');
 }
+// 서버에 보관된 캡처 목록(/api/screen-capture/files)을 받아 #capture-files 에 captureFilesHtml 결과를 넣습니다. 데모 방에서는 건너뜁니다.
 async function loadCaptureFiles(){const box=$('#capture-files');if(!box||room.id==='demo')return;try{const data=await requestJSON('/api/screen-capture/files',undefined,{csrf:session?.csrf||'',timeoutMs:15000});if($('#capture-files'))$('#capture-files').innerHTML=captureFilesHtml(data);}catch(error){if($('#capture-files'))$('#capture-files').innerHTML='<p class="small">캡처 목록을 불러오지 못했습니다: '+esc(error.message)+'</p>';}}
 
 // 운영 체크: 봇이 채팅에서 대화하지 않는 설정이면 이유와 켜는 방법을 보여 줍니다.
@@ -120,18 +198,25 @@ function chatCheckRow(s){
  const why=s.botOff?['봇이 꺼져 있어요','채팅에 !봇켜기를 치거나 위 "봇 끄기" 스위치를 끄고 저장하세요.']:s.chatMode==='off'?['봇이 명령어에만 대답해요','"봇 수다"에서 조용히를 누르면 대화와 먼저 말 걸기가 켜져요.']:s.quiet?['조용 모드라 부를 때만 대답해요','먼저 말 걸기와 게임도 쉬어요. 조용 모드를 끄고 저장하면 다시 켜져요.']:null;
  return `<div class="check-row"><span class="status-dot ${why?'warning':''}"></span><div><strong>${why?why[0]:'봇이 채팅에서 대화하는 상태예요'}</strong><p class="small">${why?why[1]:'이름을 부르면 대답하고, 채팅이 조용하면 먼저 말을 걸어요. (채팅: !봇상태)'}</p></div></div>`;
 }
+// '설정 저장' / '변경 취소' 버튼 줄. 실제 저장은 클릭 처리기의 data-action="save" 에서 합니다.
 function saveButton(){return '<div class="actions"><button class="primary" data-action="save">설정 저장</button><span class="small">저장 전 기존 설정은 자동 백업됩니다.</span></div>';}
+// 표 HTML 도우미: headers(머리글 배열), rows(이미 <tr>…</tr> 로 만든 문자열 배열).
 function table(headers,rows){return `<div class="table-wrap"><table><thead><tr>${headers.map(h=>`<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div>`;}
 // ── DJ 상태 시작 ── 자리비움·화장실 등 DJ 상태를 버튼으로 정하고, 청취자 대화방·채팅 !상태에 함께 표시합니다.
 const DJ_STATUS_BUTTONS=['자리비움','화장실','통화 중','일하는 중','식사 중'];
 function djStatusAgo(since){const m=Math.max(1,Math.round((Date.now()-since)/60000));return m<60?m+'분':Math.floor(m/60)+'시간'+(m%60?' '+m%60+'분':'');}
+// DJ 상태 카드(한 줄 길이 코드): DJ_STATUS_BUTTONS 버튼과 직접 입력칸을 보여 주고, 눌리면 클릭 처리기가 /api/dj-status 로 보냅니다.
 function djStatusPanel(){const st=room.djStatus;return card('DJ 상태',`<div class="check-row"><span class="status-dot ${st?'warning':''}"></span><div><strong>${st?'지금 상태: '+esc(st.text):'방송 중'}</strong><p class="small">${st?esc(djStatusAgo(st.since))+' 전부터 · 청취자 대화방과 채팅 !상태에 표시됩니다.':'잠시 자리를 비울 때 누르면 청취자에게 알려 줍니다.'}</p></div>${st?'<button class="primary" data-action="dj-status-clear">복귀</button>':''}</div><div class="actions">${DJ_STATUS_BUTTONS.map(t=>`<button data-dj-status="${esc(t)}" ${st?.text===t?'aria-pressed="true" class="primary"':''}>${esc(t)}</button>`).join('')}</div><div class="actions"><label class="field" style="flex:1">직접 입력 (30자 이내)<input id="dj-status-text" maxlength="30" placeholder="예: 편의점 다녀올게요"></label><button data-action="dj-status-custom">상태 표시</button></div><p class="small">채팅에서도 !화장실 · !자리비움 · !통화중 · !일중 · !식사중 · !상태 문구 / !복귀 로 바꿀 수 있습니다. 해제하지 않으면 12시간 뒤 자동으로 사라집니다.</p>`);}
 // ── DJ 상태 끝 ──
+// ★ 화면 그리기의 중심. room·page 를 읽어 html 문자열을 만들고 마지막에 #content.innerHTML 에 한 번에 넣습니다.
+// 페이지마다 if(page===...) 블록이 이어지며(대시보드·게임·상점·신청곡·팬·공지·기록·설정·…), 끝에서 검색 필터·변경 감지·재생 패널·폼 연결(bindForms)을 다시 적용합니다.
+// 상태를 바꾼 뒤에는 항상 render()를 다시 부르면 됩니다.
 function render(){
  if($('#shared-settings-status'))$('#shared-settings-status').textContent=room.name+' · 방송 설정 v'+(room.settingsRevision||0)+' · 같은 DJ 계정의 PC·모바일 공유 (약 4초마다 확인)';
  $('#page-title').textContent=titles[page];$('#connection').textContent=room.connection;$('#demo-banner').hidden=room.id!=='demo';document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('active',b.dataset.page===page));
  const users=Object.values(room.users),s=room.settings;
  let html='';
+ // [dashboard] 방송 대시보드: 통계 카드, 빠른 설정, 신청곡 대기열, 운영 체크, 처음 사용 안내.
  if(page==='dashboard'){
   const stats=[['등록 청취자',users.length,'방송별 독립 프로필'],['누적 애청지수',num(users.reduce((a,u)=>a+affinityScore(u),0)),'청취 시간 + 시간별 채팅 참여'],['대기 신청곡',room.songs.length,'1인 연속 최대 2곡'],['보상 확인 대기',room.special.filter(x=>['pending','policy-pending'].includes(x.status)).length,'전설 물고기 · 황금주사위']];
   const waiting=room.special.filter(x=>['pending','policy-pending'].includes(x.status)).length;
@@ -146,32 +231,41 @@ function render(){
   <details class="card"><summary>일일 한도와 미확정 정책</summary><p class="small">낚시 20만 EXP·20만 PT / 홀짝 당첨 이익 50만 PT / 전체 게임 보상 100만 PT</p><ul class="list">${s.pending.map(p=>`<li>${esc(p)}</li>`).join('')}</ul></details></div></div>`;
 
  }
+ // [games] 게임 설정: 낚시·룰렛·채팅왕·대결·복권 등. 아래 긴 줄은 card()/toggle()/field() 호출의 연속입니다.
  if(page==='games')html=`<div class="grid two">${card('낚시',`${toggle('fishing','낚시 사용')}${fishingWhoField()}<p class="small">1회 60 EXP · 2배 적용 시 120 EXP / 하루 최대 20만 EXP</p><p class="small">낚시 행운 보너스는 고급 이상 물고기(황금주사위 제외)의 확률을 (1 + 보너스%)배로 늘려 PT를 더 많이 주는 물고기가 자주 나오게 합니다. 0이면 보너스 없음. ${fishOddsLine()}</p><div class="fields">${field('꽝 확률 (%)','miss')}${field('낚시 행운 보너스 (%)','fishingLuck')}${field('명령어 대기시간 (초)','cooldown')}</div><label class="field">물고기 보상 방식<select data-field="payout"><option value="random" ${s.payout==='random'?'selected':''}>범위 내 무작위 (임시 기본값)</option><option value="fixed" ${s.payout==='fixed'?'selected':''}>물고기 최소 PT를 고정 단가로 사용</option></select></label><label class="field">황금주사위 한도 정책<select data-field="goldenPolicy"><option value="pending" ${s.goldenPolicy==='pending'?'selected':''}>미정 — 자동으로 굴리고 보상은 보류</option><option value="fishing" ${s.goldenPolicy==='fishing'?'selected':''}>낚시 20만 + 전체 100만 한도 적용</option><option value="special" ${s.goldenPolicy==='special'?'selected':''}>전체 100만 한도만 적용</option></select></label><div class="note">꽝은 현재 EXP만 지급합니다. 확률 UP 사용 시 낚시 성공 중 희귀 이상 70%·미만 30%로 배분합니다.</div>`)}${card('홀짝',`${toggle('odd','홀짝 사용')}<p class="small">!홀 20000 / !짝 20000 · 성공 시 원금 포함 2배 반환</p><div class="fields">${field('최소 베팅 PT (임시)','betMin')}${field('최대 베팅 PT (임시)','betMax')}</div><div class="line"><span>기본 확률</span><strong>홀 50% · 짝 50%</strong></div><div class="line"><span>아이템 적용</span><strong>홀 65% · 짝 35%</strong></div><div class="note">일일 한도는 원금 제외 당첨 이익의 합계입니다. 패배해도 누적 이익은 줄지 않습니다. 남은 한도보다 큰 베팅은 차단합니다.</div><p class="small">미니게임 주사위는 별도로 켤 수 있으며 PT·EXP 정산은 없습니다. 황금주사위를 낚으면 보상 주사위가 자동으로 굴러갑니다.</p>`)}</div><div class="card" style="margin-top:20px"><div class="section-head"><h2>물고기 도감 설정</h2><button data-action="add-fish">+ 물고기 추가</button></div><p class="small">기본 목록·가중치는 예시입니다. 일반/고급/희귀/영웅/전설 PT 범위는 합의한 범위로 검증됩니다.</p>${fishTable()}${saveButton()}</div>`;
  if(page==='games')html+=roulettePanel()+chatRacePanel()+battlePanel()+lotteryRewardPanel()+card('청취 시간 · 복권 자동 지급',`${toggle('listenRewards','청취 자동 보상 사용')}${toggle('affinityNotices','자체 애청지수 상승 안내 (5분 간격)')}${field('복권 지급 간격 (분)','listenMinutes')}${field('매회 지급 복권 (장)','listenTickets')}${field('하루 지급 한도 (장)','listenDailyCap')}<p class="small">5분마다 증가분과 누적 자체 지수를 점수로 안내합니다. 공식 온도는 !애청온도 또는 !온도로 조회합니다. 복권 일일 한도 도달 후에도 상승 안내는 계속합니다. 1분 간격 청취자 목록으로 접속 시간을 추정합니다. 확인된 청취 1분마다 애청지수 1점, 매시간 첫 채팅에 5점이 쌓이며 스푼 공식 애청온도와는 별개입니다. 서버 중단·목록 확인 실패 시간은 적립하지 않습니다.</p><p class="small">${esc(room.listeningStatus||'listeners.read 권한으로 스푼 연결이 필요합니다.')}</p>${saveButton()}`);
  if(page==='games')html=extraUI.miniGames(s)+html;
+ // [shop] 아이템 상점: 상품 가격·재고·판매 여부. (그린 뒤 아래쪽에서 상품 카드마다 표시 이름 입력칸을 추가로 끼워 넣음)
  if(page==='shop')html=`<p class="muted">경험치는 쌓이고, 포인트는 즐거움이 됩니다. 모든 효과는 20분간 개인에게 적용돼요.</p><div class="grid three">${s.items.map((i,index)=>card(i.name,`<div class="item-icon">${['♧','×2','◐'][index]}</div><p class="small">${['낚시 성공 시 희귀 등급 이상 70%. 꽝 확률 유지.','낚싯대 던지기 60 → 120 EXP. 일일 한도 유지.','홀짝 결과를 홀 65% · 짝 35%로 적용.'][index]}</p>${field('가격 (PT)',`item-${i.id}`,i.price)}<label class="switch"><input data-item-enabled="${i.id}" type="checkbox" ${i.enabled?'checked':''}>판매 중</label><div class="line"><span>지속시간</span><strong>20분</strong></div>`)).join('')}</div><div class="note">같은 효과 재사용 시 배율 대신 시간이 연장됩니다. ${s.pauseItems?'관련 게임 OFF·조용 모드·방송 미연결 동안 아이템 시간이 일시정지됩니다.':'현재 설정에서는 게임 OFF·방송 종료 중에도 시간이 흐릅니다. 운영 설정에서 일시정지를 켤 수 있습니다.'} 홀짝 EXP 2배는 EXP 획득 경로와 맞지 않아 미제공 상태입니다.</div>${saveButton()}`;
+ // [songs] 신청곡 관리: 접수 설정, 현재곡, 대기열, 완료된 곡.
  if(page==='songs')html=`<div class="grid two">${card('신청곡 접수',`${toggle('requests','신청곡 받기')}<div class="line"><strong>연속 신청</strong><span>같은 청취자 최대 2곡</span></div><p class="small">다른 청취자의 신청이 들어오면 다시 신청할 수 있습니다.</p>${toggle('duplicateSongs','같은 곡 중복 허용')}${field('1인당 대기열 보유 한도 (임시)','requestMax')}${saveButton()}`)}${card('현재 재생 중',room.current?`<h2>${esc(room.current.title)}</h2><p class="small">신청: ${esc(room.current.name)}</p><button data-link-song="${esc(room.current.id)}">영상 연결·변경</button> <a href="https://www.youtube.com/results?search_query=${encodeURIComponent(room.current.title)}" target="_blank" rel="noopener noreferrer">YouTube 검색 ↗</a>`:empty('현재곡이 없습니다.'),`<button data-action="song-finish" ${room.current?'':'disabled'}>완료</button>`)}</div><div class="card" style="margin-top:20px"><div class="section-head"><h2>신청곡 대기열 <span class="count">${room.songs.length}</span></h2><button class="primary" data-action="song-next" ${room.songs.length?'':'disabled'}>다음 곡을 현재곡으로 →</button></div>${room.songs.length?table(['순서','곡명','신청자','관리'],room.songs.map((x,i)=>`<tr><td>${i+1}</td><td>${esc(x.title)}<br><span class="small">${songVideoId(x)?'YouTube 재생 가능':'제목 검색 또는 영상 링크 연결 필요'}</span></td><td>${esc(x.name)}</td><td><div class="queue-actions"><button class="primary" data-play-song="${esc(x.id)}">이 곡 재생</button><button data-link-song="${esc(x.id)}">영상 연결</button><a href="https://www.youtube.com/results?search_query=${encodeURIComponent(x.title)}" target="_blank" rel="noopener noreferrer">YouTube 검색 ↗</a><button data-move-song="${esc(x.id)}" data-direction="-1" aria-label="${esc(x.title)} 위로" ${i===0?'disabled':''}>↑</button><button data-move-song="${esc(x.id)}" data-direction="1" aria-label="${esc(x.title)} 아래로" ${i===room.songs.length-1?'disabled':''}>↓</button><button data-remove-song="${esc(x.id)}">삭제</button></div></td></tr>`)):empty('신청곡이 들어오면 여기에 표시됩니다.')}${room.songUndo&&room.songUndo.expires>Date.now()?'<div class="note">마지막으로 삭제한 곡을 5분 이내에 복원할 수 있습니다. 대기열이 바뀌면 취소됩니다. <button data-action="song-undo">삭제 되돌리기</button></div>':''}<p class="small">이전곡: ${esc(room.previous?.title||'이전에 재생한 곡이 없습니다.')} </p><p class="small">DJ의 !이전곡·!다음곡은 재생할 곡을 선택합니다. !재생으로 시작하고 !멈춤으로 정지합니다. !삭제 → 번호 입력 또는 !삭제 2로 삭제합니다. !이전곡 삭제·!다음곡 삭제 뒤에는 가수·곡명을 입력하세요. 청취자는 곡 정보만 조회합니다. YouTube 링크는 !신청곡 https://youtu.be/영상ID 형식으로 신청할 수 있습니다. 멜론·스포티파이·애플뮤직·지니·벅스 곡 링크로 신청하면 곡 정보를 읽어 YouTube에서 같은 곡을 찾아 재생합니다. 재생 시작은 상단 플레이어를 사용하세요. 제목만 신청한 곡은 영상 연결 버튼으로 링크를 붙여넣으세요. 서버에 YouTube 검색 키가 있으면 제목을 자동 검색합니다.</p></div>`;
  if(page==='songs')html+=card('완료된 신청곡',room.songHistory?.length?table(['곡명','신청자','완료 시각','관리'],room.songHistory.map(song=>`<tr><td>${esc(song.title)}</td><td>${esc(song.name)}</td><td>${new Date(song.completedAt).toLocaleString('ko-KR',{timeZone:'Asia/Seoul'})}</td><td><button data-remove-song="${esc(song.id)}">삭제</button></td></tr>`)):empty('재생이 끝나거나 다른 곡으로 넘어가면 완료 목록에 남습니다.'));
+ // [fans] 청취자·팬랭킹: 온도 순위, 수동 지급·회수, 청취자 표, 킵(보관) 기록.
  if(page==='fans'){
   const sorted=temperatureRank(room.users);
   html=djRankPanel()+card('공식 온도 수신 안내','<p>스푼이 입장 이벤트로 제공한 애청온도를 그대로 표시합니다. 입장 후 변동이 계속 갱신되는 값은 아니며, 수신한 온도가 높은 순서로 표시합니다(스푼 공식 랭킹 아님). 미수신·미제공은 0도로 간주하지 않습니다. events.presence 권한과 봇 매니저 지정이 필요합니다. !애청온도 · !온도로 본인 값을 확인할 수 있습니다.</p>')+searchBox('fans','닉네임 또는 고유 ID 검색')+card('청취자 · 스푼 애청온도',sorted.length?table(['표시 순서','청취자 / ID','스푼 애청온도 · 마지막 입장값','자체 애청지수','레벨','EXP','PT','복권'],sorted.map((u,i)=>`<tr data-search="${esc(u.name+' '+u.id)}"><td>${i+1}</td><td>${esc(u.name)}<br><span class="small mono">${esc(u.id)}</span></td><td>${esc(temperatureLabel(u))}<br><span class="small">${temperatureReceivedTime(u)?'수신 '+esc(temperatureReceivedTime(u)):'입장 이벤트 미수신'}</span></td><td>${num(affinityScore(u))}점<br><span class="small">청취 ${Math.floor((u.listeningMs||0)/60000)}분 · 채팅 ${u.chatAffinityPoints||0}점</span></td><td><strong>Lv.${Math.floor(u.exp/s.levelStep)+1}</strong><progress class="exp-progress compact" value="${u.exp%s.levelStep}" max="${s.levelStep}" aria-label="${esc(u.name)} 레벨 진행도"></progress></td><td>${num(u.exp)}</td><td>${num(u.pt)}</td><td>${num(u.tickets)}</td></tr>`)):empty('!내정보를 입력하면 청취자 프로필이 자동으로 만들어집니다.'));
   html+=`<div class="grid two" style="margin-top:20px">${card('DJ 수동 지급 · 회수',`<p class="small">수동 PT 지급은 일일 획득 한도 집계에서 제외됩니다. 복권은 양수로 지급, 음수로 회수하며 0은 변경하지 않습니다. 정수로 입력하세요. 전체 지급은 복권만, 1~1,000장 범위의 양수만 가능합니다.</p><form id="grant-form"><label class="field">닉네임·ID·연결한 @스푼아이디·이메일 (입력 시 우선 사용)<input name="target" maxlength="254" autocomplete="off" placeholder="@닉네임 일부 또는 연결한 @스푼아이디·이메일"></label>${userSelect(users)}<label class="field">종류<select name="kind"><option value="pt">PT</option><option value="tickets">복권</option></select></label><label class="field">수량<input name="amount" type="number" required></label><label class="field">사유<input name="reason" required maxlength="200"></label><label class="switch"><input type="checkbox" name="all">등록된 청취자 전체에게 복권 지급 (체크하면 위의 청취자 선택은 무시됩니다)</label><button class="primary" ${users.length?'':'disabled'}>지급 / 회수</button></form>`)}${card('보유 킵 관리',`<p class="small">유효기간: ${keepExpiryLabel()} · 다음 달 1일 00:00 초기화. 같은 보상은 수량으로 정리하며 사용 완료·취소 내역은 아래에 보관합니다. 청취자도 !킵 사용 번호 / !킵 취소로 이용할 수 있습니다.</p><form id="keep-form">${userSelect(users)}<label class="field">보상 이름<input name="text" required maxlength="100"></label><button ${users.length?'':'disabled'}>킵 등록</button></form><div style="margin-top:15px">${users.flatMap(u=>groupKeeps(u.keeps).map(k=>`<div class="line"><span>${esc(u.name)} · ${esc(k.name)} <strong>×${k.count}</strong></span><button data-keep-user="${esc(u.id)}" data-keep-name="${esc(k.name)}" data-keep-count="${k.count}">1개 사용</button></div>`)).join('')||empty('보유 중인 킵이 없습니다.')}</div>`)}</div>`;
  }
  if(page==='fans')html+=card('계정 ID·이메일 비공개 연결',`<p class="small">스푼 공식 API는 이메일·계정 태그를 제공하지 않습니다. DJ가 확인한 정보를 한 번 연결하면 닉네임·ID·등록한 이메일로 지급할 수 있습니다. 이메일은 원문을 저장하거나 표시하지 않습니다. 채팅에 개인정보를 입력하기보다는 이 관리 화면에서 지급하세요.</p><form id="identity-form">${userSelect(users)}<label class="field">추가 계정 ID<input name="alias" maxlength="100" autocomplete="off"></label><label class="field">연결할 이메일<input name="email" type="email" maxlength="254" autocomplete="off"></label><div class="actions"><button class="primary" type="submit" value="set">비공개 연결 저장</button><button type="submit" value="clear">선택 청취자 연결 해제</button></div></form><p class="small">${users.map(user=>`${esc(user.name)}: ${user.accountAlias?'ID 연결 ':''}${user.emailAlias?'이메일 연결됨':''}`).filter(line=>/연결/.test(line)).join(' / ')||'아직 연결한 정보가 없습니다.'}</p>`)+keepHistoryPanel(users);
+ // [notices] 공지·자동 안내: 충전 안내 문구, 공지 표, 후원 메뉴판 등.
  if(page==='notices')html=card('스푼 충전 안내 · !스푼',`${field('충전 안내 문구 (최종 응답 200자 이내)','spoonNotice',s.spoonNotice,'text')}<p><a href="${spoonChargeUrl(session.chargeRegion||'kr')}" target="_blank" rel="noopener noreferrer" class="charge-link">공식 스푼 충전창 열기 ↗</a></p><p class="small">!스푼 입력 시 안내와 공식 충전 링크를 함께 보냅니다. 청취자·DJ 모두 링크를 눌러 이동할 수 있습니다. 봇이 모바일 앱이나 웹 화면을 자동으로 열거나 /스푼을 대신 실행하지는 않습니다. 할인 조건·최종 결제 금액은 공식 화면에서 확인하세요.</p>${saveButton()}`)+card('프로그램 소개 · 10분 자동 안내',`${toggle('introEnabled','프로그램 소개 안내 사용')}${field('소개 멘트 (200자 이내)','introText',s.introText,'text')}<p class="small">방송 연결 후 10분부터 전송합니다. 조용 모드·방송 종료 시 보내지 않으며, 전송 성공 시점부터 다음 10분을 계산합니다.</p>${saveButton()}`)+card('좋아요 자동 인사',`${toggle('likeGreetingEnabled','무료 좋아요 인사 사용')}${field('인사 문구 — {name}, {amount} 사용 가능','likeGreeting',s.likeGreeting,'text')}<p class="small">같은 청취자에게 10분에 한 번 인사합니다. 조용 모드와 전체 응답 간격을 지키며, 실제 연동에는 events.like 권한으로 스푼 계정 재연결이 필요합니다.</p>${saveButton()}`)+`<div class="grid two">${card('방송 안내',`${field('!공지 문구','notice',s.notice,'text')}${field('입장 인사 — {name} 사용 가능','welcome',s.welcome,'text')}${toggle('smartWelcome','상황에 맞는 입장 인사 (첫 방문 · 오랜만 · 10/30/50/100번째 방문)')}${toggle('hitRunEnabled','인사 없이 바로 나간 청취자 기록 (대시보드에만 표시)')}${field('입장 후 몇 분 안에 나가면 기록 (1~30분)','hitRunMinutes')}${field('후원 반응 — {name}, {amount} 사용 가능','donation',s.donation,'text')}<p class="small">입장 인사는 봇 매니저 지정이 필요합니다. 방송 연결 중 같은 청취자의 재입장은 중복 환영하지 않습니다.</p>`)}${card('플레이리스트 공지 초안',`${toggle('playlistMode','플레이리스트 모드')}${field('방송 제목','playlistTitle',s.playlistTitle,'text')}<button data-action="draft">현재 설정으로 공지 초안 만들기</button><label class="field" style="margin-top:15px">생성된 초안<textarea id="draft" rows="4" placeholder="제목과 신청곡 접수 여부로 안내 문구를 만듭니다."></textarea></label><button data-action="add-draft">초안을 10분 자동 안내로 추가</button>`)}</div>${menuBoardPanel()}${donationDonorTicketPanel()}${donationTicketPanel()}${donationExpPanel()}<div class="card" style="margin-top:20px"><div class="section-head"><h2>자동 안내</h2><button data-action="add-notice">+ 안내 추가</button></div>${noticeTable()}${saveButton()}</div>`+hitRunPanel();
+ // [records] 기록·보상 관리: 오늘의 기록, 특별 보상 대기, 캡처·운영 로그.
  if(page==='records'){
   const today=new Date(Date.now()+9*3600000).toISOString().slice(0,10),ach=room.achievers.filter(a=>a.day===today);
   html=searchBox('records','청취자, 기록 종류, 내역 검색')+`<div class="grid two">${card('오늘의 100만 PT 달성자',ach.length?ach.map((a,i)=>`<div class="line"><span>${i+1}. ${esc(a.name)}</span><span class="small">${new Date(a.time).toLocaleTimeString('ko-KR',{timeZone:'Asia/Seoul'})}</span></div>`).join(''):empty('아직 달성자가 없습니다.'))}${card('전설 특별 보상 · 확인 대기',room.special.filter(x=>['pending','policy-pending'].includes(x.status)).map(x=>`<div class="line"><div><strong>${esc(x.name)} (@${esc(x.user)}) · ${esc(x.fish)}</strong><div class="small">${esc(x.day)} ${x.die?`/ ${num(x.base)} × ${x.die} = ${num(x.amount)} PT`:''}</div></div><div class="inline"><button data-special="${esc(x.id)}" data-amount="${x.amount}">지급</button><button data-reject="${esc(x.id)}">제외</button></div></div>`).join('')||empty('확인할 보상이 없습니다.'))}</div><div class="card" style="margin-top:20px"><div class="section-head"><h2>지급 · 구매 · 사용 기록</h2></div>${table(['시간 (한국)','청취자','종류','내역'],room.logs.map(l=>`<tr data-search="${esc((room.users[l.user]?.name||l.user)+' '+l.user+' '+(logNames[l.type]||l.type)+' '+JSON.stringify(l.data))}"><td>${new Date(l.time).toLocaleString('ko-KR',{timeZone:'Asia/Seoul'})}</td><td>${esc(room.users[l.user]?.name||l.user)}${room.users[l.user]?`<div class="small mono">@${esc(l.user)}</div>`:''}</td><td>${esc(logNames[l.type]||l.type)}</td><td>${logDetail(l)}</td></tr>`))}</div>`;
  }
  if(page==='records')html=screenCapturePanel()+opsLogPanel()+html;
+ // [settings] 운영·백업: 운영 설정, 봇 프로필·계정, 운영 점검(diagnostics), 백업·복원.
  if(page==='settings')html=`<div class="grid two">${card('운영 설정',`${field('방송 표시 이름','roomName',room.name,'text')}${field('개인별 명령어 대기시간 (초)','cooldown')}${field('방송 전체 응답 최소 간격 (초)','responseGap')}${field('레벨당 필요 EXP (임시)','levelStep')}${toggle('attendance','출석 ON — 하루 복권 20장')}${toggle('pauseItems','아이템 시간 일시정지 — 게임 OFF·방송 종료·조용 모드')}<p class="small">이 설정을 켜면 관련 게임을 쓸 수 있는 동안만 효과 시간이 줄어듭니다. 기존 운영과의 호환을 위해 기본 OFF입니다.</p><label class="field" style="margin-top:15px">금칙어 — 한 줄에 하나<textarea id="banned" rows="3">${esc(s.bannedWords.join('\n'))}</textarea></label><p class="small">금칙어는 감지·기록하며 해당 명령은 처리하지 않습니다. 공식 봇 API에 채팅 삭제·강퇴 기능이 없어 스푼에서 직접 조치해야 합니다. 기록 메뉴에서 banned-word로 검색하세요.</p>${saveButton()}`)}${card('백업 · 복원',`<p class="small">물고기·상점·방송 설정만 복원합니다. 청취자의 잔액이나 EXP는 변경하지 않습니다.</p><button data-action="backup">지금 설정 백업</button><div style="margin-top:18px">${room.backups.map(b=>`<div class="line"><span class="small">${new Date(b.time).toLocaleString('ko-KR',{timeZone:'Asia/Seoul'})}</span><button data-restore="${esc(b.id)}">복원</button></div>`).join('')||empty('설정을 저장하면 자동 백업됩니다.')}</div>`)}</div><div class="card" style="margin-top:20px"><h2>스푼 연결 · 월간 순위</h2><p class="small">넥스트초이스 월 순위 API는 확인되지 않아 DJ가 직접 등록합니다. 지난달 순위는 이번 달에 표시하지 않습니다.</p><div class="fields">${field('이번 달 순위','monthlyRank',s.monthlyRank,'text')}${field('순위 기준 월','monthlyRankMonth',s.monthlyRankMonth||new Date(Date.now()+9*3600000).toISOString().slice(0,7),'month')}</div><div class="actions"><button data-action="save" class="primary">설정 저장</button><button data-action="reconnect">내 방송에 봇 호출</button><a href="/invite" target="_blank" rel="noopener">다른 DJ 호출 안내 ↗</a></div><form class="actions" method="get" action="/oauth/start"><label>스푼 @아이디 (선택) <input name="handle" value="${esc(room.spoonHandle||'')}" placeholder="@spoon_id" maxlength="101" autocomplete="username" spellcheck="false"></label><button type="submit">스푼 계정 연결 ↗</button></form></div>`;
  if(page==='settings')html=botProfilePanel(room,esc)+(room.id==='demo'?'':botAccountPanel(room,esc,location.origin))+html+operationsPanel(room,esc);
  if(page==='settings')html=card('방송 운영 준비 점검',`<div id="diagnostics-panel">${diagnosticsHTML(diagnostics,esc)}</div>`)+html;
+ // 나머지 화면은 extra-ui.mjs(자동채팅·음성), 아래 workspace 함수(테스트·도움말), community.mjs(채팅·생활·AI)가 그립니다.
  if(page==='autoChat')html=extraUI.autoChat(room.settings);
  if(page==='voice')html=extraUI.voice(voiceInbox);
  if(page==='test')html=testWorkspace();
  if(page==='help')html=helpWorkspace();
  if(page==='chat'||page==='lifestyle'||page==='ai')html='<section id="community-panel"></section>';
+ // 완성된 html 을 한 번에 화면에 넣습니다. 이후 줄들은 제목·메뉴 표시·재생 패널·폼 이벤트를 현재 화면에 맞게 갱신합니다.
  $('#content').innerHTML=html;decorateStats(page);if(page==='records')void loadCaptureFiles();if(page==='chat'||page==='lifestyle'||page==='ai')mountCommunity($('#community-panel'),{page,api,botProfile:{name:room.settings.chatName,avatar:room.botAvatar}});
  $('#page-description').textContent=descriptions[page]||'';
  document.querySelector('nav [data-page="test"]').hidden=room.id!=='demo';
@@ -186,10 +280,15 @@ function render(){
  const watchId=songVideoId(room.current||room.songs[0]);$('#playback-watch').hidden=!watchId;if(watchId)$('#playback-watch').href='https://www.youtube.com/watch?v='+watchId;
  bindForms();if(page==='test'){renderChats();$('#test-dj').checked=testIdentity.dj;updateTestReadiness();}
 }
+// 낚시 물고기 목록 표(이름·등급·가중치·cm·PT 범위). 줄마다 data-fish-row 로 collect()가 거둡니다.
 function fishTable(){return table(['이름','등급','가중치','최소 cm','최대 cm','최소 PT','최대 PT','황금주사위',''],room.settings.fish.map((f,i)=>`<tr data-fish-row="${i}"><td><input class="name-input" data-fish="name" value="${esc(f.name)}" aria-label="물고기 이름"></td><td><select data-fish="rarity">${rarities.map((r,j)=>`<option value="${j}" ${f.rarity===j?'selected':''}>${r}</option>`).join('')}</select></td>${['weight','minSize','maxSize','minPt','maxPt'].map(k=>`<td><input type="number" data-fish="${k}" value="${f[k]}" aria-label="${k}"></td>`).join('')}<td><input type="checkbox" data-fish="golden" ${f.golden?'checked':''} aria-label="황금주사위 자동 굴리기"></td><td><button data-delete-fish="${i}">삭제</button></td></tr>`));}
+// 자동 공지 표(사용·간격·문구 200자 이내). data-notice-row 로 거둡니다.
 function noticeTable(){return table(['사용','간격 (분)','문구 (200자 이내)',''],room.settings.announcements.map((a,i)=>`<tr data-notice-row="${i}"><td><input type="checkbox" data-notice="enabled" ${a.enabled?'checked':''} aria-label="안내 사용"></td><td><input data-notice="minutes" type="number" value="${a.minutes}" aria-label="간격"></td><td><input data-notice="text" value="${esc(a.text)}" maxlength="200" style="max-width:none;width:100%;min-width:240px" aria-label="안내 문구"></td><td><button data-delete-notice="${i}">삭제</button></td></tr>`));}
+// 청취자 선택 상자 HTML(수동 지급·킵 등 폼에서 사용).
 function userSelect(users){return `<label class="field">청취자<select name="user">${users.map(u=>`<option value="${esc(u.id)}">${esc(u.name)} (${esc(u.id)})</option>`).join('')}</select></label>`;}
+// 명령어 테스트 입력 카드(고유 ID·닉네임·DJ 여부·메시지·예시 버튼). 보내기는 sendTest()가 합니다. 데모 방에서만 보입니다.
 function testPanel(){return card('명령어 테스트',`<div class="fields"><label class="field">고유 ID<input id="test-user" maxlength="100" value="${esc(testIdentity.user)}"></label><label class="field">닉네임<input id="test-name" maxlength="40" value="${esc(testIdentity.name)}"></label></div><label class="switch"><input id="test-dj" type="checkbox">DJ 권한으로 테스트</label><p class="small">!게임 on은 청취자도 사용할 수 있어요. !게임 off만 DJ 권한이 필요합니다.</p><div id="command-feedback" class="command-feedback" role="status"></div><div class="test-history-head"><span class="small">이 탭의 테스트 대화는 새로고침해도 유지돼요.</span><button type="button" data-action="clear-test">대화 비우기</button></div><div id="chat" class="test-chat"></div><form id="test-form" class="chat-form"><input name="message" placeholder="!내정보 생성" autocomplete="off" required aria-label="테스트 명령어"><button class="primary">전송</button></form>`);}
+// 테스트 대화 기록(chats)을 #chat 에 그리고 persistHistory()로 저장합니다.
 function renderChats(){persistHistory();const c=$('#chat');if(c){c.innerHTML=chats.map(x=>`<div class="message-row ${x.bot?'bot-row':'user-row'}"><span class="chat-avatar" aria-hidden="true">${x.bot&&room.botAvatar?`<img src="${esc(room.botAvatar)}" alt="" width="28" height="28">`:studioIcon(x.bot?'wave':'fans')}</span><p class="chat-msg ${x.bot?'bot':''}">${x.bot?`<strong>${esc(room.settings.chatName)}</strong><br>`:''}${x.bot?esc(x.text).replace(/https:\/\/billing\.spooncast\.net\/payment\/spoon\?country=(?:kr|jp)(?![a-z])/g,url=>`<a href="${url}" target="_blank" rel="noopener noreferrer" class="charge-link">공식 스푼 충전창 열기 ↗</a>`):esc(x.text)}</p></div>`).join('');c.scrollTop=c.scrollHeight;}}
 // ── 후원 메뉴판 시작: 스푼 금액별 리액션 문구를 웹 화면에서 입력합니다 ──
 // 입력칸의 스푼 금액을 저장용 이름표(키)로 바꿉니다.
@@ -289,6 +388,7 @@ function donationTicketPanel(){
   const s=room.settings;
   return card('큰 후원 · 복권 전체 지급',`${toggle('donationTicketEnabled','큰 후원이 들어오면 모든 청취자에게 복권 지급')}${field('후원 기준 (스푼 이상)','donationTicketMin')}${field('청취자 1명당 지급 복권 (장, 1~1,000)','donationTicketCount')}<p class="small">DJ에게 한 번에 기준 스푼 이상 후원하면, 그때 봇에 등록된 모든 청취자(후원자 포함)에게 복권을 지급하고 채팅으로 알립니다. 같은 후원은 한 번만 지급되며 지급 기록이 남습니다. 방송 중 연결이 끊긴 사이의 후원은 알림을 받지 못해 지급되지 않을 수 있습니다. 지금 설정: ${s.donationTicketEnabled?`${num(s.donationTicketMin)}스푼 이상 → 1명당 ${num(s.donationTicketCount)}장`:'꺼짐'}</p>${saveButton()}`);
 }
+// ★ 화면의 모든 입력(data-setting/data-field/data-*-row 등)을 읽어 room.settings 의 복사본으로 만들어 돌려줍니다. '설정 저장'과 행 추가·삭제 때 쓰입니다. 화면에 없는 입력은 건드리지 않고 기존 값을 유지합니다.
 function collect(){
  const s=structuredClone(room.settings);
  document.querySelectorAll('[data-setting]').forEach(el=>s[el.dataset.setting]=el.checked);
@@ -311,7 +411,9 @@ function collect(){
  }
  return s;
 }
+// 서버에서 /api/room 을 다시 읽어 room·savedRoom 을 갱신하고(저장 안 한 변경 표시 해제) render()합니다. 저장·삭제·지급 같은 작업 뒤에 호출합니다.
 async function reload(){const nextRoom=await api('/api/room');if(page==='voice')voiceInbox=await api('/api/voice-inbox');room=nextRoom;restoreHistory(room.id);savedRoom=structuredClone(room);setDirty(false);if($('#settings-sync-alert'))$('#settings-sync-alert').hidden=true;render();void playback.sync(room).then(()=>requestAutoplay&&playback.receive(room));}
+// render() 직후마다 호출되어, 새로 그려진 폼(봇 프로필·봇 앱·청취자 ID·테스트·지급/킵)에 제출 이벤트를 연결합니다. innerHTML 로 폼이 통째로 바뀌므로 매번 다시 연결해야 합니다.
 function bindForms(){
  const profileForm=$('#bot-profile-form');
  if(profileForm){
@@ -347,9 +449,15 @@ function bindForms(){
  }else b.action='add';
  if(busy)return;busy=true;const submit=e.currentTarget.querySelector('button');submit.disabled=true;try{await run(async()=>{const result=await api(`/api/${id}`,b);await reload();toast(result?.people?`복권을 ${result.people.toLocaleString('ko-KR')}명에게 지급했습니다.`:'반영했습니다.');});}finally{busy=false;if(submit.isConnected)submit.disabled=false;}});
 }
+// 비동기 작업을 실행하고 오류가 나면 toast 로 알려 주는 공통 감싸개.
 async function run(fn){try{await fn();}catch(e){toast(e.message);}}
+// ★ 클릭 이벤트 위임: 화면의 모든 <button> 클릭을 여기 한 곳에서 처리합니다.
+// - data-page=화면 이동(저장 안 한 변경이 있으면 확인)  - data-action=동작 이름  - 그 외 data-xxx=대상 id 로 구분
+// 동작은 if(a===동작이름) 블록이 이어지며, 대부분 api(...) 호출 -> reload() -> toast() 순서입니다.
 document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;void run(async()=>{
+ // 메뉴 이동: 최신 room 을 받아 page 를 바꾸고 render(). navigationVersion 으로 늦게 온 응답은 무시합니다.
  if(b.dataset.page){if(busy){toast('처리 중입니다. 완료된 뒤 메뉴를 이동해 주세요.');return;}if(!mayLeave())return;const version=++navigationVersion,nextRoom=await api('/api/room'),nextVoice=b.dataset.page==='voice'?await api('/api/voice-inbox'):voiceInbox;if(version!==navigationVersion)return;voiceInbox=nextVoice;page=b.dataset.page;room=nextRoom;savedRoom=structuredClone(room);setDirty(false);render();void playback.sync(room);if(b.dataset.testCommand&&$('#test-form'))$('#test-form').message.value=b.dataset.testCommand;window.scrollTo({top:0,behavior:'instant'});return;}
+ // a = 버튼의 data-action 값. 아래 if(a===...) 블록들이 동작별 처리기입니다.
  const a=b.dataset.action;
  if(a==='automation-enable'||a==='automation-disable'){if(!mayLeave())return;b.disabled=true;try{await api('/api/automation',{enabled:a==='automation-enable',expectedRevision:savedRoom.settingsRevision||0});await reload();toast('자동 운영 설정을 반영했습니다.');}finally{if(b.isConnected)b.disabled=false;}return;}
  if(a==='diagnostics-refresh'){b.disabled=true;try{diagnostics=await api('/api/diagnostics');const host=$('#diagnostics-panel');if(host)host.innerHTML=diagnosticsHTML(diagnostics,esc);}finally{if(b.isConnected)b.disabled=false;}return;}
@@ -366,16 +474,20 @@ document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)r
  if(a==='reauth'){if(session.testing){await api('/api/demo',{});session=await api('/api/session');$('#session-alert').hidden=true;toast('다시 연결했습니다. 입력한 내용을 확인한 뒤 작업을 다시 실행해 주세요.');}else location.assign('/oauth/start');return;}
  if(a==='clear-test'){chats=[];renderChats();return;}
  if(a==='sync-settings'){if(busy)return;if(mayLeave())await reload();return;}
+ // 설정 저장: collect() 결과를 /api/settings 로 보냅니다. (봇 프로필 화면이면 그 폼을 대신 제출)
  if(a==='save'){if($('#bot-profile-form')){$('#bot-profile-form').requestSubmit();return;}if(busy)return;const menuError=menuProblem();if(menuError)throw Error(menuError);busy=true;b.disabled=true;try{await api('/api/settings',{settings:collect(),expectedRevision:savedRoom.settingsRevision||0,name:$('[data-field="roomName"]')?.value||room.name});await reload();toast('설정을 저장했습니다. PC·모바일에서 같은 DJ 설정을 사용합니다.');}finally{busy=false;if(b.isConnected)b.disabled=false;}return;}
  if(a==='discard'){if(confirm('저장하지 않은 변경사항을 취소할까요?')){room=structuredClone(savedRoom);setDirty(false);render();}return;}
  if(b.dataset.testCommand){$('#test-form').message.value=b.dataset.testCommand;$('#test-form').message.focus();return;}
  if(a==='test-like'){await sendTest('좋아요 이벤트',true);return;}
   if(a==='test-donation'){await sendDonation(Number(b.dataset.amount??$('#test-donation-amount').value));return;}
+ // 초성퀴즈·자동응답·룰렛·낚시·공지 줄 추가/삭제: collect()로 현재 입력을 먼저 보존한 뒤 배열을 고치고 setDirty(true)+render() 합니다(저장은 따로).
  if(a==='add-quiz'){room.settings=collect();if(room.settings.quizQuestions.length>=100)throw Error('최대 100문제까지 등록할 수 있습니다.');room.settings.quizQuestions.push({id:crypto.randomUUID(),question:'',answers:[]});setDirty(true);render();$('#quiz-bank').open=true;return;}
  if(b.dataset.deleteQuiz!==undefined){room.settings=collect();room.settings.quizQuestions.splice(Number(b.dataset.deleteQuiz),1);setDirty(true);render();$('#quiz-bank').open=true;return;}
  if(a==='add-reply'){room.settings=collect();room.settings.autoReplies.push({id:crypto.randomUUID(),keyword:'안녕',match:'contains',text:'{name}님, 반갑습니다!',enabled:false,cooldown:60});setDirty(true);render();return;}
  if(b.dataset.deleteReply!==undefined){room.settings=collect();room.settings.autoReplies.splice(Number(b.dataset.deleteReply),1);setDirty(true);render();return;}
+ // 음성메시지 접수 링크·수신함 조작.
  if(b.dataset.voiceLink){if(!mayLeave())return;if(b.dataset.voiceLink==='rotate'&&!confirm('기존 접수 링크를 중지하고 새 링크를 만들까요?'))return;await api('/api/voice-link',{action:b.dataset.voiceLink});await reload();toast('음성메시지 접수 상태를 변경했습니다.');return;}
+ // 신청곡 재생·링크 지정 등 곡 조작(/api/song).
  if(b.dataset.playSong){if(!mayLeave())return;await api('/api/song',{action:'select',id:b.dataset.playSong,expectedQueueRevision:room.queueRevision||0,expectedCurrentId:room.current?.id||null});await reload();await playback.start(room);return;}
  if(b.dataset.linkSong){if(!mayLeave())return;const url=prompt('재생할 YouTube 영상 링크나 멜론·스포티파이·애플뮤직 곡 링크를 붙여넣으세요.');if(!url)return;await api('/api/song-resolve',{id:b.dataset.linkSong,url});await reload();toast('YouTube 영상을 연결했습니다. 재생 시작을 누르세요.');return;}
  if(a==='voice-refresh'){if(mayLeave())await reload();return;}
@@ -423,6 +535,7 @@ document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)r
    await api('/api/song',{action:b.dataset.moveSong?'move':b.dataset.removeSong?'purge':a==='song-next'?'next':a==='song-undo'?'undo':'finish',id:b.dataset.moveSong||b.dataset.removeSong,direction:b.dataset.moveSong?Number(b.dataset.direction):undefined,expectedQueueRevision:room.queueRevision||0,expectedCurrentId:room.current?.id||null});await reload();return;
  }
 
+ // 공지 초안 만들기(/api/notice-draft)와 목록에 추가.
  if(a==='draft'){const out=await api('/api/notice-draft',{settings:collect()});$('#draft').value=out.text;toast('초안을 만들었습니다. 설정은 저장하지 않았습니다.');}
  if(a==='add-draft'){const text=$('#draft').value.trim();if(!text)throw Error('먼저 공지 초안을 만들어주세요.');room.settings=collect();setDirty(true);room.settings.announcements.push({id:crypto.randomUUID(),enabled:false,minutes:10,text});render();toast('안내를 추가했어요. 확인 후 설정 저장을 눌러주세요.');}
  if(a==='operations-refresh'){if(mayLeave())await reload();return;}
@@ -432,6 +545,7 @@ document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)r
  if(a==='bot-app-remove'){if(!confirm('공용 봇 계정으로 되돌릴까요? 내 봇 계정으로 연결돼 있으면 연결이 끊겨서 다시 연결해야 해요.'))return;await run(async()=>{const r=await api('/api/bot-app',{remove:true});await reload();toast(r.disconnected?'되돌렸어요. 연결이 끊겼으니 다시 연결해 주세요.':'되돌렸어요.');});return;}
  if(a==='listener-delete'){if(!mayLeave())return;const user=prompt('삭제할 청취자의 고유 ID를 입력하세요.');if(!user)return;if(!confirm('청취자 프로필·보상·신청곡과 방송의 활동 기록·대기 메시지를 삭제합니다. 기존 백업은 보관 기간까지 남습니다. 계속할까요?'))return;await api('/api/listener-delete',{user,confirm:'청취자 삭제'});await reload();toast('청취자 데이터를 삭제했습니다.');return;}
  if(a==='account-delete'){if(!mayLeave())return;const phrase=prompt('현재 방송의 계정·청취자·음성·설정을 삭제합니다. 백업은 보관 기간까지 남을 수 있습니다. 계속하려면 방송 데이터 영구 삭제 를 입력하세요.');if(phrase!=='방송 데이터 영구 삭제')return;const result=await api('/api/account-delete',{confirm:phrase});if(!result.revoked)alert('로컬 데이터는 삭제되었습니다. 스푼 계정에서도 앱 동의를 해제하세요.');location.assign('/');return;}
+ // 후원 캡처 확장 연결 코드 발급·복사·파일 삭제·연결 해제(/api/screen-capture*).
  if(a==='capture-issue'){if(busy)return;busy=true;b.disabled=true;try{const setup=await api('/api/screen-capture',{action:'issue'});await reload();$('#capture-setup').value=JSON.stringify(setup);toast('현재 DJ의 후원 감지 연결을 발급했습니다. PC 스푼 방송 탭의 확장 기능에 붙여넣으세요.');}finally{busy=false;if(b.isConnected)b.disabled=false;}return;}
  if(a==='capture-copy'){const value=$('#capture-setup')?.value;if(!value){toast('먼저 캡처 연결 정보를 발급해주세요.');return;}try{await navigator.clipboard.writeText(value);toast('캡처 연결 정보를 복사했습니다.');}catch{$('#capture-setup').focus();$('#capture-setup').select();toast('선택된 연결 정보를 직접 복사해주세요.');}return;}
  if(a==='capture-files-refresh'){await reload();toast('캡처 연결 상태와 서버 캡처 목록을 새로 불러왔습니다.');return;}
@@ -448,13 +562,19 @@ await api('/api/backup',{});await reload();toast('백업했습니다.');}
  if(a==='copy-invite'){const link=new URL('/invite',location.origin).href;try{await navigator.clipboard.writeText(link);toast('다른 DJ에게 보낼 호출 링크를 복사했습니다.');}catch{toast('호출 링크: '+link);}return;}
  if(a==='reconnect'){const result=await api('/api/reconnect',{});toast(result.preview?'테스트 공간입니다. 실제 방송에는 호출되지 않습니다.':result.connected?'이미 방송에 연결되어 있습니다.':'봇 연결을 요청했습니다. 방송 중이면 연결을 시도합니다.');}
 });});
+// 상단 고정 버튼들: 데모 시작, 새로 고침, 로그아웃.
 $('#demo-login').onclick=()=>void run(async()=>{await api('/api/demo',{});await init();});
 $('#refresh').onclick=()=>{if(mayLeave())void run(reload);};
 $('#logout').onclick=()=>mayLeave()&&void run(async()=>{donationVoice.stop();playback.stop();checkpoint.clear();await api('/api/logout',{});location.reload();});
+// ★ 시작 함수: /api/session 으로 로그인 여부를 확인해 로그인/대시보드 껍데기를 보여 주고, 로그인돼 있으면 방 정보를 읽어 render()합니다. 파일 아래쪽 `void run(init)` 이 호출합니다. (한 줄 길이 코드)
 async function init(){session=await api('/api/session');$('#login').hidden=session.loggedIn;$('#shell').hidden=!session.loggedIn;$('#demo-login').hidden=!session.demo;$('#connect-login').disabled=!session.configured;$('#demo-login').classList.toggle('primary',!session.configured);$('#demo-login').classList.toggle('secondary',session.configured);$('#connect-login').classList.toggle('primary',session.configured);$('#connect-login').classList.toggle('secondary',!session.configured);$('#login').classList.toggle('demo-first',!session.configured);$('#login-note').textContent=session.publicDemo?'테스트는 방문자별 독립 공간에서 진행돼요. 1시간 후 또는 서버 재시작 시 초기화됩니다. 실제 방송에는 연결되지 않아요.':session.configured?'방송 중에도 DJ 본인 계정으로 동의하면 봇 연결을 시도합니다. 다른 DJ는 호출 안내 링크를 이용하세요.':'방송 연결 설정이 아직 완료되지 않았습니다. 테스트 화면은 바로 사용할 수 있어요.';if(session.loggedIn){await reload();void autoStartDonationVoice();}}
 
 
+// 페이지 이름 -> 제목 아래 설명 문구(titles 와 같은 키).
 const descriptions={ai:'OpenAI와 자유롭게 대화하고 앞선 이야기를 이어가세요.',chat:'우리 방송의 별도 채팅방을 열고 메시지를 관리하세요.',lifestyle:'전국 시·군·구 주간 날씨, 관광·숙박·교통과 계절별 옷차림을 확인하세요.',autoChat:'키워드 자동응답과 순차·무작위 주기 채팅을 설정하세요.',voice:'팬 관계 없이 접수한 음성메시지를 듣고 관리하세요. 스푼 앱 보이스카드와 별개입니다.',dashboard:'방송 상태를 확인하고 자주 쓰는 기능을 빠르게 조작하세요.',games:'게임 사용 여부와 보상 규칙을 설정하세요. 변경 후 저장이 필요합니다.',shop:'상품 가격, 재고, 판매 여부를 관리하세요.',songs:'접수 설정과 현재곡, 다음 곡을 한곳에서 관리하세요.',fans:'청취자를 찾고 포인트·복권과 킵을 관리하세요.',notices:'방송 안내 문구를 작성하고 자동 안내 간격을 설정하세요.',records:'보상 대기 목록과 최근 200건의 활동 기록을 확인하세요.',settings:'방송 연결과 기본 설정, 설정 백업을 관리하세요.',test:'실제 방송에 전송하지 않고 청취자 명령을 확인하세요.',help:'명령을 확인한 뒤 테스트 공간에서 직접 사용해 보세요.'};
+// ★ 명령어 안내 데이터: [그룹 제목, [[명령어, 설명], …]] 의 배열. '명령어 안내(help)' 화면과 docs/COMMANDS.md 의 원본입니다.
+// - docs/build-commands.mjs 가 이 구간(선언 시작부터 줄 맨 앞의 닫는 대괄호까지)을 잘라 COMMANDS.md 를 생성하고, test/guide-commands.test.mjs 가 일치를 검사합니다.
+// - 그래서 이 배열 안에는 주석을 넣지 말고, 내용을 바꾸면 docs/build-commands.mjs 로 문서도 다시 만드세요.
 const commandGroups=[
  ['지난 방송 · 도배 기록 · 초성 문제 관리',[['!지난방송 [번호]','방송이 끝날 때 자동으로 남긴 요약 목록·자세히 보기 · DJ 전용'],['!도배기록','최근 도배로 제한된 청취자 · DJ 전용'],['!도배해제 닉네임|전체','도배 제한 풀어 주기 · DJ 전용'],['!초성등록 단어 분류','방 전용 초성 문제 더하기 (최대 30개) · DJ 전용'],['!초성삭제 단어','방 전용 초성 문제 빼기 · DJ 전용'],['!초성목록','방 전용 초성 문제 보기 · 누구나']]],
  ['귀여운 말투 (귀염 · 애교)',[['!귀염 [켜기|끄기|약하게|보통|강하게|상태]','봇 답을 귀엽고 사랑스러운 해요체·"~"·이모티콘으로 다듬고, 봇이 먼저 말을 걸 때마다 애교를 더하는 말투 설정 · DJ 전용 (기본 켜짐)']]],
@@ -477,20 +597,31 @@ const commandGroups=[
  ['신청곡과 안내',[['!신청곡 가수 - 제목','신청곡 접수'],['!신청취소','마지막으로 신청한 본인 대기곡 취소'],['!신청취소 2','전체 대기열 2번 곡이 본인 신청곡일 때 취소'],['!신청곡목록 [페이지]','대기 중인 신청곡 확인'],['!이전곡','DJ: 이전곡 선택 → !재생 / 청취자: 제목 조회'],['!현재곡','현재곡 확인'],['!다음곡','DJ: 다음 대기곡 선택 → !재생 / 청취자: 제목 조회'],['!재생','DJ 전용 · 선택곡 재생 또는 현재곡 이어서 재생'],['!멈춤','DJ 전용 · 현재 재생 일시정지'],['!삭제 [번호]','DJ 전용 · !삭제 후 번호 입력 또는 !삭제 2'],['!이전곡 삭제','가수·곡명 입력 → 이전곡·완료 기록 삭제'],['!다음곡 삭제','가수·곡명 입력 → 대기곡 삭제'],['!보이스카드','DJ의 별도 음성메시지 접수 링크'],['!스푼','충전 안내와 공식 링크 · 링크를 눌러 이동'],['!공지','DJ 공지 확인'],['!도움말','사용 가능한 명령 확인 (!명령어 도 같아요)']]],
  ['DJ 전용',[['!정규시간 설정 매주 월·수·금 밤 10시','정규 방송 시간 등록 (!정규시간 지우기)'],['!타이머 10분 노래 끝','30초~3시간 뒤 봇이 "⏰ 타이머 끝!" 알림 · !타이머 취소 (최대 5개)'],['!사연','다음 사연을 채팅에 띄워 읽기 · !사연 목록 · !사연 비우기'],['!밸런스','둘 중 하나 고르는 질문으로 10분 투표 시작 · !투표 종료로 결과 발표'],['!봇상태','봇이 대화하는지, 안 한다면 왜인지와 켜는 방법을 한 줄로 (누구나)'],['!봇수다 조용','봇이 얼마나 말할지 한 번에 바꾸기 · 끄기(명령어만) / 조용 / 보통 / 활발(기본) · !봇수다 로 지금 단계 보기'],['!봇이름 별이봇','이 방송의 봇 이름 바꾸기 · !봇이름 표시 on 이면 봇 채팅 앞에 [별이봇]이 붙어요'],['!채팅왕','이번 방송 채팅 1위 발표 + 룰렛 찬스 (룰렛 켜짐) · !채팅순위 초기화'],['!목표 1000 생일 케이크','스푼 목표 게이지 시작 · 50%·100%에 채팅 알림 · !목표 끝'],['!추첨 2 10분','최근 10분 채팅한 청취자 중 2명 무작위 당첨 (기본: 30분 · 1명)'],['!휴방 12-10 / !휴방 내일','휴방일 등록 · !다음방송·!정규시간에 함께 안내 · !휴방 취소 12-10'],['!봇끄기 (!강퇴) / !봇켜기','봇을 잠시 끄거나 다시 켜기 (DJ만 가능)'],['!게임 off','게임 끄기는 DJ만 가능'],['!낚시 off','낚시 끄기는 DJ만 가능'],['!홀짝 off','홀짝 끄기는 DJ만 가능'],['!복권지급 닉네임 3','@닉네임 일부·ID·비공개 연결 이메일로 지급 · 여러 명 일치 시 더 구체적으로 입력 · 음수 회수'],['!복권지급 전체 3','등록된 모든 청취자에게 3장씩 지급 · 1~1,000장 · 수량 필수 · 회수는 불가'],['!계정연결 닉네임 @스푼아이디','스푼 프로필의 @아이디를 청취자와 한 번 연결 · 이후 !복권지급 @스푼아이디 3 으로 지급'],['!대결 청 / !대결 백','팀 대결 참가 · 참가 후 후원한 스푼이 팀 합계에 더해지고 목표 스푼(기본 100)을 먼저 모은 팀이 승리 · !대결 현황으로 확인'],['!대결 시작 5','DJ 전용 · 5분 청팀 vs 백팀 대결 시작 (!대결 시작 5 200처럼 목표 스푼 지정 가능) · !대결 종료 / !대결 취소 · !대결 개인 시작 5는 개인 순위 대결'],['!랭킹등록 월 45','DJ 전용 · 일라디·월라디·지난달 순위 입력 (!랭킹등록 일 12 · 지난달 85 · 초기화) · 초이스 등급은 월라디 순위로 자동 계산'],['!복권 초기화 @고유ID','지정 청취자의 복권을 0장으로 초기화 · EXP·PT 유지'],['!조용 on','조용 모드 켜기'],['!조용 off','조용 모드 끄기']]]
 ];
+// 검색창 HTML. key 별로 입력값을 filters 에 보관합니다.
 function searchBox(key,label){return `<div class="search-toolbar"><label class="search-field">검색<input type="search" data-filter="${key}" value="${esc(filters[key])}" placeholder="${label}" aria-label="${label}"></label><span id="filter-count" class="small"></span></div><p id="filter-empty" class="empty" hidden>검색 결과가 없습니다. 다른 검색어를 입력하세요.</p>`;}
+// 검색어로 [data-search] 줄을 숨기고/보이고, 그룹 카드가 통째로 비면 카드도 숨깁니다. 'N / 전체' 건수 표시도 갱신합니다.
 function applyFilter(){const input=$('[data-filter]');if(!input)return;const q=input.value.trim().toLocaleLowerCase('ko-KR');let count=0;const rows=[...document.querySelectorAll('[data-search]')];rows.forEach(row=>{row.hidden=!row.dataset.search.toLocaleLowerCase('ko-KR').includes(q);if(!row.hidden)count++;});document.querySelectorAll('[data-command-group]').forEach(group=>group.closest('.card').hidden=![...group.querySelectorAll('[data-search]')].some(row=>!row.hidden));$('#filter-count').textContent=`${count} / ${rows.length}건`;$('#filter-empty').hidden=!q||count>0;}
+// 저장 안 한 변경 표시(dirty)를 바꾸고 저장 바를 갱신합니다.
 function setDirty(value){dirty=value;updateDirty();}
+// dirty 값에 따라 하단 저장 바 표시와 body 클래스를 맞춥니다.
 function updateDirty(){const bar=$('#save-bar');if(bar)bar.hidden=!dirty;document.body.classList.toggle('has-unsaved',dirty);}
+// 화면 이동·새로 고침 전 '저장하지 않은 변경'을 확인하는 가드. 이동해도 되면 true.
 function mayLeave(){return !dirty||confirm('저장하지 않은 변경사항이 있습니다. 저장하지 않고 이동할까요?');}
+// 입력 이벤트 위임: 테스트 신원 기억, 검색 필터 적용, 룰렛 확률 미리보기, 설정 입력이 바뀌면 dirty 표시.
 document.addEventListener('input',e=>{const el=e.target;if(el.matches('#test-user,#test-name,#test-dj')){testIdentity={user:$('#test-user').value,name:$('#test-name').value,dj:$('#test-dj').checked};persistHistory();updateTestReadiness();}if(el.dataset.filter){filters[el.dataset.filter]=el.value;applyFilter();return;}if(el.matches('[data-roulette]'))updateRouletteOdds();if(el.matches('[data-setting],[data-field],[data-item-enabled],[data-fish],[data-notice],[data-menu],[data-roulette],[data-reply],[data-quiz],#auto-chat-messages,#banned'))setDirty(true);});
+// 저장 안 한 변경이 있으면 브라우저의 '떠나시겠어요?' 확인을 띄웁니다.
 window.addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.returnValue='';}});
+// [help] 명령어 안내 화면: commandGroups 를 그룹별 카드·표로 그리고 검색(data-search)을 붙입니다.
 function helpWorkspace(){return searchBox('help','명령어 또는 기능 검색')+`<div class="note">📘 처음이라면 <a href="/guide.pdf" target="_blank" rel="noopener">봇 사용 가이드 (PDF)</a>부터 보세요. 다른 DJ에게는 <strong>${esc(location.origin)}/start</strong> 주소를 알려 주면 바로 연결할 수 있어요.</div><div class="note">청취자는 먼저 <strong>!내정보 생성</strong>을 입력해야 합니다. 개인 대기시간 ${room.settings.cooldown}초와 방송 응답 간격 ${room.settings.responseGap}초가 적용됩니다.</div><div class="grid two">${commandGroups.map(([title,commands])=>card(title,`<div class="command-list" data-command-group>${commands.map(([cmd,desc])=>`<div class="command-entry" data-search="${esc(cmd+' '+desc)}"><div><code>${esc(cmd)}</code><p class="small">${esc(desc)}</p></div>${room.id==='demo'?`<button data-test-command="${esc(cmd)}" data-page="test">테스트</button>`:''}</div>`).join('')}</div>`)).join('')}</div>`;}
+// [test] 명령어 테스트 화면(데모 방 전용): 입력 카드, 대화창, 모의 후원, 청취자 성장 기록.
 function testWorkspace(){if(room.id!=='demo')return empty('명령어 테스트는 로컬 테스트 모드에서만 사용할 수 있습니다.');return `<div class="grid test-layout"><div>${testPanel()}<button data-action="test-like" style="margin-top:12px">♥ 좋아요 이벤트 테스트</button>${donationTestPanel()}</div><div class="stack">${card('빠른 명령어',`<p class="small">명령을 선택하면 입력창에 채워집니다. 내용을 확인한 후 전송하세요.</p><div class="command-chips">${['!내정보 생성','!출석','!내정보','!게임 on','!게임 off','!낚시','!복권 자동','!복권 3 6 9','!복권 초기화 @고유ID','!아이템 상점','!룰렛','!가위바위보 바위','!주사위','!주사위 자동','!주사위 4','!숫자맞히기 50','!퀴즈','!정답 서울','!포기','!퀴즈 포기','!자동퀴즈 on 10','!자동퀴즈 상태','!자동퀴즈 off','!보이스카드','!스푼','!신청곡 가수 - 제목','!이전곡','!현재곡','!다음곡','!재생','!멈춤','!삭제 1','!게임 상태','!대결 시작 5','!대결 청','!대결 백','!대결 현황','!대결 종료','!대결 개인 시작 5','!랭킹조회','!초이스','!초이스안내','!랭킹등록 월 45','!복권지급 전체 3','!계정연결 닉네임 @아이디','!옷차림 서울','!옷차림 서울 강남구','!옷차림 전국'].map(cmd=>`<button data-test-command="${esc(cmd)}">${esc(cmd)}</button>`).join('')}</div>`)}<div id="listener-progress">${profileCard(testIdentity.user)}</div>${card('테스트 상태',`<div class="line"><span>등록 청취자</span><strong>${Object.keys(room.users).length}명</strong></div><div class="line"><span>낚시 / 홀짝</span><strong>${room.settings.fishing?'ON':'OFF'} / ${room.settings.odd?'ON':'OFF'}</strong></div><div class="line"><span>대기 신청곡</span><strong>${room.songs.length}곡</strong></div><div class="line"><span>퀴즈 / 정답 보상</span><strong>${room.settings.quiz?'ON':'OFF'} / ${num(room.settings.quizExp)} EXP</strong></div><p class="small">게임 ON: 청취자 가능 / 게임 OFF: DJ 전용. 명령 사이에는 ${room.settings.cooldown}초 기다리세요.</p><button data-page="games">게임 설정 열기 →</button>`)}${card('진행 순서','<ol class="list"><li>!내정보 (자동 생성) → 대기 → !출석</li><li>복권을 받으면 대기 후 복권 명령 실행</li><li>청취자도 !게임 on 또는 !낚시 on으로 게임 켜기 가능</li><li>PT는 청취자 메뉴에서 수동 지급 가능</li></ol>')}</div></div>`;}
+// 테스트 화면에서 선택한 청취자의 레벨·경험치 진행도 카드(levelProgress 사용).
 function profileCard(id){
  const u=Object.hasOwn(room.users,id)?room.users[id]:null;if(!u)return card('나의 성장 기록','<p class="small">!내정보를 입력하면 프로필이 자동 생성되고 레벨과 경험치가 여기에 표시됩니다.</p>');
  const p=levelProgress(u.exp,room.settings.levelStep);
  return card('나의 성장 기록',`<div class="growth-heading"><span class="level-medal">Lv.${p.level}</span><div><strong>${esc(u.name)}</strong><div class="small">누적 ${num(u.exp)} EXP</div></div></div><progress class="exp-progress" value="${p.current}" max="${p.required}" aria-label="다음 레벨 진행도"></progress><p class="small">${p.percent}% · 다음 레벨까지 <strong>${num(p.remaining)} EXP</strong></p><div class="growth-wallet"><span>복권 <strong>${num(u.tickets)}장</strong></span><span>포인트 <strong>${num(u.pt)} PT</strong></span></div>${u.quizRound?`<p class="quiz-current">진행 중인 퀴즈<br><strong>${esc(u.quizRound.question)}</strong><br><span data-quiz-expiry="${u.quizRound.expiresAt}"></span></p>`:''}`);
 }
+// 테스트 입력 가능 여부·대기 시간(commandWait)·안내 문구를 갱신합니다. 처리 중이면 입력을 잠급니다.
 function updateTestReadiness(){
  const feedback=$('#command-feedback');if(!feedback||!room)return;
  document.querySelectorAll('#test-form input,#test-form button,#test-user,#test-name,#test-dj').forEach(control=>control.disabled=busy);
@@ -501,11 +632,14 @@ function updateTestReadiness(){
  const expiry=document.querySelector('[data-quiz-expiry]');if(expiry){const left=Math.ceil((Number(expiry.dataset.quizExpiry)-Date.now())/1000);expiry.textContent=left>0?`남은 시간 ${left}초`:'시간이 끝났어요. !퀴즈로 새 문제를 받아 주세요.';}
  const host=$('#listener-progress');if(host&&host.dataset.user!==id){host.innerHTML=profileCard(id);host.dataset.user=id;}
 }
+// 쿨다운 남은 시간을 실시간으로 보이게 하는 1초 타이머.
 setInterval(updateTestReadiness,1000);
 // 모의 후원: 결제 없이 후원 알림을 흉내 내서 봇의 반응(감사 인사·후원 보상·후원 대결 합산·큰 후원 복권)을 시험합니다. (로컬 테스트 화면 전용)
+// 모의 후원 카드(결제 없음). 금액 버튼이 sendDonation()을 부릅니다.
 function donationTestPanel(){
   return card('모의 후원 (결제 없음)',`<p class="small">위에 입력한 고유 ID·닉네임이 후원자가 됩니다. 후원 대결은 먼저 <b>!대결 시작 2</b>(DJ 권한)와 <b>!대결</b>(참가)로 열어 두세요.</p><div class="command-chips">${[5,9,10,20,50,100,500].map(v=>`<button data-action="test-donation" data-amount="${v}">${v}스푼</button>`).join('')}</div><div class="chat-form" style="margin-top:10px"><input id="test-donation-amount" type="number" min="1" step="1" value="10" aria-label="모의 후원 스푼"><button class="primary" data-action="test-donation">모의 후원 보내기</button></div>`);
 }
+// 모의 후원 전송: /api/test-donation 으로 보내고, 봇이 채팅에 낼 응답 메시지를 대화창에 순서대로 보여 줍니다. 입력 검사 -> 전송 -> 기록 갱신 -> reload().
 async function sendDonation(amount){
   if(busy)return;
   if(!Number.isSafeInteger(amount)||amount<1){toast('후원 스푼은 1 이상의 정수로 입력해 주세요.');return;}
@@ -523,6 +657,7 @@ async function sendDonation(amount){
   }catch(err){chats.push({bot:true,text:err.message});chats=chats.slice(-100);renderChats();toast(err.message);}
   finally{busy=false;updateTestReadiness();}
 }
+// 명령어(또는 '좋아요 이벤트') 테스트 전송: /api/test 또는 /api/test-like. 응답을 chats 에 쌓아 최근 100개만 유지합니다. 시간 초과 시 안내 문구를 보여 줍니다.
 async function sendTest(message,like=false){
  if(busy||!message.trim())return;
  if(!$('#test-user').value.trim()||!$('#test-name').value.trim()){toast('고유 ID와 닉네임을 입력해 주세요.');return;}
@@ -539,8 +674,11 @@ async function sendTest(message,like=false){
  }finally{busy=false;if(button.isConnected){button.disabled=false;button.textContent='전송';}updateTestReadiness();}
 }
 
+// 운영 로그 종류 코드 -> 한글 이름. opsLogPanel/logDetail 이 사용합니다.
 const logNames={'dj-status':'DJ 상태','chat-opener':'봇이 먼저 말 걸기','monthly-reset':'월간 초기화','keep-reset':'킵 월말 강제 초기화','pt-reward':'게임 PT 지급','ticket-grant':'복권 지급·회수','donation-exp':'후원 레벨 보상','battle':'대결 보상','battle-result':'대결 결과','battle-start':'대결 시작','battle-cancel':'대결 취소','ticket-reset':'복권 초기화','attendance':'출석','lottery':'복권 추첨','fishing-miss':'낚시 꽝','fishing':'낚시','odd-even':'홀짝','purchase':'아이템 구매','item-use':'아이템 사용','settings-update':'설정 변경','game-control':'게임 ON/OFF 변경','song-action':'신청곡 관리','manual-adjust':'수동 지급·회수','keep-update':'킵 관리','roulette':'룰렛 추첨','like-greeting':'좋아요 인사','program-intro':'프로그램 소개 안내','auto-chat':'주기 자동채팅','announcement':'주기 안내','keyword-reply':'키워드 자동응답','minigame-rps':'가위바위보','minigame-dice':'주사위','minigame-numberGuess':'숫자맞히기','minigame-quiz':'퀴즈 정답 보상','voice-link':'음성 접수 링크 변경','voice-action':'음성메시지 처리','special-claim':'특별 보상 처리','settings-restore':'설정 복원','chat-suppressed':'응답 대기','chat-send-failed':'채팅 전송 실패','banned-word':'금칙어 감지','connection-error':'연결 오류'};
+// 운영 로그 한 건을 사람이 읽을 문장으로 풀어 줍니다(type 별 분기).
 function logDetail(log){const d=log.data;let text='';if(log.type==='keep-reset')text=`${d.month} 시작 · 보유 킵 ${num(d.held)}개 · 사용 내역 ${num(d.history)}개 삭제`;else if(log.type==='pt-reward')text=`${num(d.paid)} PT 지급 (요청 ${num(d.requested)} PT)`;else if(log.type==='dj-status')text=d.text?'상태 표시: '+d.text:'복귀 (상태 해제)';else if(log.type==='manual-adjust')text=`${num(d.amount)} ${d.kind==='pt'?'PT':'장'} · ${d.reason}`;else if(log.type==='ticket-reset')text=`복권 ${num(d.previous)}장 → 0장 초기화 · 실행자 ${d.actor}`;else if(log.type==='ticket-grant')text=d.count===0?'복권 수량 변경 없음':`복권 ${num(Math.abs(d.count))}장 ${d.count<0?'회수':'지급'}`;else if(log.type==='battle')text=`${d.rank}등 · ${num(d.total)}스푼 · +${num(d.pt)} PT +${num(d.exp)} EXP`;else if(log.type==='donation-exp')text=`${num(d.amount)}스푼 후원 · +${num(d.exp)} EXP · Lv.${d.levelBefore}${d.levelAfter>d.levelBefore?` → Lv.${d.levelAfter}`:''}`;else if(log.type==='roulette')text=d.miss?`${d.name} · 사용내역에 기록`:`${d.name} · 킵 자동 등록`;else if(log.type==='like-greeting')text='좋아요 감사 인사를 전송했습니다.';else if(log.type==='program-intro')text='10분 프로그램 소개 안내를 전송했습니다.';else if(log.type==='attendance')text=`복권 ${d.tickets}장`;else if(log.type==='fishing')text=`${d.fish} · ${d.size}cm · ${num(d.exp)} EXP · ${num(d.paid)} PT${d.held?' · 보상 확인 대기':''}`;else if(log.type==='minigame-quiz')text=`정답 +${num(d.exp)} EXP · 누적 ${num(d.totalExp)} EXP · Lv.${d.level}`;else if(log.type==='lottery')text=d.auto&&d.used>1?`자동 복권 ${num(d.used)}장 사용 · ${num(d.exp)} EXP · 남은 ${num(d.remaining)}장`:`${d.matches}개 일치 · ${num(d.exp)} EXP`;else if(log.type==='song-action')text=({next:'다음 곡을 현재곡으로 지정',finish:'현재곡 완료',remove:'대기열에서 삭제',move:'대기열 순서 변경',undo:'삭제한 신청곡 복원'})[d.action]||d.action;else if(log.type==='settings-update')text='방송 설정을 저장했습니다.';else if(log.type==='settings-restore')text='백업한 방송 설정을 복원했습니다.';else if(log.type==='odd-even')text=`${num(d.stake)} PT 베팅 · ${d.win?'당첨':'실패'}`;return text?esc(text):`<details><summary>상세 보기</summary><span class="mono">${esc(JSON.stringify(d))}</span></details>`;}
+// 룰렛 가중치 입력이 바뀔 때 각 보상의 당첨 확률(%)을 즉석에서 다시 계산해 보여 줍니다.
 function updateRouletteOdds(){const rows=[...document.querySelectorAll('[data-roulette-row]')],total=rows.reduce((sum,row)=>sum+Math.max(0,Number(row.querySelector('[data-roulette=weight]').value)||0),0);rows.forEach(row=>{const weight=Math.max(0,Number(row.querySelector('[data-roulette=weight]').value)||0);row.querySelector('[data-roulette-odds]').textContent=`${total?(weight/total*100).toFixed(2):'0'}%`;});}
 // 채팅왕 경쟁 설정과 이번 방송 채팅 순위
 function chatRacePanel(){
@@ -548,16 +686,24 @@ function chatRacePanel(){
   const table=list.length?`<table><thead><tr><th>순위</th><th>닉네임</th><th>채팅</th></tr></thead><tbody>${list.map((x,i)=>`<tr><td>${i+1}</td><td>${esc(x.name)}</td><td>${x.n}</td></tr>`).join('')}</tbody></table>`:'<p class="small">이번 방송 채팅 기록이 아직 없어요.</p>';
   return `<section class="card" style="margin-top:20px"><div class="section-head"><h2>💬 채팅왕 경쟁</h2></div>${toggle('chatRaceEnabled','채팅 수 세기 · !채팅순위 · !내채팅')}${toggle('chatRaceNotices','50·100·200·300·500·1000개 돌파와 1위 변경을 채팅으로 알리기')}${toggle('chatRaceRoulette','돌파할 때와 DJ !채팅왕 발표 때 룰렛 찬스 주기 (룰렛이 켜져 있을 때)')}<p class="small">방송마다 새로 셉니다. 도배를 막으려고 2초 안에 다시 친 채팅과 바로 앞과 같은 채팅은 세지 않아요. DJ는 세지 않습니다. 룰렛 당첨은 킵에 자동 등록됩니다.</p><h3>이번 방송 채팅 순위</h3>${table}${saveButton()}</section>`;
 }
+// 룰렛 보상 설정 카드(보상 목록·가중치·확률 표시). 줄은 data-roulette-row 로 collect()가 거둡니다.
 function roulettePanel(){const rewards=room.settings.rouletteRewards,total=rewards.reduce((sum,r)=>sum+Number(r.weight||0),0);return `<section class="card" style="margin-top:20px"><div class="section-head"><h2>룰렛 · 자동 킵 등록</h2><button data-action="add-roulette">+ 보상 추가</button></div>${toggle('roulette','룰렛 사용')}<p class="small">청취자는 !룰렛으로 추첨합니다. 참가 PT 차감은 없습니다. 당첨은 킵에 추가하고 꽝은 사용내역으로 분리합니다. 기본 OFF이며, 켜려면 당첨 보상을 하나 이상 등록하세요. 개인 명령어 대기시간이 적용됩니다.</p>${table(['보상 이름','가중치','꽝으로 처리','현재 비율',''],rewards.map((r,i)=>`<tr data-roulette-row="${i}"><td><input data-roulette="name" value="${esc(r.name)}" aria-label="룰렛 보상 이름" maxlength="100"></td><td><input data-roulette="weight" type="number" min="1" max="100000" value="${r.weight}" aria-label="룰렛 가중치"></td><td><input data-roulette="miss" type="checkbox" ${r.miss?'checked':''} aria-label="꽝 처리"></td><td data-roulette-odds>${total?(r.weight/total*100).toFixed(2):'0'}%</td><td><button data-delete-roulette="${i}">삭제</button></td></tr>`))}<p class="small">비율은 가중치를 바꾸면 자동으로 계산됩니다. 저장해야 실제 추첨에 적용됩니다.</p>${saveButton()}</section>`;}
+// 킵(보관) 이력 카드: 청취자별 킵 기록을 시간순으로 보여 줍니다.
 function keepHistoryPanel(users){const entries=users.flatMap(u=>(u.keepHistory||[]).map(h=>({...h,user:u.name}))).sort((a,b)=>b.time-a.time);return `<div class="card" style="margin-top:20px"><h2>킵 사용내역 · 룰렛 꽝</h2><p class="small">보유 킵과 분리해 보관합니다. 꽝은 보유 수량에 포함되지 않습니다.</p>${entries.length?table(['시간 (한국)','청취자','보상','처리'],entries.map(h=>`<tr><td>${new Date(h.time).toLocaleString('ko-KR',{timeZone:'Asia/Seoul'})}</td><td>${esc(h.user)}</td><td>${esc(h.text)}</td><td>${h.kind==='miss'?'룰렛 꽝':h.kind==='cancelled'?'사용 취소 · 보유 복원':'사용 완료'}</td></tr>`)):empty('사용하거나 꽝이 나온 내역이 없습니다.')}</div>`;}
+// ── 신청곡 자동재생 ── 브라우저에서 YouTube 로 신청곡을 이어 재생합니다.
+// checkpoint(재생 위치 저장) -> youtube(플레이어) -> playback(대기열 진행·서버와 동기화) 순서로 연결됩니다.
 const checkpoint=new PlaybackPosition({storage:()=>localStorage,room:()=>room?.id});
+// YouTube 재생기 래퍼. 곡이 끝나면 playback.ended(), 오류면 playback.stop() 을 부릅니다.
 const youtube=new YouTubePlayer({checkpoint,onEnd:()=>void playback.ended(playback.song?.id),onError:message=>playback.stop(message),onStatus:message=>$('#playback-status').textContent=message});
+// 재생 진행 관리자(playback.mjs). 서버 대기열과 비교해 중복 '끝남' 이벤트를 막고, 서버에서 방이 바뀌면 onRoom 으로 받아 작성 중인 설정(draft)을 보존한 채 화면을 갱신합니다.
 const playback=new Playback({api,mayPlay:()=>!document.hidden,load:(id,guard,songId)=>youtube.load(id,guard,songId),pause:()=>youtube.pause(),onStatus:message=>$('#playback-status').textContent=message,onRoom:next=>{
  const draftBase=savedRoom,draft=dirty?collect():null,draftName=$('[data-field="roomName"]')?.value;room=next;savedRoom=draft?draftBase:structuredClone(next);if(draft){room.settings=draft;room.settingsRevision=draftBase.settingsRevision;if(draftName!==undefined)room.name=draftName;}render();
 }});
+// '새 신청곡 자동 재생' 체크 상태(localStorage 에 기억).
 let requestAutoplay=true;try{requestAutoplay=localStorage.getItem('radiomate-request-autoplay')!=='off';}catch{}
 $('#request-autoplay').checked=requestAutoplay;
 $('#request-autoplay').onchange=e=>{requestAutoplay=e.target.checked;try{localStorage.setItem('radiomate-request-autoplay',requestAutoplay?'on':'off');}catch{}if(requestAutoplay){playback.receivePaused=false;void playback.receive(room);}};
+// 재생 패널 버튼·옵션·타이머·가시성 이벤트: 화면을 벗어나거나 숨기면 재생을 멈춰 다른 앱 소리와 겹치지 않게 합니다.
 $('#playback-start').onclick=()=>void playback.start(room);
 $('#playback-pause').onclick=()=>playback.stop();
 $('#autoplay-enabled').onchange=e=>playback.auto=e.target.checked;
@@ -565,7 +711,9 @@ setInterval(()=>{if(youtube.playing&&!document.hidden)youtube.savePosition();},5
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&playback.running)playback.stop('다른 앱으로 전환해 재생을 멈췄습니다. 돌아온 뒤 재생 시작을 눌러 이어서 들으세요.');});
 addEventListener('pagehide',()=>playback.stop());
 addEventListener('pageshow',event=>{if(event.persisted&&session?.loggedIn)void refreshSharedRoom();});
+// extra-ui.mjs 의 화면 조각(미니게임·자동채팅·음성 수신함)을 card/toggle/field 같은 부품과 함께 만들어 둡니다.
 const extraUI=createExtraUI({card,toggle,field,saveButton,table,empty,esc});
+// 음성메시지 오디오 재생 시작: 다른 오디오는 멈추고, '읽음' 처리(/api/voice-action)를 보냅니다. play 이벤트는 버블링하지 않아 capture 단계(true)로 듣습니다.
 document.addEventListener('play',event=>{
  const audio=event.target;if(!audio.dataset?.voiceAudio)return;
  document.querySelectorAll('audio[data-voice-audio]').forEach(other=>{if(other!==audio)other.pause();});const id=audio.dataset.voiceAudio,entry=voiceInbox?.cards.find(c=>c.id===id);if(!entry||entry.is_read)return;entry.is_read=1;
@@ -576,6 +724,7 @@ document.addEventListener('play',event=>{
  });
 },true);
 
+// 정적 화면 요소에 아이콘을 입히고 앱을 시작합니다(init 은 위에 정의).
 decorateStudio();
 void run(init);
 
@@ -583,6 +732,7 @@ void run(init);
 
 
 // Avoid rerendering while the DJ is editing or listening to a voice message.
+// 4초마다 /api/room 을 확인하는 자동 새로 고침. 같은 DJ 계정의 PC·모바일이 설정을 공유하므로 남이 바꾼 내용을 가져오되, 입력 중·저장 중이면 화면을 덮어쓰지 않고 충돌 경고(#settings-sync-alert)만 보입니다.
 let refreshing=false;
 async function refreshSharedRoom(){
  if(refreshing||!session?.loggedIn)return;

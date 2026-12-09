@@ -1,3 +1,5 @@
+// [live-expanded-http-check.mjs] 개발용 점검 스크립트: 이미 실행 중인 로컬 서버(PORT, 기본 4395)에 데모 로그인 후 날씨·관광·숙박 등 확장 생활정보 API를 호출해 응답을 확인합니다.
+// 필요: PUBLIC_URL(Origin 검사 통과용). 끝나면 로그아웃합니다. 운영 코드가 아닙니다.
 import assert from 'node:assert/strict';
 const base='http://127.0.0.1:'+(process.env.PORT||4395),login=await fetch(base+'/api/demo',{method:'POST'});assert.equal(login.status,200);
 const cookie=login.headers.get('set-cookie').split(';')[0],{csrf}=await login.json(),headers={'Content-Type':'application/json',Cookie:cookie,'X-CSRF-Token':csrf,Origin:process.env.PUBLIC_URL};

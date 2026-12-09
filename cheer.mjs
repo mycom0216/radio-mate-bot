@@ -1,5 +1,14 @@
+// ==============================================================================
+// cheer.mjs : 분위기 띄우기 - !칭찬 [이름] / !아재개그 [정답]
+// ==============================================================================
+// 청취자 관점: "!칭찬 별님" -> 별님에게 칭찬 한마디(이름 생략하면 본인). "!아재개그" -> 넌센스 문제, "!아재개그 정답" -> 방금 문제의 답.
+// 방 상태 r 필드: r.complimentRecent(최근 칭찬 문구 인덱스 10개), r.jokeRecent(최근 개그 인덱스 15개),
+//               r.lastJoke {index, at} (방금 낸 문제 - 정답 공개용)
+// 호출 위치: core.mjs 의 !칭찬 / !아재개그 처리.
+// 설계: 같은 문구가 연달아 나오지 않도록 "최근 N개 제외 후 무작위". 문구 목록 길이가 20 이므로 최근 10~15개 제외는 항상 후보가 남습니다.
 // 분위기 띄우기: !칭찬 [이름] 은 봇이 칭찬 한마디를, !아재개그 는 넌센스 문제를 냅니다.
 // (!아재개그 정답 으로 방금 문제의 답을 봅니다.) 최근에 쓴 문구는 피합니다.
+// 칭찬 문구. {n} 은 core 가 실제 이름으로 바꿔 넣습니다.
 export const COMPLIMENTS=[
   '{n}님 채팅만 봐도 기분이 좋아져요 ☺️',
   '{n}님은 이 방의 비타민이에요 🍊',
@@ -22,6 +31,7 @@ export const COMPLIMENTS=[
   '{n}님은 이 방의 숨은 MVP예요 🏆',
   '{n}님, 오늘도 멋짐 한도 초과입니다 😎',
 ];
+// 아재개그 [문제, 정답].
 export const JOKES=[
   ['세상에서 가장 가난한 왕은?','최저임금'],
   ['왕이 넘어지면?','킹콩'],
@@ -44,6 +54,8 @@ export const JOKES=[
   ['사과가 웃으면?','풋사과'],
   ['세상에서 가장 쉬운 숫자는?','190000 (십구만 → 쉽구만)'],
 ];
+// 목록에서 "최근 keep개를 제외한" 인덱스를 무작위로 고르고 r[key] 에 기록. 모두 최근에 쓴 경우(후보 없음)에만 전체에서 고릅니다.
+// int(a,b)는 엔진 난수 함수(양끝 포함).
 const pick=(list,key,r,int,keep)=>{
   const recent=Array.isArray(r[key])?r[key]:[];
   const pool=list.map((_,i)=>i).filter(i=>!recent.includes(i));
@@ -52,12 +64,14 @@ const pick=(list,key,r,int,keep)=>{
   return index;
 };
 
+// 반환 {name, text}. name 은 정리된 대상 이름(비어 있으면 core 가 보낸 사람 닉네임으로 대체). 20자 초과/줄바꿈 포함 이름은 Error.
 export function compliment(r,target,int){
   const name=String(target||'').trim().replace(/^@/u,'');
   if([...name].length>20||/[\r\n]/u.test(name))throw Error('이름은 20자 이내로 적어 주세요. 예: !칭찬 별님');
   return {name,text:COMPLIMENTS[pick(COMPLIMENTS,'complimentRecent',r,int,10)]};
 }
 
+// arg 없음 -> 새 문제(lastJoke 저장). arg 가 "정답"/"답" -> 방금 문제의 답 공개(없으면 Error). 그 외 인자는 사용법 Error.
 export function joke(r,arg,int,now){
   const word=String(arg||'').trim();
   if(word==='정답'||word==='답'){

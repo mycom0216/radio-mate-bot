@@ -1,4 +1,7 @@
+// public/weather-ui.mjs — 날씨 결과 HTML 생성(현재/주간 예보, 출처 표기)
+// 서버 /api/lifestyle 의 응답을 받아 그리는 순수 함수입니다. 연결: community.mjs, travel-ui.mjs
 const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+// 날씨 응답(data)을 HTML 로 만듭니다. 현재 날씨 또는 기간별(주간) 예보, 출처(기상청·Open-Meteo) 링크 포함. 서버 글자는 esc() 로 이스케이프합니다.
 export function weatherHTML(data){
  const links={'기상청':'<a href="https://www.weather.go.kr/" target="_blank" rel="noopener noreferrer">기상청</a>','Open-Meteo':'<a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Open-Meteo</a>'};
  const names=data.sources?.length?data.sources:[data.source||'Open-Meteo'],source=names.map(name=>links[name]||esc(name)).join(' + '),mixed=names.length>1;

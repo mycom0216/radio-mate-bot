@@ -3,15 +3,19 @@ import {DonationVoicePlayer} from './donation-voice.mjs';
 import {requestJSON} from './request-json.mjs';
 
 const $ = id => document.getElementById(id);
+// 낭독이 꺼져 있을 때 다시 켜 보는 간격(20초).
 const RETRY_MS = 20000;
+// session: 로그인 정보, manualOff: 사용자가 직접 끈 상태(자동 재시도를 막음).
 let session = null, manualOff = false;
 
+// 상태 문구와 버튼 글자를 갱신합니다.
 const show = (text, on) => {
   $('voice-alert-state').textContent = text;
   $('voice-alert-state').classList.toggle('good', !!on);
   $('voice-alert-toggle').textContent = on || player.enabled ? '끄기' : '켜기';
 };
 
+// 후원 낭독 재생기. 서버의 /api/donation-voice 를 조회합니다.
 const player = new DonationVoicePlayer({
   read(after, room) {
     const query = new URLSearchParams({room});
@@ -23,6 +27,7 @@ const player = new DonationVoicePlayer({
   onUnlock: () => show('켜져 있어요 · 후원 알림음과 채팅 낭독을 기다리는 중', true),
 });
 
+// 로그인돼 있고 DJ 가 끄지 않았다면 낭독을 켭니다. 실패하면 20초 뒤 다시 시도합니다.
 async function ensureStarted() {
   if (manualOff || player.enabled) return;
   try {

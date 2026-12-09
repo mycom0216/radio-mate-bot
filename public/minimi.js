@@ -1,3 +1,6 @@
+// public/minimi.js — 마스코트(미니미) 스티커를 배경과 카드 빈 곳에 흩뿌리는 장식 스크립트
+// index.html 에서 불러오며 기능과 무관한 순수 장식입니다. 서버 호출 없음. 이미지: /radio-bloom-mini.webp
+// 난수는 고정 씨앗(seed)으로 만들어 새로 고침해도 배치가 같습니다.
 // Minimi: scatters the mascot into the page background and into any empty gap inside cards.
 (() => {
   const SRC = '/radio-bloom-mini.webp';

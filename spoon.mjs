@@ -1,3 +1,15 @@
+// [spoon.mjs] 스푼(Spoon) 라디오 OpenAPI 연결의 핵심: OAuth 토큰 관리, 실시간 이벤트(SSE) 수신 루프, 채팅 전송, 주기 작업(tick).
+// 주요 export:
+//  - Spoon 클래스: connect(OAuth 코드 교환) / access(토큰 갱신) / disconnect / start·stop·loop(방송 이벤트 수신) / send·sendDetailed·kickOutbox(채팅 전송) / tick(1초 단위 스케줄러) / botApp 관련 메서드
+//  - seal/unseal: 토큰을 AES-256-GCM으로 봉인/해제 (TOKEN_KEY 필요, sessions.mjs·backup.mjs 등도 재사용)
+//  - frames: SSE 스트림을 {id,event,data} 프레임으로 쪼개는 async 제너레이터
+//  - apiBase/spoonRegion: 지역(kr/jp)별 API 주소 결정, liveRetryDelay: 재연결 대기시간 계산
+// 연결: core.mjs(Store/Engine: 방 상태와 명령 처리), outbox.mjs(전송 대기열), screen-capture.mjs·donation-voice.mjs(후원 이벤트 부가 기능), bot-follow/bot-tag/bot-app.mjs(봇 연결 보조), server.mjs(HTTP 라우트가 이 클래스를 호출).
+// 보안·주의:
+//  - 스푼 access/refresh 토큰은 DB(tokens 테이블)에 항상 봉인된 상태로만 저장하고, 로그·응답·주석에 평문을 남기지 않습니다. TOKEN_KEY를 잃으면 모든 연결을 다시 동의받아야 합니다.
+//  - 토큰 갱신은 방마다 한 번에 하나만(refreshes Map) 수행해, 갱신 토큰(refresh token)이 동시에 두 번 쓰여 무효화되는 사고를 막습니다.
+//  - 같은 방송에는 SSE 연결이 하나만 허용됩니다. 두 번째 연결이 생기면 스푼이 먼저 연결을 끊으므로(DUPLICATE_CONNECTION) 재연결을 멈춥니다.
+//  - 채팅 전송은 "중복 발송 방지"가 최우선입니다. 결과가 불확실하면 자동 재전송하지 않습니다(outbox.mjs 참고).
 import {hasScope,followResult,followDone} from './bot-follow.mjs';
 import {setAutomation} from './automation.mjs';
 import {Outbox} from './outbox.mjs';
@@ -13,30 +25,46 @@ import { createCipheriv, createDecipheriv, randomBytes, createHash } from 'node:
 // 오류로 실패한 경우에만 간격을 최대 60초까지 늘립니다.
 export const LIVE_WAIT_MAX=10000;
 export function liveRetryDelay(backoff,waitingForLive){return waitingForLive?Math.min(backoff,LIVE_WAIT_MAX):backoff;}
+// 스푼 OpenAPI 서버 주소(국가별). SPOON_REGION 환경값으로 선택합니다.
 const REGIONS={kr:'https://kr-openapi.spooncast.net',jp:'https://jp-openapi.spooncast.net'};
+// SPOON_REGION(kr|jp)을 검증해 소문자 지역 코드를 돌려줍니다. 허용되지 않은 값이면 서버 시작 단계에서 바로 오류가 나도록 합니다.
 export function spoonRegion(env={}){const region=String(env.SPOON_REGION||'kr').toLowerCase();if(!REGIONS[region])throw Error('SPOON_REGION은 kr 또는 jp여야 합니다.');return region;}
 // SPOON_API_BASE exists only so tests can point at a local mock; it is ignored in production.
+// API 주소를 결정합니다. SPOON_API_BASE는 테스트에서 가짜 서버로 돌릴 때만 쓰며, 운영(production)에서는 무시해 실수·악용으로 토큰이 다른 서버로 가지 않게 합니다.
 export function apiBase(env={}){if(env.SPOON_API_BASE&&env.NODE_ENV!=='production')return String(env.SPOON_API_BASE).replace(/\/$/,'');return REGIONS[spoonRegion(env)];}
+// data(객체)를 JSON으로 만들어 AES-256-GCM으로 암호화하고 "IV(12)+인증태그(16)+암호문"을 base64 문자열로 돌려줍니다. key는 64자 hex(TOKEN_KEY). 호출마다 새 IV를 씁니다. 인증태그 덕분에 DB 값이 변조되면 unseal이 예외를 던집니다.
 export function seal(data,key){const iv=randomBytes(12),c=createCipheriv('aes-256-gcm',Buffer.from(key,'hex'),iv);const encrypted=Buffer.concat([c.update(JSON.stringify(data),'utf8'),c.final()]);return Buffer.concat([iv,c.getAuthTag(),encrypted]).toString('base64');}
+// seal의 반대. 키가 틀리거나 값이 변조되면 예외(복호화 실패)가 납니다. 호출하는 쪽은 try/catch로 "유효하지 않음"으로 처리해야 합니다.
 export function unseal(text,key){const b=Buffer.from(text,'base64'),c=createDecipheriv('aes-256-gcm',Buffer.from(key,'hex'),b.subarray(0,12));c.setAuthTag(b.subarray(12,28));return JSON.parse(Buffer.concat([c.update(b.subarray(28)),c.final()]).toString('utf8'));}
+// SSE(Server-Sent Events) 본문 스트림을 읽어 빈 줄로 구분된 프레임마다 {id, event, data}를 내보냅니다. ":"로 시작하는 줄은 keep-alive 주석이라 무시, data가 여러 줄이면 줄바꿈으로 이어 JSON 파싱합니다. 버퍼가 1MB를 넘으면 비정상 스트림으로 보고 중단합니다. 종료 시 reader를 반드시 정리합니다.
 export async function* frames(body){
   const reader=body.pipeThrough(new TextDecoderStream()).getReader();let buffer='';
   try{for(;;){const {value,done}=await reader.read();if(done)break;buffer+=value;let match;while((match=/\r?\n\r?\n/.exec(buffer))){const block=buffer.slice(0,match.index);buffer=buffer.slice(match.index+match[0].length);const frame={id:'',event:'message',data:[]};for(const line of block.split(/\r?\n/)){if(line.startsWith(':'))continue;const p=line.indexOf(':');if(p<0)continue;const field=line.slice(0,p),v=line.slice(p+1).replace(/^ /,'');if(field==='data')frame.data.push(v);else if(field==='event'||field==='id')frame[field]=v;}if(frame.data.length)yield {...frame,data:JSON.parse(frame.data.join('\n'))};}if(buffer.length>1000000)throw Error('SSE frame too large');}}
   finally{await reader.cancel().catch(()=>{});reader.releaseLock();}
 }
+// 한 서버가 여러 DJ 방의 연결을 동시에 관리합니다. 방(room)은 DJ의 스푼 userId입니다. 상태용 Map들(running/status/phases/refreshes/authEpochs/sendTimes/sendEpochs/greeted/timers)은 모두 메모리 값이라 서버를 재시작하면 초기화됩니다.
 export class Spoon {
+  // store: 방 상태 저장소, engine: 명령 처리 엔진, env: 환경변수. 시작할 때 "sending" 상태로 남은 아웃박스 메시지는 서버가 중간에 죽었던 것이라 전송 여부를 알 수 없으므로 uncertain으로 바꿔 자동 재전송하지 않습니다.
   constructor(store,engine,env){this.store=store;this.engine=engine;this.env=env;this.base=apiBase(env);this.outbox=new Outbox(store);this.captures=new ScreenCapture(store);this.donationVoice=new DonationVoice();this.store.db.exec("UPDATE outbox SET status='uncertain' WHERE status='sending'");this.running=new Map();this.status=new Map();this.phases=new Map();this.refreshes=new Map();this.authEpochs=new Map();this.sendTimes=new Map();this.sendEpochs=new Map();this.greeted=new Set();this.timers=new Map();}
+  // 스푼 연동에 필요한 설정(Client ID/Secret, 64자 hex TOKEN_KEY)이 모두 있는지 확인합니다. 값 자체는 노출하지 않습니다.
   configured(){return !!(this.env.SPOON_CLIENT_ID&&this.env.SPOON_CLIENT_SECRET&&/^[a-fA-F0-9]{64}$/.test(this.env.TOKEN_KEY||''));}
   // DJ별 봇 계정 앱 (bot-app.mjs). 없으면 서버 공용 앱(공용 봇 계정)을 씁니다.
   botApp(room){this.store.db.exec('CREATE TABLE IF NOT EXISTS bot_apps(room TEXT PRIMARY KEY,data TEXT NOT NULL)');const row=this.store.db.prepare('SELECT data FROM bot_apps WHERE room=?').get(room);return row?unseal(row.data,this.env.TOKEN_KEY):null;}
+  // DJ별 봇 앱 정보(Client Secret 포함)를 TOKEN_KEY로 봉인해 저장합니다. 먼저 botApp()을 호출해 테이블이 없으면 만들고 기존 값이 깨져 있지 않은지 확인합니다.
   saveBotApp(room,app){this.botApp(room);this.store.db.prepare('INSERT INTO bot_apps VALUES(?,?) ON CONFLICT(room) DO UPDATE SET data=excluded.data').run(room,seal(app,this.env.TOKEN_KEY));}
+  // 저장된 DJ별 봇 앱 정보를 삭제합니다.
   removeBotApp(room){this.botApp(room);this.store.db.prepare('DELETE FROM bot_apps WHERE room=?').run(room);}
+  // 토큰 요청에 쓸 앱 자격증명을 고릅니다. own이 true면 DJ가 등록한 개인 앱, 아니면 서버 공용 앱입니다. 개인 앱 정보가 없으면 DJ가 다시 연결하도록 안내 오류를 냅니다.
   creds(room,own){if(!own)return {id:this.env.SPOON_CLIENT_ID,secret:this.env.SPOON_CLIENT_SECRET};const app=this.botApp(room);if(!app)throw Error('내 봇 계정 앱 정보가 없습니다. 관리 화면에서 다시 연결해주세요.');return {id:app.clientId,secret:app.clientSecret};}
   // 지금 연결이 DJ 봇 계정 앱으로 된 것인지 (토큰에 app:'own' 표시)
   usesOwnApp(room){const row=this.store.db.prepare('SELECT data FROM tokens WHERE room=?').get(room);if(!row)return false;try{return unseal(row.data,this.env.TOKEN_KEY).app==='own';}catch{return false;}}
+  // 화면 표시용 요약. Secret은 절대 내보내지 않고 Client ID 앞 4글자 힌트만 줍니다. active는 지금 연결이 개인 앱으로 된 것인지 여부.
   botAppStatus(room){const app=this.botApp(room);return {saved:!!app,hint:app?app.clientId.slice(0,4)+'…':'',active:this.usesOwnApp(room)};}
+  // 스푼 /v1/oauth/token 호출(인증 코드 교환 또는 refresh_token 갱신). Basic 인증으로 Client ID:Secret을 보내며 15초 타임아웃. 실패 시 사용자에게 보일 안내 문구만 던지고 응답 본문(토큰 정보)은 에러에 싣지 않습니다.
   async tokenRequest(fields,creds={id:this.env.SPOON_CLIENT_ID,secret:this.env.SPOON_CLIENT_SECRET}){const res=await fetch(`${this.base}/v1/oauth/token`,{method:'POST',headers:{Authorization:`Basic ${Buffer.from(`${creds.id}:${creds.secret}`).toString('base64')}`,'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams(fields),signal:AbortSignal.timeout(15000)});if(!res.ok)throw Error(`Spoon 인증 실패 (${res.status}). 새로 연결해주세요.`);return {...await res.json(),expiresAt:Date.now()+3600000};}
+  // 토큰을 지역·만료 시각과 함께 봉인해 tokens 테이블에 upsert 합니다. 진행 중이던 갱신 약속(refreshes)은 지워 새 값이 곧바로 쓰이게 합니다.
   saveToken(room,t){t.region=spoonRegion(this.env);t.expiresAt=Date.now()+(t.expires_in||3600)*1000;this.store.db.prepare('INSERT INTO tokens VALUES(?,?) ON CONFLICT(room) DO UPDATE SET data=excluded.data').run(room,seal(t,this.env.TOKEN_KEY));this.refreshes.delete(room);}
+  // 방의 유효한 access_token을 돌려줍니다. 만료 5분 전부터 refresh_token으로 갱신하며, 같은 방의 동시 호출은 하나의 Promise를 공유합니다. 갱신 도중 다른 곳(다른 프로세스 등)에서 이미 새 토큰이 저장됐다면 그것을 사용하고, 그 사이 연결이 해제(authEpochs 변경·tokens 삭제)됐다면 저장하지 않고 오류를 냅니다(해제된 계정이 되살아나는 것 방지). 지역 설정이 바뀐 토큰은 거부합니다.
   async access(room){
     if(this.refreshes.has(room))return this.refreshes.get(room);
     const row=this.store.db.prepare('SELECT data FROM tokens WHERE room=?').get(room);if(!row)throw Error('스푼 연결이 필요합니다.');const t=unseal(row.data,this.env.TOKEN_KEY);const authEpoch=this.authEpochs.get(room)||0;if((t.region||'kr')!==spoonRegion(this.env))throw Error('스푼 지역이 변경되었습니다. 계정을 다시 연결하세요.');
@@ -44,6 +72,7 @@ export class Spoon {
     const replacement=()=>{const current=this.store.db.prepare('SELECT data FROM tokens WHERE room=?').get(room);if(current&&current.data!==row.data){const newer=unseal(current.data,this.env.TOKEN_KEY);if(newer.expiresAt>Date.now())return newer.access_token;}return null;};
     const p=(async()=>{let next;try{next=await this.tokenRequest({grant_type:'refresh_token',refresh_token:t.refresh_token},this.creds(room,t.app==='own'));}catch(error){const newer=replacement();if(newer)return newer;throw error;}const newer=replacement();if(newer)return newer;if((this.authEpochs.get(room)||0)!==authEpoch||!this.store.db.prepare('SELECT 1 FROM tokens WHERE room=?').get(room))throw Error('스푼 연결이 해제되었습니다.');if(t.app)next.app=t.app;this.saveToken(room,next);return next.access_token;})();this.refreshes.set(room,p);try{return await p;}finally{if(this.refreshes.get(room)===p)this.refreshes.delete(room);}
   }
+  // DJ 연결을 완전히 끊습니다. 순서: 진행 중 작업 무효화(authEpochs) -> 이벤트 수신 중지 -> 토큰·호출 링크·캡처 토큰·대기 메시지 삭제 -> 스푼에 토큰 폐기(revoke) 요청(실패해도 로컬 삭제는 이미 끝남). 반환 revoked는 스푼 쪽 폐기 성공 여부입니다.
   async disconnect(room){
     const row=this.store.db.prepare('SELECT data FROM tokens WHERE room=?').get(room);
     this.authEpochs.set(room,(this.authEpochs.get(room)||0)+1);this.stop(room);this.refreshes.delete(room);
@@ -57,6 +86,7 @@ export class Spoon {
     return {revoked};
   }
   // ownRoom: DJ가 자기 봇 계정 앱으로 다시 연결할 때 그 방송 ID (같은 DJ 계정으로 로그인해야 함)
+  // connect는 OAuth 콜백에서 받은 code를 토큰으로 바꾸고, /v1/me로 DJ의 userId를 확인해 방을 만들거나 갱신한 뒤 이벤트 수신을 시작합니다. 반환값은 방 ID(userId).
   async connect(code,{handle,ownRoom=''}={}){
     const token=await this.tokenRequest({grant_type:'authorization_code',code,redirect_uri:`${this.env.PUBLIC_URL}/oauth/callback`},this.creds(ownRoom,!!ownRoom));
     const res=await fetch(`${this.base}/v1/me`,{headers:{Authorization:`Bearer ${token.access_token}`},signal:AbortSignal.timeout(15000)});
@@ -75,7 +105,9 @@ export class Spoon {
     this.store.transaction(userId,r=>{r.ownBot=!!ownRoom;if(ownRoom)r.settings.botNameTag=false;}); // 내 봇 계정이면 스푼 닉네임이 곧 봇 이름이라 이름표가 필요 없음
     this.stop(userId);this.saveToken(userId,token);this.start(userId);return userId;
   }
+  // 간단한 전송 래퍼: 메시지가 실제로 보내졌으면 true.
   async send(room,message){return (await this.sendDetailed(room,message)).kind==='sent';}
+  // "봇 호출" 기능에서 연결을 다시 시도시킵니다. 토큰을 먼저 확인하고, 이미 방송에 연결돼 있으면 건드리지 않으며(새 스트림을 열면 기존 것이 끊김), 아니면 중지 후 다시 시작합니다.
   async summon(room){
     if(!this.configured())throw Error('서버의 스푼 연결 설정을 확인해주세요.');
     await this.access(room);
@@ -86,6 +118,7 @@ export class Spoon {
   // 스푼 채팅 한 건을 처리합니다. AI 답을 기다리는 몇 초 동안 뒤에 온 채팅·후원·입장 알림이 줄을 서지 않도록 처리 끝을 기다리지 않고(백그라운드) 바로 다음 이벤트로 넘어갑니다.
   // 한 방에서 처리 중인 채팅이 6개 이상 밀리면 그때만 하나가 끝날 때까지 잠깐 기다려 한꺼번에 몰리는 것을 막습니다.
   // 오류는 연결 루프를 끊지 않고 운영 기록에만 남깁니다.
+  // 채팅 이벤트 하나를 engine에 넘겨 처리합니다(위 설명 참고). 방별 처리 중 작업 집합(inflight)으로 폭주를 제한합니다.
   async runChatEvent(room,payload){
     this.inflight??=new Map();
     const running=this.inflight.get(room)??new Set();this.inflight.set(room,running);
@@ -99,11 +132,14 @@ export class Spoon {
   }
   // 전송 대기열을 기다리지 않고 비우기 시작합니다. 이벤트 처리를 막지 않으려고 await 없이 두며, 쌓인 메시지는 간격을 지키며 이어서 보냅니다.
   // 생일 축하는 다른 메시지처럼 전송 대기열에 넣어 응답 간격을 지키며 보냅니다.
+  // 생일인 청취자가 있으면 축하 문장을 대기열에 넣습니다. 이벤트 키(birthday:사용자:날짜(KST))로 하루 한 번만 쌓이며, 큐에 넣었으면 true.
   queueBirthday(room,user){
     try{const text=this.engine.birthdayGreeting(room,user,Date.now());if(text){this.outbox.enqueue(room,`birthday:${user.id}:${new Date(Date.now()+9*3600000).toISOString().slice(0,10)}`,text);this.kickOutbox(room);return true;}}catch{}
     return false;
   }
+  // 방의 대기열을 비우는 작업을 시작만 하고 기다리지 않습니다(void). 최대 8개를 이어서 보내며 오류는 삼킵니다(다음 tick에서 다시 시도).
   kickOutbox(room){void this.outbox.flush(room,(text,row)=>this.deliverOutbox(room,text,row),Date.now(),{max:8}).catch(()=>{});}
+  // Outbox.flush가 부르는 실제 전송 함수. 봇이 꺼져 있으면 취소, 일반 문장은 간격을 지켜 전송, "봇이 먼저 말 거는 글(chat-opener)"은 전송 직전 조건(분위기가 아직 유효한지)을 한 번 더 확인합니다.
   async deliverOutbox(room,text,row){
     // 봇이 꺼져 있는 동안 쌓인 메시지(환영·후원 감사·안내 등)는 보내지 않고 버립니다. 켜기/끄기 확인 메시지만 보냅니다.
     if(!row.event_key.startsWith('bot-power:')&&this.store.load(room)?.settings.botOff)return {kind:'cancelled'};
@@ -119,11 +155,13 @@ export class Spoon {
     return result;
   }
   // wait가 true이면 앞 메시지와의 최소 간격(응답 간격)이 지날 때까지 잠깐 기다렸다가 보냅니다. (쌓인 답장을 버리거나 5초씩 미루지 않고 바로 이어서 내보내기 위해)
+  // 채팅 한 건을 스푼으로 전송하고 결과 종류를 돌려줍니다. kind: sent(성공) / deferred(방송 중 아님·간격 미달·연결 교체로 보류) / cancelled / retry(429) / ambiguous(5xx·네트워크 오류: 도착 여부 불확실) / failed. 200자 초과는 말줄임 처리하고, 전송 중 연결이 바뀌었으면(sendEpochs) 보내지 않습니다.
   async sendDetailed(room,message,{wait=false,openerCreated}={}){
     if(!message)return {kind:'failed'};
     let now=Date.now(),r;
     for(let guard=0;guard<6;guard++){
       now=Date.now();r=this.store.load(room);if(!r?.live)return {kind:'deferred'};
+      // 앞 메시지와의 최소 간격(responseGap 설정)이 지나기까지 남은 시간(ms).
       const remain=(this.sendTimes.get(room)||0)+r.settings.responseGap*1000-now;
       if(remain<=0)break;
       if(!wait||remain>10000||guard===5){this.store.log(room,'system','chat-suppressed',{reason:'response-gap'});return {kind:'deferred'};}
@@ -144,9 +182,11 @@ export class Spoon {
       if(!res.ok)this.store.log(room,'system','chat-send-failed',{status:res.status});return {kind:res.ok?'sent':res.status===429?'retry':res.status>=500?'ambiguous':'failed'};
     }catch{if((this.sendEpochs.get(room)||0)===epoch)this.store.log(room,'system','chat-send-failed',{reason:'connection-or-authentication'});return {kind:'ambiguous'};}
   }
+  // 방의 이벤트 수신을 중지하고 방송 중 표시를 끕니다. sendEpochs를 올려 전송 대기 중인 작업이 중지 후에 몰래 전송되지 않게 합니다.
   stop(room){this.sendEpochs.set(room,(this.sendEpochs.get(room)||0)+1);this.running.get(room)?.abort();this.running.delete(room);this.donationVoice.clear(room);if(this.store.load(room))this.setLive(room,false);this.status.set(room,'연결 중지');}
   // 연결 단계(waiting·connected·reconsent·blocked·replaced·retrying)와 그 단계가 시작된 시각·마지막 확인 시각을 기억합니다.
   setPhase(room,phase){const prev=this.phases.get(room),now=Date.now();this.phases.set(room,{phase,since:prev?.phase===phase?prev.since:now,lastCheck:now});}
+  // 화면용 연결 단계 정보(connection-state.mjs가 문장으로 바꿈).
   connectionInfo(room){return this.phases.get(room)||null;}
   // 방송 채팅에 DJ 본인이 말하면 스푼이 보내 준 닉네임(과 @아이디가 있으면 그것)을 기억해, 어떤 계정이 연결됐는지 화면에 보여 줍니다.
   rememberDj(room,user){
@@ -155,7 +195,9 @@ export class Spoon {
     if(!nickname&&!tag)return;const r=this.store.load(room);if(!r||(r.djProfile?.nickname||'')===nickname&&(r.djProfile?.tag||'')===tag)return;
     this.store.transaction(room,x=>{x.djProfile={...(nickname?{nickname}:{}),...(tag?{tag}:{})};});
   }
+  // 이벤트 수신 루프를 백그라운드로 시작합니다. 이미 실행 중이거나, 설정이 없거나, 연결 동의(토큰)가 없으면 아무것도 하지 않습니다.
   start(room){if(this.running.has(room)||!this.configured()||!this.store.db.prepare('SELECT 1 FROM tokens WHERE room=?').get(room))return;const controller=new AbortController();this.running.set(room,controller);void this.loop(room,controller).catch(()=>{});}
+  // 방송 이벤트(SSE) 수신 루프. 연결이 끊기면 재시도하며, abort 신호가 오면 종료합니다. 한 번 연결의 최대 길이는 65분입니다. 오류 재시도 대기는 5초에서 시작해 1.5배씩 늘어 최대 60초입니다(방송 대기 중에는 최대 10초).
   async loop(room,controller){let backoff=5000;const signal=controller.signal;
     try{while(!signal.aborted){
       let waitingForLive=false;
@@ -164,6 +206,7 @@ export class Spoon {
         const token=await this.access(room);if(signal.aborted)return;
         const res=await fetch(`${this.base}/v1/live/events`,{headers:{Authorization:`Bearer ${token}`,Accept:'text/event-stream'},signal:AbortSignal.any([signal,AbortSignal.timeout(65*60*1000)])});
         if(signal.aborted)return;
+        // 404 = 아직 방송이 시작되지 않음. 오류가 아니므로 짧은 간격으로 다시 확인합니다.
         if(res.status===404){this.setLive(room,false);this.status.set(room,'방송 시작 대기');this.setPhase(room,'waiting');waitingForLive=true;}
         else if(res.status===401||res.status===403){let body='';try{body=(await res.text()).slice(0,2000);}catch{}const blocked=res.status===403&&body.includes('OAPI_MNGR_0209');this.setLive(room,false);this.setPhase(room,blocked?'blocked':'reconsent');this.status.set(room,blocked?'봇 차단됨 — 차단을 풀면 자동으로 다시 연결':`재연결 또는 권한 확인 필요 (${res.status})`);
           // 강퇴·차단된 봇은 DJ가 차단을 풀 때까지 403이 옵니다. 멈추지 않고 방송 대기와 같은 간격(최대 10초)으로 계속 확인해, 풀리면 바로 다시 붙습니다.
@@ -171,14 +214,17 @@ export class Spoon {
         else if(!res.ok)throw Error(`API ${res.status}`);
         else {
           this.setLive(room,true);this.status.set(room,'방송 연결됨');this.setPhase(room,'connected');backoff=5000;void this.ensureFollow(room).catch(()=>{});
+          // 연결에 성공해 이벤트 프레임을 하나씩 처리하는 부분. 이벤트 종류: end(종료/중복연결), chat, presence(입장), like, donation.
           for await(const f of frames(res.body)){
             if(signal.aborted)return;
+            // 서버가 보낸 종료 신호. DUPLICATE_CONNECTION이면 다른 서버가 이 방송을 잡은 것이므로 재연결하지 않습니다. LIVE_ENDED면 입장 인사 기록을 초기화합니다.
             if(f.event==='end'){
               this.donationVoice.clear(room);
               if(f.data.reason==='DUPLICATE_CONNECTION'){this.status.set(room,'다른 서버가 연결됨 — 재연결 중지');this.setLive(room,false);this.setPhase(room,'replaced');return;}
               if(f.data.reason==='LIVE_ENDED'){for(const k of this.greeted)if(k.startsWith(room+':'))this.greeted.delete(k);this.store.transaction(room,r=>r.introDueAt=null);}
               break;
             }
+            // 채팅 처리: 금칙어 검사 -> DJ 본인 여부 판별 -> 대화 분위기 기록 -> 이벤트 ID를 해시로 만들어(스푼 id가 없으면 내용으로 대체) engine에 전달합니다. 해시 ID로 같은 이벤트가 재전송돼도 한 번만 처리되게 합니다.
             if(f.event==='chat'){
               const {data}=f;const cfg=this.store.load(room).settings;
               const banned=cfg.bannedWords.some(w=>String(data.message).includes(w));
@@ -192,6 +238,7 @@ export class Spoon {
                 this.donationVoice.chat(room,chat);
                 this.engine.noteSeen(room,data.user);if(fromDj)this.rememberDj(room,data.user);await this.runChatEvent(room,chat);
               }
+            // 입장 알림: 방문 기록 -> 입장 인사(첫 입장 때만, 생일 축하가 나갔으면 생략) 대기열 등록. 조용 모드(quiet)면 쌓아 두기만 하고 즉시 전송은 하지 않습니다.
             }else if(f.event==='presence'){
               this.engine.recordSpoonTemperature(room,f.data);
               try{this.engine.trackJoin(room,{...f.data.user,isManager:f.data.isManager===true},Date.now());}catch{}
@@ -202,9 +249,11 @@ export class Spoon {
               // 생일 축하를 보냈으면 같은 사람에게 입장 인사를 한 번 더 하지 않습니다.
               welcome??=(s.welcome||'').replaceAll('{name}',f.data.user.nickname||'청취자'); // 방문 기록에 실패해도 기본 인사는 합니다.
               if(welcome&&!birthday){this.outbox.enqueue(room,'presence:'+createHash('sha256').update(f.id||`${f.data.time}:${f.data.user.id}`).digest('hex'),welcome);if(!s.quiet)this.kickOutbox(room);}}
+            // 좋아요 인사: 전송에 성공했을 때만 기록(recordLike)해, 실패한 인사가 "보낸 것"으로 처리되지 않게 합니다.
             }else if(f.event==='like'){
               const out=this.engine.likeGreeting(room,{...f.data,id:f.id||`${f.data.time}:${f.data.user.id}`},{commit:false});
               if(out.text&&await this.send(room,out.text))this.engine.recordLike(room,out.receipt);
+            // 후원 처리: 화면 캡처 대상 기록, 공통 후원 로직(engine.processDonation), 음성 읽기 큐 등록 순으로 진행합니다.
             }else if(f.event==='donation'){
               this.captures.record(room,f);
               this.engine.noteSeen(room,f.data.user);
@@ -221,14 +270,17 @@ export class Spoon {
           this.setLive(room,false);
         }
       }catch(e){if(signal.aborted)return;this.setLive(room,false);this.status.set(room,'연결 재시도 중');this.setPhase(room,'retrying');this.store.log(room,'system','connection-error',{message:e.message});}
+      // 다음 재시도까지 대기합니다. 중지(abort) 신호가 오면 타이머를 즉시 해제하고 깨어납니다.
       const wait=liveRetryDelay(backoff,waitingForLive);
       await new Promise(resolve=>{const timer=setTimeout(done,wait);function done(){clearTimeout(timer);signal.removeEventListener('abort',done);resolve();}signal.addEventListener('abort',done,{once:true});});backoff=Math.min(60000,backoff*1.5);
     }}finally{if(this.running.get(room)===controller&&this.store.load(room)){this.setLive(room,false);this.running.delete(room);}}
   }
+  // 방의 방송 중 상태를 바꿉니다. 상태가 바뀔 때 청취자 스냅샷·대화 시작 상태를 초기화하고, 방송 시작 시 공지 타이머와 첫 소개 시각을 맞추며, 방송 시간 집계를 열고 닫습니다. 모두 하나의 트랜잭션입니다.
   setLive(room,live){this.store.transaction(room,r=>{this.engine.syncBuffs(r);if(r.live!==live){r.listenerSnapshot={};this.engine.conversation.resetOpener(room);}if(live&&r.live!==true)for(const key of this.timers.keys())if(key.startsWith(room+':'))this.timers.set(key,Date.now()); /* 방송 시작 때 공지가 한꺼번에 나가지 않도록 */ r.live=live;this.engine.syncBuffs(r);if(live&&!r.introDueAt)r.introDueAt=Date.now()+600000;
     // 방송일수·방송시간 집계: 연결되면 방송 세션을 열고, 끊기면 닫습니다.
     if(live)this.engine.liveStart(r,Date.now());else this.engine.liveEnd(r,Date.now());});}
   // 봇 계정이 DJ를 팔로우해 두면 DJ가 스푼 앱에서 봇을 고정 매니저로 바로 지정할 수 있습니다. (dj.follow 권한이 있을 때 한 번만)
+  // 봇이 DJ를 한 번만 자동으로 팔로우합니다(dj.follow 권한이 있고 아직 종료 상태가 아닐 때). 결과는 botFollow에 저장해 followed/blocked/no-permission이면 다시 시도하지 않습니다.
   async ensureFollow(room){
     const r=this.store.load(room);if(!r||followDone(r.botFollow))return;
     const row=this.store.db.prepare('SELECT data FROM tokens WHERE room=?').get(room);if(!row)return;
@@ -238,6 +290,7 @@ export class Spoon {
     const status=followResult(res.status,body);
     this.store.transaction(room,rr=>{rr.botFollow={status,at:Date.now()};});
   }
+  // 청취 자동 보상용으로 현재 청취자 목록을 모두 읽어 engine에 스냅샷으로 넘깁니다. 페이지(cursor) 순환·100페이지 초과를 방어하고, 하나라도 실패하면 이번 시간 적립을 하지 않도록 스냅샷을 비워(보상 오지급 방지) 사유를 상태에 남깁니다.
   async pollListeners(room){
     try{
       const token=await this.access(room),listeners=[],seen=new Set();let cursor=null;
@@ -252,6 +305,7 @@ export class Spoon {
       this.engine.listenerSnapshot(room,listeners);
     }catch(error){if(this.store.load(room))this.store.transaction(room,r=>{r.listenerSnapshot={};r.listeningStatus=error.message;});}
   }
+  // 주기 스케줄러(서버가 1초 단위로 호출). 방마다 격리해서 처리합니다: 청취자 확인(60초마다) -> 방 상태 정리·후원 대결 종료·DJ 타이머·퀴즈 만료 -> 보낼 공지 선택(소개 > 자동 퀴즈 > 자동 대화 > 주기 공지 > 먼저 말 걸기) -> 대기열 비우기 -> 선택된 공지를 실제 전송하고 성공했을 때만 "보냄" 상태를 저장. 겹쳐 실행되지 않도록 ticking 플래그로 막습니다.
   async tick(){
     if(this.ticking)return;this.ticking=true;
     try{for(const id of this.store.ids()){try{ // 한 방의 오류가 뒤따르는 다른 방의 처리를 막지 않도록 방마다 격리합니다.

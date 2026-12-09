@@ -1,3 +1,8 @@
+// public/community.mjs — 채팅방(chat)·날씨/여행/교통(lifestyle)·AI 대화(ai) 화면 구성
+// app.js 의 해당 page 에서 mountCommunity(host,{page,api,...}) 로 #community-panel 안에 붙이며, chat.html 에서는 단독 페이지로도 씁니다.
+// 서버 API: /api/chat, /api/chat-send, /api/chat-delete, /api/chat-link, /api/chat-public/<토큰>(공개 채팅 보기),
+//           /api/lifestyle(날씨·맛집·여행 검색), /api/ai, /api/ai-talk, /api/ai-reset(AI 대화).
+// 하위 조각: dining-ui/dining-guide(맛집), weather-ui(날씨), travel-ui(여행).
 import {diningGuideHTML,bindDiningGuide,foodOptions} from './dining-ui.mjs';
 import {weatherHTML} from './weather-ui.mjs';
 import {travelPanelHTML,bindTravel,loadDistrictWeather} from './travel-ui.mjs';

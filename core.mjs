@@ -1,3 +1,46 @@
+/**
+ * core.mjs — RadioMate(스푼 라디오 방송용 봇)의 핵심 엔진
+ *
+ * ■ 이 파일의 역할
+ *   스푼 방송 채팅·후원·입장 이벤트를 받아 "어떤 답을 할지"와 "방 상태(r)를 어떻게 바꿀지"를 결정합니다.
+ *   네트워크 연결(스푼 접속)·웹 화면은 다른 파일이 맡고, 여기는 규칙(게임·복권·신청곡·후원 보상 등)만 담당합니다.
+ *   모든 상태는 SQLite(Store)에 방(room)별 JSON 한 덩어리로 저장되며, 변경은 항상 트랜잭션 안에서 합니다.
+ *
+ * ■ 섹션 지도 (파일 안에서 "═══ 번호." 로 검색하면 바로 갑니다)
+ *   ═══ 1. 상수·기본 설정 : LIMIT(일일 한도), ITEMS, defaults()(새 방 기본 설정), dates()(한국 시간 날짜),
+ *                          넥스트초이스 등급표, validateSettings()(설정 검증·이전 버전 값 보정)
+ *   ═══ 2. 작은 도우미     : 출석 연속일수, 방송 요약 집계, freshUser(새 청취자), KNOWN_COMMANDS(명령어 목록)
+ *   ═══ 3. Store          : SQLite 저장소(방 JSON 저장·불러오기·트랜잭션·로그·백업·정리)
+ *   ═══ 4. Engine         : 봇 두뇌. 아래 순서로 배치되어 있습니다.
+ *        - handleAsync()  : 외부 호출(AI·음원 검색)이 필요한 채팅의 사전 처리 → 끝에서 handle() 호출
+ *        - handle()       : 중복 검사 + 트랜잭션 + command() 실행 + 오류 롤백 + 응답 outbox 적재
+ *        - command()      : ★ 채팅 명령어 라우팅(가장 큼). [1]전원 → [2]도배 방지 → [3]일반 말 → [4]파싱
+ *                           → [5]DJ 설정 명령 → [6]게이트(조용·쿨다운) → [7]정보 명령 → [8]프로필 필요 명령
+ *        - 좋아요 인사·청취자 찾기·방문 기록, 후원 처리(processDonation 등), DJ 랭킹·초이스,
+ *          방송 시간 집계, 후원 대결(개인전·팀전), 복권 전체 지급
+ *   ═══ 5. 모듈 바닥 도우미 : RuleError/fail/rule, whoLabel, prizeText, positive
+ *
+ * ■ 데이터 흐름
+ *   스푼 채팅 수신 → (명령이 아니거나 외부 호출이 필요하면) handleAsync → handle(roomId,event)
+ *     → store.transaction 안에서 command(r,e,now) 실행 → 방 상태 r 변경 + 감사 로그(store.log)
+ *     → {text, more?} 결과 → event.delivery(실제 스푼 채팅)이면 Outbox.enqueue 로 응답 대기열에 적재
+ *     → 별도 전송 루프가 대기열에서 꺼내 응답 간격(settings.responseGap)을 지키며 스푼 채팅으로 보냄.
+ *   명령 규칙 위반은 fail('안내 문구')로 던지고, handle()이 잡아서 그 변경을 되돌린 뒤 안내 문구를 응답으로 씁니다.
+ *   같은 이벤트가 두 번 들어와도(재연결 등) events 테이블의 event.id 로 걸러 한 번만 처리합니다.
+ *
+ * ■ 주요 상태 (방 하나 = r, 저장은 JSON)
+ *   r.id / r.name / r.settings(DJ가 정한 모든 설정) / r.month(현재 달) / r.live(방송 중 여부)
+ *   r.users[청취자ID]  → freshUser() 구조: exp, pt, tickets(복권), attendance(마지막 출석일), daily(하루 한도 카운터),
+ *                        bag(아이템 개수), buffs(버프 만료 시각 ms), book(도감), keeps(킵 보유), lastCommand(쿨다운 기준 시각)
+ *   r.songs(신청곡 대기열) / r.current / r.previous / r.songHistory / r.songSelection / r.playbackControl
+ *   r.lastResponse(봇이 마지막으로 답한 시각 → 응답 간격 계산) / r.settingsRevision(설정이 바뀔 때마다 +1, 웹 화면 충돌 방지)
+ *   r.report(방송 요약 집계) / r.liveSession·r.liveStats·r.liveSlots(방송 시간 집계) / r.battle·r.lastBattle(후원 대결)
+ *   r.poll(투표) / r.spoonGoal(스푼 목표) / r.seen(최근 본 청취자) / r.special(황금주사위 등 특별 보상 대기)
+ *   봇 인스턴스(Engine) 메모리: spam(도배 감시) · conversation(대화 맥락) · diningPrompts(지역 되묻기 대기) · bulk(여러 쪽 답 도배 방지)
+ *
+ * ■ 읽는 요령
+ *   코드는 한 줄에 여러 문장을 붙인 압축 스타일입니다. 주석은 코드 위 줄에 달았고, 문자열·실행 코드는 건드리지 않았습니다.
+ */
 import {setAutomation} from './automation.mjs';
 import {parseMenuPaste} from './public/menu-paste.mjs';
 import {parseDday,ddayLines,ddayLabel,parsePicks,DDAY_MAX,DDAY_NAME_MAX,INFO_CARDS,cleanInfo,lottoNumbers,parseRange,GOODNIGHTS,QUOTES,popularSongs,topRequesters,cleanTarget,compatibility,compatLabel,MOODS,moodIcon,moodTally,luckyToday,tarotToday,kstClock,kstDateLabel,daysToNewYear,nicknameToday,COMFORTS,LUCK_KINDS,luckScore,COFFEES,recentPlayNote,closingText,CLOSING_RE,attendanceMilestone,kstStamp,saveBroadcastLog,broadcastLogLine} from './broadcast-tools.mjs';
@@ -40,19 +83,33 @@ import {LOTTERY_RANKS,drawLottery,lotteryPrize,lotteryRewardTable} from './lotte
 import {playQuiz,plainQuizAnswer,activeQuizRound} from './quiz.mjs';
 import {extraDefaults,normalizeExtras,validateExtras,keywordReply,keywordMatches,playMiniGame} from './extras.mjs';
 import {parseSongRequest,songVideoId,youtubeId,musicPlatform,groupKeeps,keepName,keepExpiryLabel} from './public/song-utils.mjs';
+// ── Node 내장 모듈 ── (외부 패키지 없이 SQLite·암호·파일 기능을 씁니다)
+// node:sqlite=저장소 / node:crypto=난수·UUID·해시 / node:fs·path=DB 스냅샷 백업 파일 관리
 import { DatabaseSync } from 'node:sqlite';
 import { randomInt, randomUUID,randomBytes,createHash } from 'node:crypto';
 import { mkdirSync, renameSync, rmSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
+// ═══ 1. 상수·기본 설정 ═══
+// 하루(한국 시간 기준) 획득 한도입니다. 포인트·경험치 무한 적립(어뷰징)을 막기 위한 안전장치로, credit()·낚시에서 적용합니다.
+//   exp=낚시 EXP/일 · fish=낚시 PT/일 · odd=홀짝 이익 PT/일 · total=모든 출처 합계 PT/일(이 값에 닿으면 achievers에 기록)
 export const LIMIT = { exp: 200000, fish: 200000, odd: 500000, total: 1000000 };
 export const RARITIES = ['일반', '고급', '희귀', '영웅', '전설'];
+// 물고기 희귀도(0 일반 ~ 4 전설)별로 허용되는 [최소 PT, 최대 PT] 범위. validateSettings가 물고기 설정을 이 범위로 검사합니다.
 const ranges = [[50,2000],[2050,5000],[5050,10000],[10050,50000],[50050,80000]];
+// 상점 기본 상품 3종(id 고정: rare=희귀 확률 UP / exp=낚시 EXP 2배 / odd=홀 확률 UP). price는 PT, 효과는 minutes(20분) 지속.
+// 설정(settings.items)에서는 가격·판매 여부·재고만 바꿀 수 있고 id·지속시간(20분)은 validateSettings가 고정합니다.
 export const ITEMS = [
   { id:'rare', name:'희귀 물고기 확률 UP', price:10000, minutes:20, enabled:true, stock:null },
   { id:'exp', name:'낚시 EXP 2배', price:20000, minutes:20, enabled:true, stock:null },
   { id:'odd', name:'홀 확률 UP', price:50000, minutes:20, enabled:true, stock:null },
 ];
+/**
+ * 새 방의 기본 설정을 만들어 돌려줍니다. (Store.create 와 설정 초기화·보정에서 사용)
+ * 새 설정 항목을 추가할 때는 ① 여기 기본값 ② NEW_SETTING_KEYS ③ validateSettings 검증, 세 곳을 함께 고쳐야
+ * 이미 운영 중인 방(저장된 옛 설정)에서도 안전하게 동작합니다.
+ * 응답 관련 핵심 값: cooldown=한 사람이 명령을 다시 칠 수 있기까지 20초, responseGap=봇 응답 사이 최소 간격 3초(도배 방지).
+ */
 export function defaults() {
   return {
     ...extraDefaults(),
@@ -106,6 +163,10 @@ export function defaults() {
     pending:['기본 물고기·확률은 예시값','물고기 PT 무작위 지급은 임시값','황금주사위 한도 정책 미정: 보상 보류','복권 1장·독립 추첨은 임시값','베팅 100~50,000 PT·레벨당 10,000 EXP는 임시값'],
   };
 }
+/**
+ * 한국 시간(UTC+9) 기준 날짜를 돌려줍니다. 서버 시간대와 상관없이 항상 KST 하루/한 달로 일일 한도·월간 초기화를 셉니다.
+ * 반환: {day:'2026-12-09', month:'2026-12'}
+ */
 export function dates(ms=Date.now()) {
   const day = new Date(ms+9*3600000).toISOString().slice(0,10);
   return {day,month:day.slice(0,7)};
@@ -126,6 +187,7 @@ export function choiceNext(rank){
   const current=choiceTier(rank),next=current?CHOICE_TIERS[CHOICE_TIERS.indexOf(current)-1]:CHOICE_TIERS.at(-1);
   return next?{tier:next,left:rank-next.max}:null;
 }
+// '2026-01' → '2025-12' 처럼 바로 전 달을 문자열로 구합니다. (지난달 월라디 순위 표시용)
 const previousMonth=month=>{const [year,mon]=String(month).split('-').map(Number);return mon===1?`${year-1}-12`:`${year}-${String(mon-1).padStart(2,'0')}`;};
 // DJ가 입력한 순위가 바뀌면 '언제 입력했는지'를 기록합니다. 오래된 값에는 답변에 (기준일)을 붙이기 위해서입니다.
 // 웹 설정 저장과 채팅의 !랭킹등록이 같은 함수를 씁니다. prev는 바뀌기 전 설정, next는 바뀐 설정입니다.
@@ -142,6 +204,11 @@ export function stampDjRank(prev,next,ms=Date.now()){
   else if(!next.djRankPrevMonth||(changed('djRankPrevMonthly')&&next.djRankPrevMonth===prev.djRankPrevMonth))next.djRankPrevMonth=previousMonth(month);
   return next;
 }
+/**
+ * 설정 객체를 검증하고 보정해 돌려줍니다. 웹 관리 화면 저장·백업 복원·시작할 때 공통으로 씁니다.
+ * 두 단계로 동작합니다: ① 값이 없으면(이 기능이 생기기 전에 저장된 설정) 기본값을 채움 ② 범위·형식이 틀리면 Error를 던짐.
+ * 던진 메시지는 관리 화면에 그대로 보이므로 DJ가 읽을 수 있는 한국어 문장입니다. 주의: 받은 s를 직접 수정(??=, 대입)합니다.
+ */
 export function validateSettings(s) {
   // 이 기능이 생기기 전에 저장한 설정에는 메뉴판이 없으므로 빈 메뉴판부터 시작합니다.
   s.donationReactions??={};
@@ -205,6 +272,7 @@ export function validateSettings(s) {
     if(s[key]===undefined)s[key]=fallback;
     if(!Number.isSafeInteger(s[key])||s[key]<0||s[key]>1000000)throw Error('복권 등수 보상은 0~1,000,000 사이의 정수로 입력하세요.');
   }
+  // 게임 확장 설정(퀴즈·가위바위보·키워드 응답 등)은 extras.mjs 가 따로 검증합니다. 아래부터는 낚시·상점·룰렛·응답 간격 등 기본 설정입니다.
   validateExtras(s);s.pauseItems??=false;if(typeof s.pauseItems!=='boolean')throw Error('아이템 일시정지 설정을 확인하세요.');
   s.spoonNotice??=defaults().spoonNotice;if(typeof s.spoonNotice!=='string'||!s.spoonNotice.trim()||s.spoonNotice.length>200)throw Error('스푼 충전 안내는 1~200자로 입력하세요.');
   s.introEnabled??=true;s.introText??=defaults().introText;if(typeof s.introEnabled!=='boolean'||typeof s.introText!=='string'||!s.introText.trim()||s.introText.length>200)throw Error('프로그램 소개 문구는 1~200자로 입력하세요.');
@@ -213,6 +281,8 @@ export function validateSettings(s) {
   if(!Array.isArray(s.rouletteRewards)||!s.rouletteRewards.length||s.rouletteRewards.length>30)throw Error('룰렛 항목은 1~30개로 설정하세요.');
   const rewardIds=new Set();for(const item of s.rouletteRewards){if(typeof item.id!=='string'||!item.id||rewardIds.has(item.id)||typeof item.name!=='string'||!item.name.trim()||item.name.length>100||!Number.isSafeInteger(item.weight)||item.weight<1||item.weight>100000||typeof item.miss!=='boolean')throw Error('룰렛 보상 이름·가중치·꽝 여부를 확인하세요.');rewardIds.add(item.id);}
   if(s.roulette&&!s.rouletteRewards.some(i=>!i.miss))throw Error('룰렛을 켜려면 당첨 보상을 하나 이상 등록하세요.');
+  // 기본 숫자 설정 검사: cooldown(개인 명령 쿨다운 초) · responseGap(봇 응답 간격 초) · requestMax(1인 신청곡 대기 한도) ·
+  // expPerCast(낚시 1회 EXP, 60 고정) · betMin/betMax(홀짝 베팅 범위) · levelStep(레벨당 필요 EXP)
   const integer=(v,min,max)=>Number.isSafeInteger(v)&&v>=min&&v<=max;
   for (const [k,min,max] of [['cooldown',1,3600],['responseGap',1,120],['requestMax',1,100],['expPerCast',60,60],['betMin',1,500000],['betMax',1,500000],['levelStep',1,100000000]])
     if(!integer(s[k],min,max)) throw Error(`${k}: ${min}~${max} 사이 정수가 필요합니다.`);
@@ -221,6 +291,8 @@ export function validateSettings(s) {
   if(!['random','fixed'].includes(s.payout)||!['pending','fishing','special'].includes(s.goldenPolicy)) throw Error('보상 정책이 잘못되었습니다.');
   for(const k of ['quiet','botOff','fishing','odd','attendance','requests','duplicateSongs','playlistMode','smartWelcome']) if(typeof s[k]!=='boolean') throw Error(`${k}: ON/OFF 값이 필요합니다.`);
   for(const k of ['notice','welcome','donation','monthlyRank','monthlyRankMonth','playlistTitle']) if(typeof s[k]!=='string'||s[k].length>500) throw Error(`${k}: 500자 이하 문구가 필요합니다.`);
+  // 물고기 목록 검증: 1~100종, ID 중복 금지, 희귀도별 PT 범위(ranges) 준수, 황금주사위는 전설 등급만 가능.
+  // 마지막 줄은 '희귀 확률 UP' 아이템이 의미 있으려면 희귀 이상·미만 물고기가 각각 하나 이상 필요하다는 조건입니다.
   if(!Array.isArray(s.fish)||!s.fish.length||s.fish.length>100) throw Error('물고기는 1~100종을 등록하세요.');
   const ids=new Set();
   for(const f of s.fish) {
@@ -232,11 +304,13 @@ export function validateSettings(s) {
     if(f.golden&&f.rarity!==4) throw Error('황금주사위는 전설 등급이어야 합니다.');
   }
   if(!s.fish.some(f=>f.rarity>=2)||!s.fish.some(f=>f.rarity<2)) throw Error('확률 아이템을 위해 희귀 이상·미만 물고기가 각각 필요합니다.');
+  // 상점 상품: 기본 3종 고정(ITEMS와 같은 id), 가격 1~1억 PT, 지속시간 20분 고정, 재고 null(무제한) 또는 0~100만.
   if(!Array.isArray(s.items)||s.items.length!==3||new Set(s.items.map(i=>i.id)).size!==3) throw Error('상점 기본 상품 3종이 필요합니다.');
   for(const i of s.items) {
     if(i.stock===undefined)i.stock=null;
     if(!ITEMS.some(x=>x.id===i.id)||typeof i.name!=='string'||!i.name.trim()||i.name.length>40||!integer(i.price,1,100000000)||i.minutes!==20||typeof i.enabled!=='boolean'||i.stock!==null&&!integer(i.stock,0,1000000)) throw Error('상품 설정을 확인하세요.');
   }
+  // 자동 안내 문구(주기적으로 채팅에 올리는 공지): 최대 30개, 1~1440분(하루) 간격, 문구 200자 이내.
   if(!Array.isArray(s.announcements)||s.announcements.length>30) throw Error('자동 안내는 최대 30개입니다.');
   const notices=new Set();
   for(const a of s.announcements) {
@@ -244,14 +318,21 @@ export function validateSettings(s) {
     notices.add(a.id);
   }
   if(!Array.isArray(s.bannedWords)||s.bannedWords.length>100||s.bannedWords.some(x=>typeof x!=='string'||!x||x.length>40)) throw Error('금칙어 목록을 확인하세요.');
+  // 'pending'은 화면에 보여 주는 "아직 임시값인 항목" 안내입니다. 저장값과 관계없이 항상 최신 기본 문구로 덮어씁니다.
   s.pending=defaults().pending;
   return s;
 }
+// ═══ 2. 작은 도우미 함수 · 명령어 목록 ═══
 // 출석 연속일수: 어제 또는 오늘 출석했다면 이어진 것이고, 하루라도 빠지면 0으로 봅니다. (한국 시간 기준)
 export function attendanceStreak(u,now){const day=dates(now).day;return u.attendance===day||u.attendance===dates(now-86400000).day?Math.max(1,u.attendStreak||0):0;}
+// 분 → "1시간 5분" / "42분" 형태의 한국어 문구
 const minutesText=minutes=>{const total=Math.max(0,Math.floor(minutes)),h=Math.floor(total/60),m=total%60;return h?`${h}시간 ${m}분`:`${m}분`;};
 // 방송 요약(!방송요약) 집계: 방송이 새로 시작될 때부터 신청곡 수와 후원을 셉니다. 사람별 후원 합계는 최대 300명까지만 보관합니다.
 const newReport=since=>({since,requests:0,donations:0,spoons:0,donors:{},seen:[]});
+/**
+ * 후원 1건을 방송 요약(r.report)에 더합니다. (!방송요약 · !후원순위 · !내후원이 이 값을 읽음)
+ * hash(후원을 구별하는 값)를 최근 200개까지 기억해 같은 후원 알림이 다시 와도 한 번만 셉니다. 잘못된 금액은 무시합니다.
+ */
 function tallyDonation(r,hash,amount,user,now){
   if(!Number.isSafeInteger(amount)||amount<1)return;
   r.report??=newReport(r.liveSession?.start||now);
@@ -262,8 +343,11 @@ function tallyDonation(r,hash,amount,user,now){
   if(!rep.donors[id]&&Object.keys(rep.donors).length>=300)return;
   const d=rep.donors[id]??={name:String(user?.nickname||'청취자').slice(0,20),spoons:0};d.spoons+=amount;
 }
+// 투표 현황 한 줄 문구: "🗳 제목 · 1.보기 3표 · 2.보기 1표"
 const pollText=poll=>`🗳 ${poll.title?`${poll.title} · `:''}${poll.options.map((o,i)=>`${i+1}.${o.text} ${o.votes}표`).join(' · ')}`;
+// 처음 보는 청취자의 빈 프로필. month는 PT·복권·킵의 월간 초기화 기준 달입니다. (필드 설명은 파일 맨 위 '주요 상태' 참고)
 const freshUser=(id,name,month)=>({id,name,month,exp:0,pt:0,tickets:0,attendance:'',daily:{day:'',fishExp:0,fishPt:0,oddPt:0,totalPt:0},bag:{},buffs:{},book:{},keeps:[],lastCommand:0});
+// 숫자에 천 단위 쉼표(1,234)를 붙입니다. 채팅 문구 전반에서 사용하는 짧은 이름이라 n 이라고 지었습니다.
 const n=x=>Number(x).toLocaleString('ko-KR');
 // 느낌표 뒤 첫 낱말이 이 목록에 있으면 진짜 명령어입니다. "!간호사"처럼 정답만 입력한 말과 구분하는 데 쓰며, 겹치면 명령어가 우선입니다.
 const KNOWN_COMMANDS=['봇상태','봇수다','봇이름','채팅순위','채팅랭킹','채팅왕','내채팅','칭찬','아재개그','끝말잇기','잇기','목표','추첨','뭐먹지','메뉴추천','밸런스','밸런스게임','사연','익명사연','타이머','휴방','방문','생일','다음방송','정규시간','채팅방','전국날씨','날씨','맛집','카페','채팅','대화','내정보','출석','낚시','홀','짝','홀짝','복권','랭킹','랭킹조회','애청랭킹','경험치랭킹','애청지수','애청온도','온도','라디오메이트','봇호출','랭크','랭크조회','랭킹등록','랭크등록','초이스','초이스조회','초이스안내','초이스등급','초이스기준','방송기록','신청곡','신청취소','신청곡취소','신청곡목록','현재곡','다음곡','이전곡','재생','멈춤','삭제','도감','아이템','가방','버프','킵','룰렛','가위바위보','묵찌빠','주사위','숫자맞히기','퀴즈','정답','보이스카드','운세','방송시간','출석랭킹','내순번','순번','투표','방송요약','스푼','도움말','공지','낚시정보'];
@@ -279,10 +363,20 @@ const NEW_SETTING_KEYS=['donationDonorTicketEvery','djRankDaily','djRankDailyDat
 export function asksRegularSchedule(text){const t=String(text||'').trim();return [...t].length<=25&&/^정규\s*(?:방송\s*)?시간\s*(?:이|은|좀)?\s*(?:언제\S*|몇\s*시\S*|알려\S*|뭐\S*)?\s*[?？!~.ㅎㅋ]*$/u.test(t);}
 // '!강퇴', '!봇강퇴', '!봇 나가' 도 봇 끄기로 받습니다. (스푼에서 실제로 강퇴하지 않아도 봇이 조용히 물러남 · '!강퇴 닉네임'처럼 뒤에 글이 있으면 해당 없음)
 export function botPowerCommand(text){const t=String(text||'').trim();if(/^!\s*강퇴\s*$/u.test(t))return 'off';const m=/^!\s*봇\s*(끄기|꺼|off|강퇴|나가|켜기|켜|on)\s*$/iu.exec(t);return m?(/^(끄기|꺼|off|강퇴|나가)$/i.test(m[1])?'off':'on'):null;}
+// 일반 말을 "정답 입력"으로 볼지 판단할 때(handleAsync) '진짜 명령어'로 취급할 낱말 모음입니다.
+// KNOWN_COMMANDS 에 DJ 전용·별칭 명령을 더했습니다. 여기 있는 말은 정답으로 오인하지 않고 명령으로 처리합니다.
 const COMMAND_WORDS=new Set([...KNOWN_COMMANDS,'자동운영','자동퀴즈','복권초기화','복권지급','계정연결','대결','조용','봇','봇끄기','봇켜기','봇강퇴','강퇴','게임','구매','포기','취소']);
 // 0, 음수, 소수는 받지 않습니다. 컴퓨터가 정확하게 기억할 수 있는 양의 정수만 허용합니다.
 const validReactionAmount=amount=>/^[1-9]\d*$/.test(amount)&&Number.isSafeInteger(Number(amount));
+// ═══ 3. Store (SQLite 저장소) ═══
+/**
+ * 방 데이터를 SQLite 에 저장하는 얇은 계층입니다. 테이블:
+ *   rooms(방 전체 JSON) · events(처리한 이벤트 ID → 중복 처리 방지) · outbox(보낼 채팅 대기열) ·
+ *   audit(감사 로그) · tokens(스푼 연결 토큰) · backups(설정 백업)
+ * 방 하나가 JSON 한 덩어리라서 항상 "load → 수정 → save"를 transaction() 안에서 해야 동시 수정으로 덮어쓰는 일이 없습니다.
+ */
 export class Store {
+  // path 를 생략하면 메모리 DB(테스트용). WAL 모드 + busy_timeout 5초로 여러 작업이 겹쳐도 잠금 오류를 줄입니다.
   constructor(path=':memory:') {
     this.db=new DatabaseSync(path);
     this.db.exec(`PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000;
@@ -294,19 +388,32 @@ export class Store {
       CREATE TABLE IF NOT EXISTS tokens(room TEXT PRIMARY KEY,data TEXT);
       CREATE TABLE IF NOT EXISTS backups(id TEXT PRIMARY KEY,room TEXT,time INTEGER,data TEXT);`);
   }
+  // 저장된 모든 방 ID 목록
   ids(){return this.db.prepare('SELECT id FROM rooms').all().map(r=>r.id);}
+  // 방을 불러옵니다(없으면 null). 단순 읽기가 아니라 '옛 데이터 보정'도 함께 합니다:
+  //   · users 는 프로토타입 없는 객체로 복원('__proto__' 같은 ID 공격 방지)
+  //   · 이후 추가된 설정 키(NEW_SETTING_KEYS)가 없으면 defaults()로 채움 → 웹에서 한 번도 저장하지 않은 방도 새 기능이 동작
+  //   · 옛 스푼 충전 안내 문구는 새 문구로 교체, 캡처 기준 300→200스푼 변경은 한 번만 적용(아래 줄)
   load(id){const row=this.db.prepare('SELECT data FROM rooms WHERE id=?').get(id);if(!row)return null;const room=JSON.parse(row.data);room.users=Object.assign(Object.create(null),room.users);normalizeExtras(room.settings);room.settings.botOff??=false;room.settings.pending=defaults().pending;room.settings.spoonNotice??=defaults().spoonNotice;if(room.settings.spoonNotice===LEGACY_CHARGE_NOTICE)room.settings.spoonNotice=DEFAULT_CHARGE_NOTICE;room.settings.introEnabled??=true;room.settings.introText??=defaults().introText;room.settings.roulette??=false;room.settings.rouletteRewards??=defaults().rouletteRewards;room.settings.likeGreetingEnabled??=true;room.settings.likeGreeting??=defaults().likeGreeting;const base=defaults();for(const key of NEW_SETTING_KEYS)if(room.settings[key]===undefined&&base[key]!==undefined)room.settings[key]=base[key];
     // 캡처 기준 기본값을 300에서 200스푼으로 낮췄습니다. 예전 기본값(300)이 그대로 저장돼 있는 방은 한 번만 200으로 바꾸고, DJ가 직접 정한 다른 값(예: 500)은 그대로 둡니다.
     if(room.settings.screenCaptureMinApplied===undefined){if(room.settings.screenCaptureMin===300)room.settings.screenCaptureMin=200;room.settings.screenCaptureMinApplied=true;}
     return room;}
+  // 방이 없으면 기본 설정으로 새로 만들고, 있으면 그대로 불러옵니다.
   create(id,name) {
     if(!this.load(id))this.save({id,name,settings:defaults(),month:dates().month,users:{},songs:[],current:null,previous:null,lastRequester:null,streak:0,lastResponse:0,live:false,noticeTimes:{},achievers:[],special:[]});
     return this.load(id);
   }
+  // 방 JSON 전체를 덮어씁니다(upsert). 반드시 transaction() 또는 최신 load 직후에 호출하세요.
   save(room){this.db.prepare('INSERT INTO rooms VALUES(?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data').run(room.id,JSON.stringify(room));}
+  // 감사 로그(누가·언제·무슨 일을 했는지) 기록. 관리 화면의 운영 기록과 문제 추적에 쓰입니다. 90일 지나면 prune이 지웁니다.
   log(room,user,type,data,now=Date.now()){this.db.prepare('INSERT INTO audit(room,time,user,type,data) VALUES(?,?,?,?,?)').run(room,now,user,type,JSON.stringify(data));}
+  // 방 하나를 안전하게 수정하는 표준 방법입니다. BEGIN IMMEDIATE로 쓰기 잠금 → load → fn(room) → save → COMMIT.
+  // fn 안에서 예외가 나면 ROLLBACK 되어 아무것도 저장되지 않습니다. fn 의 반환값을 그대로 돌려줍니다.
   transaction(id,fn){this.db.exec('BEGIN IMMEDIATE');try{const room=this.load(id);if(!room)throw Error('방송을 찾을 수 없습니다.');const result=fn(room);this.save(room);this.db.exec('COMMIT');return result;}catch(e){this.db.exec('ROLLBACK');throw e;}}
+  // 설정(settings)만 백업합니다. 메뉴판 초기화 같은 위험한 편집 직전에 호출해 되돌릴 수 있게 합니다. 백업 ID를 돌려줍니다.
   backup(id){const r=this.load(id);if(!r)throw Error('방송이 없습니다.');const key=randomUUID();this.db.prepare('INSERT INTO backups VALUES(?,?,?,?)').run(key,id,Date.now(),JSON.stringify(r.settings));return key;}
+  // 오래된 데이터 정리(주기 실행). 보관 기준: 처리 이벤트 최근 20만 건 · 감사 로그 90일 · 설정 백업 방마다 50개 ·
+  // 방 채팅 기록 7일 · 보낸 지 오래된 outbox 7일. 10분 넘게 못 보낸 대기 메시지는 'expired'(만료) 처리해 뒤늦게 엉뚱한 때 나가지 않게 합니다.
   prune({eventsKeep=200000,auditDays=90,backupsKeep=50}={},now=Date.now()){
     for(const value of [eventsKeep,auditDays,backupsKeep])if(!Number.isSafeInteger(value)||value<1)throw Error('보관 한도는 양의 안전한 정수여야 합니다.');
     this.db.prepare("UPDATE outbox SET status='expired' WHERE status='pending' AND created<?").run(now-600000);
@@ -320,6 +427,7 @@ export class Store {
     for(const {room} of this.db.prepare('SELECT DISTINCT room FROM backups').all())
       this.db.prepare('DELETE FROM backups WHERE room=? AND id NOT IN (SELECT id FROM backups WHERE room=? ORDER BY time DESC LIMIT ?)').run(room,room,backupsKeep);
   }
+  // DB 전체를 하루 1개 파일(studio-날짜.sqlite)로 백업하고 keep(기본 7)개만 남깁니다. 임시 파일에 먼저 만든 뒤 이름을 바꿔 중간에 깨진 파일이 남지 않게 합니다.
   snapshot(dir,{keep=7,now=Date.now()}={}){
     if(!Number.isSafeInteger(keep)||keep<1)throw Error('백업 보관 수는 양의 안전한 정수여야 합니다.');
     mkdirSync(dir,{recursive:true});
@@ -333,10 +441,21 @@ export class Store {
     for(const f of old)rmSync(join(dir,f),{force:true});
     return file;
   }
+  // 최근 감사 로그 200건(최신순). 관리 화면용.
   logs(id){return this.db.prepare('SELECT * FROM audit WHERE room=? ORDER BY seq DESC LIMIT 200').all(id).map(r=>({...r,data:JSON.parse(r.data)}));}
 }
+// ═══ 4. Engine (봇 두뇌) ═══
 // 방송 주인(DJ)이 보낸 채팅은 isDj 필드가 없을 수 있어 delivery 이벤트의 사용자 ID가 방 ID와 같으면 DJ로 봅니다.
 function withDj(roomId,event){return event.isDj===true||!(event.delivery===true&&String(event.user?.id)===String(roomId))?event:{...event,isDj:true};}
+/**
+ * 봇 엔진. Store 하나를 받아 이벤트를 처리합니다.
+ * 생성 옵션: now(현재 시각 함수, 테스트에서 시간 고정용) · int(a,b 사이 난수 정수, 테스트에서 고정 가능) ·
+ *            region(지역 기본값 'kr') · identityKey(청취자 지정용 서명 키)
+ * 인스턴스 메모리(재시작하면 사라지는 임시 상태): spam=도배 감시 / conversation=대화 맥락 / diningPrompts=지역을 되묻는 중인 사람 /
+ *            aiNotes=AI 오류 기록 주기 제한 / bulk=여러 쪽 답을 연달아 요청하는 도배 제한
+ * lifestyle·searchSong·resolveMusicLink·publicUrl·spoonBotName 등은 생성 후 바깥(서버 조립 코드)에서 붙여 주는 선택 기능이며,
+ * 없으면 해당 기능만 조용히 빠집니다.
+ */
 export class Engine {
   constructor(store,{now=()=>Date.now(),int=(a,b)=>randomInt(a,b+1),region='kr',identityKey=randomBytes(32).toString('hex')}={}){this.store=store;this.spam=new SpamGuard();this.now=now;this.int=int;this.region=region;this.identityKey=identityKey;this.diningPrompts=new Map();this.conversation=new Conversation({int});this.aiNotes=new Map();this.bulk=new Map();}
   // DJ가 입력한 메뉴판 항목을 넣습니다. 같은 금액이면 문구를 바꿉니다. 결과 안내 문장을 돌려줍니다.
@@ -351,6 +470,8 @@ export class Engine {
     if(items.length===1)return `${n(Number(items[0].amount))}스푼 리액션을 ${added?'등록':'수정'}했습니다.`;
     return `리액션 ${items.length}개를 메뉴판에 넣었어요: ${items.map(x=>n(Number(x.amount))+'스푼').join('·')} (새로 ${added}개, 수정 ${items.length-added}개) !메뉴판 으로 확인해 보세요.`;
   }
+  // 신청곡 삭제 공통 처리(!삭제 · !이전곡 삭제 · !다음곡 삭제). DJ 전용입니다. 곡이 재생 중이면 멈춤 신호(playbackControl)도 함께 보냅니다.
+  // scope: 'previous'(이전곡)·'queue'(대기열)·undefined(문맥에 따라 DJ가 번호 선택)
   deleteSong(r,event,input,scope,now){
     if(event.isDj!==true)fail('신청곡 삭제는 DJ 전용입니다. 본인 신청곡은 !신청취소를 사용하세요.');
     let result;try{result=deleteSongCommand(r,event.user.id,input,scope,now);}catch(error){fail(error.message);}
@@ -359,12 +480,15 @@ export class Engine {
   }
   // 인사 없이 나간 청취자 기록(설정에서 켠 경우): 입장 이벤트를 받으면 기다리기 시작합니다.
   trackJoin(room,user,now=this.now()){return this.store.transaction(room,r=>{r.presenceSeenAt=now;return trackJoin(r,user,now);});}
+  // 청취자 목록 스냅샷(스푼에서 약 1분마다 받음) 처리: ① 인사 없이 나간 사람 확인 ② 청취 시간 보상·애청지수 계산
+  // ③ 애청지수가 오른 사람들을 한 메시지(200자 이내, 넘으면 나눠서)로 묶어 outbox 에 안내. 안내 키에 시각을 넣어 같은 스냅샷이 중복 전송되지 않게 합니다.
   listenerSnapshot(room,listeners,now=this.now()){
     this.store.transaction(room,r=>{this.reset(r);checkLeavers(r,listeners,now);const rewards=rewardListening(r,listeners,now,(id,name)=>freshUser(id,name,dates(now).month));for(const reward of rewards)this.store.log(room,reward.user,'listening-reward',reward,now);
       const notices=collectAffinityNotices(r,now),header='라디오메이트 자체 애청지수 상승',footer='※ 스푼 공식 애청온도와 별개';let lines=[],batch=0;
       const flush=()=>{if(lines.length)new Outbox(this.store).enqueue(room,'affinity-notice:'+now+':'+batch++,[header,...lines,footer].join('\n'),now);lines=[];};
       for(const notice of notices){const line=[...notice.name].slice(0,14).join('')+'님 +'+notice.gain+'점 → '+notice.total+'점';if([header,...lines,line,footer].join('\n').length>200)flush();lines.push(line);this.store.log(room,notice.user,'affinity-notice',{gain:notice.gain,total:notice.total},now);}flush();r.listeningStatus='청취자 목록 확인 중 · 1분 간격으로 접속 시간을 추정합니다.';});
   }
+  // 스푼이 입장 때 알려 주는 공식 '애청온도'를 청취자 프로필에 저장합니다. 더 오래된 관측값(observedAt)이면 덮어쓰지 않습니다. 저장했으면 true.
   recordSpoonTemperature(room,data,now=this.now()){
     const snapshot=temperatureEvent(data,now);if(!snapshot)return false;let updated=false;
     this.store.transaction(room,r=>{
@@ -374,6 +498,11 @@ export class Engine {
       user.spoonTemperature=snapshot;if(data.user.nickname)user.name=data.user.nickname;r.users[id]=user;updated=true;
     });return updated;
   }
+  /**
+   * 아이템 버프 시간을 '일시정지' 규칙에 맞춥니다. (settings.pauseItems 가 켜진 경우)
+   * 방송이 꺼졌거나 조용 모드이거나 해당 게임(낚시/홀짝)이 꺼져 있으면 버프를 멈춘 것으로 보고(buffPaused[아이템]=멈춘 시각),
+   * 다시 풀릴 때 멈춰 있던 시간만큼 만료 시각을 뒤로 미룹니다. 즉 게임이 꺼진 시간 동안 버프가 아깝게 줄지 않습니다.
+   */
   syncBuffs(r,now=this.now()){
     r.itemCheckedAt=now;
     for(const u of Object.values(r.users)){
@@ -386,6 +515,11 @@ export class Engine {
       }
     }
   }
+  /**
+   * 월·일 경계 정리. 명령·점검 때마다 호출합니다.
+   *  - 달이 바뀌면 청취자의 PT·복권·킵을 0으로(ticketRevision +1) · 날이 바뀌면 하루 한도 카운터(daily)를 0으로.
+   *  - 한국 시간 기준이라 자정(00:00 KST)에 일일 한도가, 매월 1일에 월간 값이 초기화됩니다.
+   */
   reset(r){
     this.syncBuffs(r);
     const {day,month}=dates(this.now());
@@ -409,6 +543,11 @@ export class Engine {
     this.store.log(r.id,'system','keep-reset',{month,held,history},this.now());
     return true;
   }
+  /**
+   * PT 지급의 단일 창구입니다. 일일 한도(전체 total, 출처별 fish/odd)를 적용해 한도 안에서만 지급합니다.
+   * source: 'fish'(낚시) · 'odd'(홀짝 이익) · 그 외(예: 'golden')는 전체 한도만 적용.
+   * 반환: 실제 지급한 PT(한도 때문에 요청보다 적을 수 있음). 전체 한도에 정확히 도달하면 달성자(achievers)에 기록합니다.
+   */
   credit(r,u,amount,source){
     let allowed=Math.min(amount,Math.max(0,LIMIT.total-u.daily.totalPt));
     if(source==='fish')allowed=Math.min(allowed,Math.max(0,LIMIT.fish-u.daily.fishPt));
@@ -448,12 +587,20 @@ export class Engine {
     }
     if(res.newLeader)outbox.enqueue(r.id,`chat-leader:${since}:${id}:${now}`,`👑 ${name}님이 채팅 1위로 올라섰어요! (${res.newLeader.n}개) · 순위는 !채팅순위`,now);
   }
+  // 가중치 추첨: 각 항목의 weight 비율대로 하나를 고릅니다. (낚시 물고기·룰렛 보상) this.int 를 쓰므로 테스트에서 결과를 고정할 수 있습니다.
   weighted(list){const total=list.reduce((s,f)=>s+f.weight,0);let pick=this.int(0,999999)/1000000*total;for(const f of list){pick-=f.weight;if(pick<0)return f;}return list.at(-1);}
+  /**
+   * 채팅 한 건의 "사전 처리 + 위임" 입구입니다. 외부 호출(AI 대화·날씨·맛집·음원 검색)은 DB 트랜잭션 밖에서 해야 하므로
+   * 비동기(await)로 먼저 결과를 만들어 두고, 마지막에 동기 함수 handle()에 {assistantText 등} 형태로 넘겨 확정합니다.
+   * 처리 순서: 봇 꺼짐 확인 → DJ !재생 영상 미리 검색 → 음원 링크 신청 변환 → 명령 없이 입력한 퀴즈 정답 →
+   *            지역 되묻기 이어받기 → 날씨·맛집 같은 어시스턴트 요청 → 명령어 아닌 자연 대화 → 그 외는 handle()
+   */
   async handleAsync(roomId,event){
     event=withDj(roomId,event);
     const r=this.store.load(roomId),user=r?.users[event.user?.id],now=this.now();
     // 봇이 꺼져 있으면 AI·음원 검색 없이 바로 처리합니다. (DJ의 !봇켜기만 받음)
     if(r?.settings.botOff)return this.handle(roomId,event);
+    // DJ가 '!재생'을 칠 때, 선택된 곡에 YouTube 영상이 아직 없으면 제목으로 미리 검색해 채워 둡니다. (검색이 안 돼도 플레이어가 다시 시도하므로 오류는 무시)
     if(event.isDj===true&&/^!\s*재생\s*$/u.test(String(event.message||'').trim())&&this.searchSong){
       if(this.store.db.prepare('SELECT 1 FROM events WHERE room=? AND id=?').get(roomId,event.id))return {text:null,duplicate:true};
       const selected=r.songSelection,target=selected?.kind==='queue'?r.songs.find(song=>song.id===selected.id):selected?.kind==='previous'?r.previous:r.current||r.songs[0];
@@ -477,6 +624,8 @@ export class Engine {
         }catch{/* 아래 신청곡 처리에서 안내합니다. */}
       }
     }
+    // ── 여기서부터 "명령어가 아닌/특수 입력" 분류 ──
+    // text=정규화한 메시지(띄어쓰기·'!' 변형 보정) / promptKey=이 방·이 사람이 지역을 되묻는 중인지 찾는 열쇠
     const text=normalizeCommand(event.message),promptKey=JSON.stringify([roomId,event.user?.id]);
     // 정답만 입력해도 인정합니다: "간호사"처럼 그냥 입력하거나 "!간호사"처럼 느낌표만 붙여도 됩니다. 진행 중인 문제의 정답과 같은 말만 정답 처리하고(대기시간에 걸려 놓치지 않음),
     // 틀린 말이나 일반 대화에는 반응하지 않습니다. 느낌표를 붙인 말이 진짜 명령어·키워드 규칙·날씨/맛집 요청이면 그쪽이 우선입니다. DJ 본인도 진행 중인 문제의 정답과 똑같이 입력하면 인정합니다(봇 답변이 DJ 계정으로 되돌아와도 정답과 완전히 같은 말은 아니라 안전).
@@ -488,6 +637,7 @@ export class Engine {
       // 모두 함께 푸는 자동 퀴즈 중이거나 일반 채팅의 틀린 말에는 답하지 않습니다(다른 봇용 명령어나 잡담에 끼어들지 않도록).
       if(answerLike&&bang&&listener&&word&&[...word].length<=20&&text.slice(1).trim()===word&&user?.quizRound&&activeQuizRound(r,user,now))return this.handle(roomId,{...event,message:'!정답 '+word});
     }
+    // 지역 되묻기 상태 정리: 봇이 "어느 지역이요?"라고 물어 둔 사람의 다음 말을 이어서 처리하기 위한 장치입니다. 2분(expires)이 지나면 버립니다.
     const pending=this.diningPrompts.get(promptKey);
     for(const [key,value] of this.diningPrompts)if(value.expires<=now)this.diningPrompts.delete(key);
     let request=assistantRequest(text),followup=false,cancel=false,expired=false;
@@ -498,6 +648,8 @@ export class Engine {
       request={kind:pending.kind,arg:[pending.arg,text].filter(Boolean).join(' ')};followup=true;cancel=/^!?(?:취소|아니(?:야|요)?|됐어(?:요)?|괜찮아(?:요)?|그만|패스)$/u.test(text);expired=pending.expires<=now;
     }
     if(request&&(['맛집','카페'].includes(request.kind)||travelKinds.has(request.kind))&&request.arg==='취소')cancel=true;
+    // ── 어시스턴트 요청(날씨·맛집·카페·여행 등) 경로 ──
+    // 중복 이벤트 확인 → 응답 간격·쿨다운·도배(bulk)로 막을지 판단(blocked) → 막히지 않으면 외부 서비스에서 답을 받아 handle()에 전달
     if(request){
       if(this.store.db.prepare('SELECT 1 FROM events WHERE room=? AND id=?').get(roomId,event.id))return {text:null,duplicate:true};
       const bulk=this.bulkBlocked(roomId,event,now);
@@ -525,10 +677,12 @@ export class Engine {
     // 대량 복권(!복권 자동)도 여기서 미리 계산할 필요가 없습니다. 합산 방식으로 handle 안에서 바로 추첨합니다.
     return this.handle(roomId,event);
   }
+  // 명령어 없이 입력한 정답을 '!정답 X' 이벤트로 바꿉니다. 이미 끝난 문제 등으로 정답이 아니면 null.
   plainQuizEvent(r,event,now){const answer=plainQuizAnswer(r,r.users[event.user?.id],event.message,now);return answer===null?null:{...event,message:'!정답 '+answer};}
   // ───── 명령어 없는 대화 ─────
   // talk: 수다 정도(조용히·보통·활발)에 따라 AI 답변의 길이와 말투가 달라집니다. (settings.chatTalk, 기본 조용히)
   chatContext(roomId,event,settings,extra={}){return {store:this.store,room:roomId,user:event.user?.id,channel:'spoon',nickname:event.user?.nickname,botName:settings.chatName,persona:settings.chatPersona,tone:{examples:settings.chatToneExamples||[],avoid:settings.chatToneAvoid||[]},talk:['quiet','normal','lively'].includes(settings.chatTalk)?settings.chatTalk:'quiet',int:this.int,...extra};}
+  // 생활정보·AI 서비스(lifestyle)에서 답을 받아 여러 쪽(parts) 배열로 돌려줍니다. 서비스가 없으면 준비 중 안내.
   async assistantParts(request,context){
     if(!this.lifestyle)return ['대화 도우미가 준비 중입니다.'];
     const parts=this.lifestyle.answerParts?await this.lifestyle.answerParts(request,context):[await this.lifestyle.answer(request,context)];
@@ -612,6 +766,8 @@ export class Engine {
     if(!fromDj)this.conversation.noteSpeaker(roomId,user,event.user?.nickname,now,{talked:true});
     return {natural:true,trigger:plan.trigger,assistantRequest:request,assistantText:parts[0],assistantMore:parts.slice(1),promptKey,needsRegion,aiMs:Date.now()-started};
   }
+  // naturalReply 가 미리 만든 대화 답변을 트랜잭션 안에서 확정합니다: 조용 모드 확인, 지역 되묻기 대기 등록/해제,
+  // lastResponse·말투 훈련용 lastTalk 기록, 로그. 한 메시지는 200자로 자르고 남는 쪽은 more 로 이어 보냅니다.
   naturalCommand(r,e,now,prepared){
     if(r.settings.quiet&&prepared.trigger!=='call'&&prepared.trigger!=='session')return {text:null,suppressed:'quiet'}; // 조용 모드에서도 봇을 직접 부르면 대답
     if(prepared.promptKey){
@@ -627,6 +783,12 @@ export class Engine {
     this.store.log(r.id,e.user.id,'natural-chat',{trigger:prepared.trigger,kind:prepared.assistantRequest.kind,aiMs:prepared.aiMs},now);
     return {text:text.slice(0,200),...(more.length?{more:more.map(part=>part.slice(0,200))}:{})};
   }
+  /**
+   * 채팅 이벤트를 "한 번만, 원자적으로" 처리하는 핵심 동기 함수입니다. (preparedLottery 는 handleAsync 가 만들어 준 사전 결과 묶음 — 이름은 옛 흔적)
+   * 하는 일: 월·일 리셋 → 중복 이벤트 확인 → 채팅 기록(애청지수·추첨 후보·채팅왕) → command() 실행 →
+   *          RuleError 면 변경을 되돌리고 안내 문구로 응답 → (실제 스푼 채팅이면) outbox 에 응답 적재 → events 에 처리 완료 기록
+   * 반환: {text, more?, suppressed?, duplicate?, ...}. text 가 null 이면 아무 말도 하지 않습니다.
+   */
   handle(roomId,event,preparedLottery=null){
     event=withDj(roomId,event);
     const now=this.now();
@@ -640,6 +802,8 @@ export class Engine {
       }
       // !추첨 후보: 최근에 채팅한 청취자 (DJ 제외)
       if(event.isDj!==true&&String(event.user?.id)!==String(roomId)&&String(event.message||'').trim()){noteChatter(r,{id:event.user?.id,name:event.user?.nickname},now);noteGreeting(r,event.user?.id);this.chatRaceTick(r,event,now);}
+      // 안전장치: 명령이 도중에 규칙 위반(RuleError)을 던지면 SAVEPOINT 롤백 + 방 객체를 checkpoint(실행 전 JSON)로 복원해
+      // 반쯤 바뀐 상태가 남지 않게 합니다. 단, 잘못 입력한 사람도 쿨다운은 적용되도록 lastCommand 만 다시 기록합니다.
       let result;const checkpoint=JSON.stringify(r);
       this.store.db.exec('SAVEPOINT command_effects');
       // 명령어 없이 입력한 정답은 트랜잭션 안에서 한 번 더 확인합니다(동시에 정답이 들어와 이미 끝난 문제라면 오류 문구 없이 조용히 넘어갑니다).
@@ -657,6 +821,8 @@ export class Engine {
       }
       this.syncBuffs(r,now);
       if(result.text&&!preparedLottery?.assistantRequest&&normalizeCommand(event.message).startsWith('!'))this.diningPrompts.delete(JSON.stringify([roomId,event.user?.id]));
+      // 실제 스푼 채팅(delivery)이면 응답을 outbox 에 쌓습니다. 키=event.id 라서 같은 이벤트가 다시 와도 중복 전송되지 않으며,
+      // 여러 쪽 답(more)은 'event.id:2', ':3' … 키로 따로 쌓아 차례로 보냅니다. 봇 전원 명령은 별도 키 접두어('bot-power:')를 씁니다.
       if(event.delivery&&result.text){const outbox=new Outbox(this.store);outbox.enqueue(roomId,result.botPower?'bot-power:'+event.id:event.id,result.text,now);result.more?.forEach((part,i)=>outbox.enqueue(roomId,event.id+':'+(i+2),part,now));}
       this.store.db.prepare('INSERT INTO events VALUES(?,?,?)').run(roomId,event.id,JSON.stringify(preparedLottery?.assistantRequest||assistantRequest(event.message)?{text:null,assistant:true}:result));
       // 여러 쪽 답변은 전송 큐가 쪽마다 따로 보내고, 테스트 화면처럼 큐를 안 쓰는 곳에는 한 덩어리로 돌려줍니다.
@@ -664,8 +830,22 @@ export class Engine {
       return result;
     });
   }
+  /**
+   * ★ 채팅 명령어 라우터. 이 파일에서 가장 큰 함수입니다. 입력: 방 r, 이벤트 e(e.user, e.message, e.isDj …), 현재 시각 now.
+   * 반환: {text} (보낼 답) 또는 {text:null, suppressed:이유} (조용히 무시). 규칙 위반은 fail('안내')로 던집니다(handle 이 잡음).
+   *
+   * 진행 순서(위에서 아래로 첫 번째로 맞는 곳에서 return):
+   *   [1] 봇 전원(!봇끄기/켜기) → [2] 도배 방지 → [3] 명령어가 아닌 말(정규시간 질문·자연 대화·메뉴판 입력·키워드 응답)
+   *   [4] 명령어 파싱(cmd=첫 낱말, bits=나머지 낱말들, arg=나머지 전체) → [5] DJ 설정 명령(메뉴판·자동운영·복권지급·대결·상태·게임 on/off)
+   *   [6] 게이트(조용 모드·게임 꺼짐·응답 간격·개인 쿨다운·모르는 명령) → [7] 프로필 없이 가능한 안내·정보·재미 명령
+   *   [8] 프로필이 필요한 명령(선물·퀴즈·출석·복권·낚시·홀짝·룰렛·킵·아이템·신청곡)
+   * 변수: dj=DJ 여부(방 주인 계정 포함) / u=이 청취자 프로필(없을 수 있음) / answer(t)=문구를 돌려주며 lastResponse 갱신
+   * 명령 주석 표기: (누구나) = 모든 청취자 / (DJ 전용) = dj 가 아니면 fail.
+   */
   command(r,e,now,preparedLottery=null){
     const s=r.settings,text=normalizeCommand(e.message),request=preparedLottery?.assistantRequest||assistantRequest(text);
+    // ── [1] 봇 전원 ── (DJ 전용) !봇끄기 · !봇켜기 · !봇 off/on · !강퇴 · !봇 나가
+    // 꺼진 동안은 DJ의 켜기 명령 외에는 아무 응답도 하지 않습니다. (후원·복권 기록은 계속됨)
     // !봇끄기 / !봇켜기 (또는 !봇 off·on): 봇이 꺼져 있으면 DJ의 켜기 명령 말고는 아무 응답도 하지 않습니다.
     const power=botPowerCommand(text);
     if(power||s.botOff){
@@ -680,6 +860,8 @@ export class Engine {
       if(s.botOff)return {text:null,suppressed:'bot-off'};
       fail('DJ 전용 명령어입니다.');
     }
+    // ── [2] 도배 방지 ── 청취자만 대상(DJ 제외). SpamGuard가 같은 말 반복·짧은 시간에 연타를 감지하면 잠시 무응답(처음 한 번만 경고 문구).
+    // 끄기/켜기는 !도배방지(DJ 전용). 제한 기록은 r.spamLog(최근 30건)에 남습니다.
     // 채팅 도배 방지: 같은 말을 연달아 보내거나 너무 빨리 많이 보내는 청취자는 잠시 응답하지 않습니다. (DJ 제외, !도배방지 끄기 로 끌 수 있어요)
     if(!r.spamOff&&!s.botOff&&e.isDj!==true&&String(e.user?.id)!==String(r.id)){
       const verdict=this.spam.check(r.id,e.user?.id,text,now,e.user?.nickname);
@@ -690,6 +872,7 @@ export class Engine {
         return {text:verdict.warn};
       }
     }
+    // ── [3] 명령어(!)가 아닌 말 ── "정규시간 언제야?" 같은 자연어 질문 → 정규시간 안내 / handleAsync 가 만든 자연 대화 → naturalCommand
     if(!text.startsWith('!')&&asksRegularSchedule(text)){r.lastResponse=now;return {text:this.regularScheduleReply(r,false,now)};}
     if(preparedLottery?.natural)return this.naturalCommand(r,e,now,preparedLottery);
     if(!text.startsWith('!')&&!request){
@@ -713,6 +896,8 @@ export class Engine {
       }
       const out=keywordReply(r,e,now);if(out.text)this.store.log(r.id,e.user.id,'keyword-reply',{ruleId:out.ruleId},now);return out;
     }
+    // ── [4] 명령어 파싱 ── "!낚시정보 abc" → cmd='낚시정보', bits=['abc'], arg='abc'
+    // 별칭 정리: !구매 → !아이템 구매 / !포기 → !퀴즈 포기 / 어시스턴트 요청이면 cmd 를 그 종류(날씨·맛집 등)로 바꿈
     const bits=text.slice(1).trim().split(/\s+/);let cmd=bits.shift()||'';
     if(request)cmd=request.kind==='greeting'?'채팅':request.kind;
     if(cmd==='구매'){cmd='아이템';bits.unshift('구매');}
@@ -722,7 +907,12 @@ export class Engine {
     // 실제 스푼 스트림(delivery)에서 온 메시지는 보낸 사람의 계정 ID가 방송 주인(r.id)과 같으면 DJ로 인정합니다. (!메뉴판·!복권지급·!대결 시작 등 모든 DJ 전용 명령)
     const dj=e.isDj===true||(e.delivery===true&&String(e.user?.id)===String(r.id));
     if(dj&&r.songDeletePrompt?.actor===e.user?.id&&!['삭제','이전곡','다음곡'].includes(cmd))delete r.songDeletePrompt;
+    // 정상 응답을 만드는 도우미: 응답 시각(lastResponse)을 갱신해야 다음 응답 간격(responseGap) 계산이 맞습니다. 이후 대부분의 return answer(...)가 이 함수를 씁니다.
     const answer=t=>{r.lastResponse=now;return {text:t};};
+    // ── [5] DJ 설정 명령 ──
+    // ── 메뉴판 편집 (DJ 전용) ── 후원 스푼 금액별 리액션 문구 목록. 조회(누구나)는 아래 [7]의 !메뉴판.
+    //   !메뉴판 제목 문구 / !메뉴판 입력(한 줄씩 입력 모드)·완료 / !메뉴판 추가 10 하트 / !메뉴판 삭제 10 / !메뉴판 초기화 확인
+    //   편집 전에 store.backup 으로 설정 백업, 편집 후 settingsRevision +1 (웹 화면이 옛 설정으로 덮어쓰는 것을 막음)
     // '!메뉴판 제목 🩷 Spoon Reaction 🩷' → 메뉴판 맨 위에 보일 제목 / '!메뉴판 제목 지우기' → 기본 제목(후원 메뉴판)
     if(cmd==='메뉴판'&&bits[0]==='제목'){
       if(!dj)fail('메뉴판 편집은 DJ 전용입니다.');
@@ -785,11 +975,13 @@ export class Engine {
       this.store.log(r.id,e.user.id,'donation-menu-settings',{action,amount:Number(amount)},now);
       return answer(`${amount}스푼 리액션을 ${action==='삭제'?'삭제':exists?'수정':'등록'}했습니다.`);
     }
+    // ── 자동 운영 (DJ 전용) ── 예: !자동운영 on / off / 상태   (퀴즈·청취 복권·출석·인사·신청곡 접수를 프로필로 한꺼번에 켬)
     if(cmd==='자동운영'){
       if(!dj)fail('자동 운영 설정은 DJ 전용입니다.');
       if(arg==='상태')return answer('자동 운영 '+(r.automation?.enabled?'ON':'OFF')+' · 퀴즈 '+(s.autoQuizEnabled?s.autoQuizMinutes+'분':'OFF')+' · 청취 복권 '+(s.listenRewards?s.listenMinutes+'분마다 '+s.listenTickets+'장':'OFF'));
       if(!['on','off'].includes(arg))fail('사용법: !자동운영 on / off / 상태');this.store.backup(r.id);setAutomation(r,arg==='on',now);return answer(arg==='on'?'자동 운영 ON · 퀴즈 10분 · 청취 복권 5분마다 1장 · 출석·인사·신청곡 접수':'자동 운영 OFF · 프로필 적용 전 설정을 복원했습니다.');
     }
+    // ── 자동 퀴즈 (DJ 전용) ── 예: !자동퀴즈 on 10 (10분 간격) / !자동퀴즈 off / !자동퀴즈 상태   (퀴즈 문제가 먼저 등록돼 있어야 함)
     if(cmd==='자동퀴즈'){
       if(!dj)fail('자동 퀴즈 설정은 DJ 전용 명령어입니다.');
       if(arg==='상태')return answer('자동 퀴즈 '+(s.autoQuizEnabled?'ON':'OFF')+' · '+s.autoQuizMinutes+'분 간격 · '+(r.autoQuizRound?'문제 진행 중':'다음 출제 대기'));
@@ -804,6 +996,7 @@ export class Engine {
       this.store.log(r.id,e.user.id,'auto-quiz-settings',{enabled:s.autoQuizEnabled,minutes},now);
       return answer(s.autoQuizEnabled?'자동 퀴즈 ON · '+minutes+'분 간격 · 방송 중 다음 출제부터 자동으로 진행합니다.':'자동 퀴즈 OFF · 진행 중인 자동 문제도 종료했습니다.');
     }
+    // ── 복권 초기화 (DJ 전용) ── 예: !복권 초기화 닉네임 · !복권초기화 @고유ID   (EXP·PT는 유지, 복권만 0장)
     const ticketReset=cmd==='복권초기화'||cmd==='복권'&&bits[0]==='초기화';
     if(ticketReset){
       if(!dj)fail('복권 초기화는 DJ 전용 명령어입니다.');
@@ -814,6 +1007,7 @@ export class Engine {
       this.store.log(r.id,uid,'ticket-reset',{previous,balance:0,actor:e.user.id},now);
       return answer(`${user.name}님 복권 초기화 · ${n(previous)}장 → 0장 (EXP·PT 유지)`);
     }
+    // ── DJ 전용 블록 ── !조용 on/off · !계정연결 닉네임 @스푼ID · !복권지급 닉네임 3 / !복권지급 전체 3 (아래에서 각각 설명)
     if(dj){
       if(cmd==='조용'){if(!['on','off'].includes(arg))fail('사용법: !조용 on/off');s.quiet=arg==='on';r.settingsRevision=(r.settingsRevision||0)+1;return answer(`조용 모드 ${arg.toUpperCase()}`);}
       // '!계정연결 닉네임 @스푼아이디' → 스푼 프로필에 보이는 @아이디를 그 청취자와 연결합니다.
@@ -857,14 +1051,18 @@ export class Engine {
         return answer(count===0?`${user.name}님 복권 수량 변경 없음 · 보유 ${n(next)}장`:`${user.name}님 복권 ${n(Math.abs(count))}장 ${count<0?'회수':'지급'} · 보유 ${n(next)}장`);
       }
     }
+    // 위 DJ 블록은 dj 일 때만 실행되므로, 여기까지 내려온 위 세 명령은 DJ가 아닌 사람이 친 것입니다.
     if(['조용','복권지급','계정연결'].includes(cmd))fail('DJ 전용 명령어입니다.');
+    // ── 후원 대결 ── (참가·현황 누구나 / 시작·종료·취소 DJ 전용) 예: !대결 청 · !대결 현황 · DJ: !대결 시작 5 100 → battleCommand
     // !대결: 참가·현황은 누구나, 시작·종료·취소는 DJ만 (자세한 규칙은 battleCommand)
     if(cmd==='대결')return this.battleCommand(r,e,bits,dj,now,answer);
+    // ── DJ 랭킹 등록 (DJ 전용) ── 예: !랭킹등록 일 12 · !랭킹등록 월 45 · !랭킹등록 지난달 85 · !랭킹등록 초기화 (조회는 아래 [7] !랭크)
     // DJ가 자기 방송의 순위·초이스 레벨을 채팅으로 입력합니다. (스푼이 순위를 API로 주지 않아 직접 입력)
     if(cmd==='랭킹등록'||cmd==='랭크등록'){
       if(!dj)fail('DJ 전용 명령어입니다.');
       return answer(this.registerDjRank(r,bits,now,e));
     }
+    // ── DJ 상태 설정 (DJ 전용) ── 예: !상태 화장실 · !자리비움 10분 · !복귀   (조회는 누구나, 아래 [7])
     // DJ가 자기 상태를 정하거나 해제합니다: !상태 화장실 · !화장실 · !자리비움 · !통화중 · !일중 · !식사중 / !복귀 · !상태 해제
     // 상태 알림은 게임이 아니므로 조용 모드에서도 답합니다.
     if(dj&&(cmd==='상태'&&arg||cmd==='복귀'||Object.hasOwn(DJ_STATUS_PRESETS,cmd))){
@@ -881,6 +1079,8 @@ export class Engine {
       return answer(`DJ 상태: ${status}${away.minutes?` · ${away.minutes}분 뒤 복귀 예정`:''} · 잠시만 기다려 주세요! (돌아오면 !복귀)`);
     }
 
+    // ── 게임 켜기/끄기/상태 ── 예: !게임 on · !낚시 off · !홀짝 on · !게임 상태
+    // 코드 기준: 끄기(off)는 DJ 전용, 켜기(on)·상태 조회는 누구나(개인 쿨다운 적용). !게임 on 은 낚시·홀짝·가위바위보·주사위·숫자맞히기·(문제가 있으면)퀴즈를 한꺼번에 켭니다.
     const gameToggle=['게임','낚시','홀짝'].includes(cmd)&&['on','off'].includes(arg),gameStatus=cmd==='게임'&&arg==='상태';
     if(gameToggle&&arg==='off'&&!dj)fail('게임을 끄는 OFF 명령은 DJ 전용입니다.');
     if(gameToggle||gameStatus){
@@ -897,23 +1097,34 @@ export class Engine {
       return answer(`${cmd} ${arg.toUpperCase()}${cmd==='게임'&&arg==='on'&&!s.quiz?' · 퀴즈는 문제를 등록한 후 켜 주세요.':''}${s.quiet?' · 조용 모드 중에는 게임 응답이 중지됩니다.':''}`);
     }
 
+    // ── [6] 게이트: 이 명령을 지금 처리해도 되는가 ──
+    // ① 조용 모드: 게임 계열 명령은 무응답(룰렛이 꺼져 있을 땐 !룰렛이 메뉴판 보기라서 예외) ② 꺼진 낚시·홀짝은 무응답
+    // ③ 응답 간격(responseGap, 기본 3초): 봇이 너무 자주 말하지 않게 함. DJ·이어 말하기는 면제. 실제 스푼 채팅은 버리지 않고 outbox 대기열로 보냄(대기열 8개 이상이면 건너뜀)
     // 룰렛 게임이 꺼져 있으면 !룰렛은 게임이 아니라 메뉴판 보기이므로 조용 모드에서도 답합니다.
     if(s.quiet&&['낚시','홀','짝','홀짝','복권','룰렛','가위바위보','묵찌빠','주사위','숫자맞히기','퀴즈','정답','초성'].includes(cmd)&&!(cmd==='룰렛'&&!s.roulette))return {text:null,suppressed:'quiet'};
     if(cmd==='낚시'&&!s.fishing||['홀','짝','홀짝'].includes(cmd)&&!s.odd)return {text:null,suppressed:'disabled'};
     // 스푼 채팅(delivery)은 응답 간격 안에 들어온 명령도 버리지 않고 대기열에서 차례로 보냅니다. (대기열이 가득 찼을 때만 건너뜀)
     if(!dj&&!preparedLottery?.followup&&(e.delivery?this.replyQueueFull(r.id):now-r.lastResponse<s.responseGap*1000))return {text:null,suppressed:'cooldown',retryAfterMs:Math.max(0,r.lastResponse+s.responseGap*1000-now)};
+    // 알려진 명령어가 아니면 DJ가 만든 키워드 응답 규칙(예: '!공지사항' 같은 사용자 정의 말)을 찾아봅니다.
     const known=KNOWN_COMMANDS;
     if(!known.includes(cmd)&&!request){const out=keywordReply(r,e,now);if(out.text)this.store.log(r.id,e.user.id,'keyword-reply',{ruleId:out.ruleId},now);return out;}
+    // 여기부터는 말한 사람(e.user.id)이 반드시 필요합니다. u=이 방에 등록된 프로필(없을 수 있음).
     if(!e.user?.id)fail('청취자 식별 정보가 없습니다.');
     let u=r.users[e.user.id];
+    // 개인 쿨다운(cooldown초, 기본 20초): 한 사람이 명령을 연달아 치지 못하게 합니다. DJ·이어 말하기(followup)는 면제.
+    // 킵·아이템 계열은 상점·보관함을 연달아 조작하는 일이 많아 별도 키(interactionKey)로 1초 쿨다운만 적용합니다.
     const interactionKey=cmd==='킵'?'lastKeepCommand':['아이템','가방','버프'].includes(cmd)?'lastItemCommand':null;
     if(u&&!dj&&!preparedLottery?.followup&&!interactionKey&&now-u.lastCommand<s.cooldown*1000)return {text:null,suppressed:'cooldown',retryAfterMs:Math.max(u.lastCommand+s.cooldown*1000-now,r.lastResponse+s.responseGap*1000-now)};
     if(u&&!dj&&interactionKey&&now-(u[interactionKey]||0)<1000)return {text:null,suppressed:'cooldown',retryAfterMs:1000-(now-u[interactionKey])};
+    // !내정보 생성 (누구나): 프로필을 직접 만드는 명령. 프로필이 없는 사람은 이 명령이나 !출석 등으로 시작합니다.
     if(cmd==='내정보'&&arg==='생성'){
       if(!u){u=freshUser(e.user.id,e.user.nickname||'청취자',dates(now).month);r.users[u.id]=u;this.reset(r);}
       u.lastCommand=now;return answer(`${u.name}님 프로필이 준비되었습니다. !출석으로 복권을 받으세요.`);
     }
+    // 닉네임이 바뀌었으면 갱신하고, 쿨다운 기준 시각(lastCommand)을 지금으로 기록합니다.
     if(u){u.name=e.user.nickname||u.name;if(interactionKey)u[interactionKey]=now;else u.lastCommand=now;}
+    // 어시스턴트 요청(날씨·맛집·대화 등)의 응답 확정: handleAsync 가 미리 받아 둔 답(assistantText)을 200자 단위로 돌려줍니다.
+    // 지역을 되묻는 경우 diningPrompts 에 2분짜리 대기 상태를 등록해 다음 말을 이어받습니다.
     if(request){
       if(s.quiet)return {text:null,suppressed:'quiet'};
       if(preparedLottery?.bulk)return {text:null,suppressed:'bulk'}; // 여러 쪽 답을 연달아 요청하는 도배는 조용히 넘김
@@ -928,6 +1139,8 @@ export class Engine {
       if(preparedLottery?.assistantMore?.length)reply.more=preparedLottery.assistantMore.map(part=>String(part).slice(0,200));
       return reply;
     }
+    // ── [7] 안내·정보 명령 ── (프로필 없이도 사용 가능, 대부분 누구나)
+    // !도움말 [2] / !명령어 · !채팅방 · !보이스카드 · !스푼(충전 안내) · !애청온도 · !공지
     if(cmd==='명령어')cmd='도움말'; // !명령어 도 도움말로
     if(cmd==='도움말'&&arg==='2')return answer('더보기 | 신청곡 !내순번(내 대기 순서) | 후원 !메뉴판(리액션 목록) | DJ상태 !상태 · DJ !화장실·!자리비움·!통화중 → !복귀 | 투표 !투표 번호 · !투표 결과 · DJ !투표 시작 보기1 | 보기2 · !투표 종료 | !전체 애청지수 [페이지] | DJ !방송요약(신청·후원 집계) | 게임 !묵찌빠 가위/바위/보 → 묵/찌/빠');
     if(cmd==='도움말')return answer(`시작 !내정보 · !출석 | 신청곡 !신청곡 · !이전곡 · !현재곡 · !다음곡 · DJ !재생 !멈춤 !삭제 | 정보 !랭킹 · !킵 · !스푼 · !운세 · !방송시간 · !출석랭킹 · !보이스카드 | 게임 !복권${s.fishing?' · !낚시':''}${s.odd?' · !홀/!짝':''}${s.roulette?' · !룰렛':''}${s.rps?' · !가위바위보':''}${s.dice?' · !주사위':''}${s.numberGuess?' · !숫자맞히기':''}${s.quiz?' · !퀴즈 → 정답만 입력 · !포기':''} | !도움말 2`);
@@ -936,10 +1149,12 @@ export class Engine {
     if(cmd==='스푼')return answer(spoonChargeReply(s.spoonNotice,this.region));
     if(cmd==='애청온도'||cmd==='온도')return answer(temperatureSummary(r.users[e.user.id])+'\n'+(officialTemperature(r.users[e.user.id])?'마지막 입장 시 스푼이 제공한 값입니다. 이후 변동은 다음 입장 이벤트 수신 시 갱신됩니다.':'events.presence 권한과 봇 매니저 지정 후 입장 이벤트 수신 시 표시합니다.'));
     if(cmd==='공지')return answer(s.notice);
+    // ── DJ 상태 조회 (누구나) ── 예: !상태 · !화장실 · !언제  → DJ의 현재 상태와 경과 시간
     // 청취자가 !상태(또는 !화장실 같은 상태 이름)를 입력하면 DJ의 지금 상태를 알려 줍니다.
     if(cmd==='상태'||cmd==='디제이상태'||cmd==='언제'||cmd==='복귀'||Object.hasOwn(DJ_STATUS_PRESETS,cmd)){
       return answer(djStatusLine(r,now));
     }
+    // ── 메뉴판 보기 (누구나) ── 예: !메뉴판 · !메뉴판 2 (페이지)
     // 룰렛 게임을 켜지 않은 방송에서는 !룰렛도 DJ가 등록한 리액션 메뉴판을 보여 줍니다('!룰렛 2'는 두 번째 페이지).
     if(cmd==='메뉴판'||(cmd==='룰렛'&&!s.roulette)){
       // 2스푼이 10스푼보다 앞에 오도록 글자 순서가 아닌 금액 순서로 정렬합니다.
@@ -949,12 +1164,15 @@ export class Engine {
       const title=typeof s.donationMenuTitle==='string'&&s.donationMenuTitle.trim()?s.donationMenuTitle.trim():'';
       return answer(chatPage(title||'후원 메뉴판',entries.map(([amount,reaction])=>`${n(Number(amount))}스푼 · ${reaction}`),arg,cmd,(dj?'아직 메뉴판이 비어 있어요. !메뉴판 입력 을 쓰고 "1 힝구"처럼 한 줄씩 적거나, !메뉴판 추가 1 힝구 / 5 구구까까 로 등록해 주세요.':'아직 DJ가 후원 메뉴판을 등록하지 않았어요.'),{showTitle:!!title}));
     }
+    // ── DJ 랭킹·초이스 조회 ── (코드상 DJ 확인 없음 = 누구나 조회 가능. 입력은 DJ 전용 !랭킹등록)
+    // !랭크 · !랭킹조회 → 일라디·월라디·등급 / !초이스 · !방송기록 → 이번 달 방송일수·시간 비교 / !초이스안내 → 등급표
     // DJ 전용 정보: 이 방송 DJ의 일라디·월라디 순위와 넥스트초이스 레벨 (!랭크·!랭킹조회·!랭크조회)
     if(['랭크','랭킹조회','랭크조회'].includes(cmd))return answer(this.djRankReply(r,now));
     // 이번 달 방송일수·방송시간과 넥스트초이스 등급별 기준 비교 (!초이스·!초이스조회·!방송기록)
     if(['초이스','초이스조회','방송기록'].includes(cmd))return answer(this.choiceReport(r,now));
     // 넥스트초이스(Choice DJ) 티어별 선정 순위·정산 비율·환전 처리일 안내 (!초이스안내·!초이스등급·!초이스기준)
     if(['초이스안내','초이스등급','초이스기준'].includes(cmd))return answer(this.choiceGuide());
+    // ── 애청지수·경험치 순위 (누구나) ── 예: !랭킹 [페이지] · !애청랭킹 · !전체애청지수 [페이지] (또는 !전체 애청지수) · !경험치랭킹
     const allAffinity=cmd==='전체애청지수'||cmd==='전체'&&bits[0]==='애청지수';
     if(allAffinity||['랭킹','애청랭킹'].includes(cmd)){
       const ranked=affinityRank(r.users),entries=ranked.map((v,i)=>`${i+1}. ${[...v.name].slice(0,25).join('')} ${n(affinityScore(v))}점`);
@@ -964,12 +1182,15 @@ export class Engine {
       return answer(chatPage(`전체 애청지수 · ${total}점`,entries,page,'전체 애청지수','전체 애청지수 0점 · 등록된 청취자가 없습니다.',{showTitle:true}));
     }
     if(cmd==='경험치랭킹')return answer(chatPage('경험치 순위',Object.values(r.users).sort((a,b)=>b.exp-a.exp||a.id.localeCompare(b.id)).map((v,i)=>`${i+1}. ${[...v.name].slice(0,25).join('')} ${n(v.exp)} EXP`),arg,cmd,'등록된 청취자가 없습니다.'));
+    // !라디오메이트 · !봇호출 (누구나): 봇 연결 안내
     if(['라디오메이트','봇호출'].includes(cmd))return answer('라디오메이트 명령 수신 중입니다. 다른 DJ 방송 연결은 라디오메이트 공용 HTTPS 화면에서 해당 DJ 계정으로 스푼 연결에 동의해 주세요. 방송이 시작되면 봇이 자동 접속합니다.');
+    // !이전곡 (누구나 조회): DJ가 치면 그 곡이 '선택'되어 !재생으로 다시 틀 수 있음 / !이전곡 삭제 [번호] 는 DJ 전용
     if(cmd==='이전곡'){
       if(arg==='삭제'||arg.startsWith('삭제 '))return this.deleteSong(r,e,arg.slice(2).trim(),'previous',now);
       if(dj){delete r.songDeletePrompt;if(r.previous)r.songSelection={kind:'previous',id:r.previous.id,title:r.previous.title};else delete r.songSelection;}
       return answer(r.previous?`이전곡: ${r.previous.title}${dj?' · 선택됨. !재생으로 재생하세요.':''}`:'이전에 재생한 곡이 없습니다.');
     }
+    // ── 생일·방문 (누구나) ──
     // !생일 → 내 생일 확인 / !생일 12-25 → 등록(월·일만) / !생일 지우기 / !생일 오늘 → 오늘 생일인 청취자
     // !방문 → 지금까지 방문한 날 수와 첫 기록 날짜, 다음 기념 방문까지 남은 날
     if(cmd==='방문'){if(arg)fail('사용법: !방문');return answer(visitSummary(r.visits?.[String(e.user.id)],e.user.nickname||'청취자'));}
@@ -981,6 +1202,7 @@ export class Engine {
       rule(()=>setBirthday(r,e.user,md));this.store.log(r.id,e.user.id,'birthday',{set:true},now);
       return answer(`🎂 ${e.user.nickname||'청취자'}님 생일을 ${birthdayLabel(md)}로 등록했어요! 그날 방송에서 채팅하면 축하해 드릴게요.`);
     }
+    // ── 다음 방송 안내 (누구나) ──
     // !다음방송 → 최근 방송 기록으로 알아낸 다음 정규 방송 요일·시각과 남은 시간
     if(cmd==='다음방송'){
       if(arg)fail('사용법: !다음방송');
@@ -989,6 +1211,7 @@ export class Engine {
       if(next)return answer(`📅 다음 정규 방송은 ${next.day}요일 ${next.clock}쯤이에요 (약 ${untilText(next.at-now)} 뒤)${manual?` · 정규시간: ${manual}`:''}${off?`\n${off}`:''}`);
       return answer((manual?`📅 정규 방송 시간: ${manual}`:'아직 다음 방송 시간을 알 수 없어요. DJ가 같은 요일에 두 번 이상 방송하면 자동으로 알려 드릴게요.')+(off?`\n${off}`:''));
     }
+    // ── 타이머 ── 조회: 누구나 / 맞추기·취소: DJ 전용
     // DJ: !타이머 10분 [메모] → 시간이 되면 "⏰ 타이머 끝!" / !타이머 → 남은 시간 / !타이머 취소 [번호]
     if(cmd==='타이머'){
       if(!arg)return answer(timerList(r,now));
@@ -998,6 +1221,8 @@ export class Engine {
       const timer=rule(()=>addTimer(r,parsed.ms,parsed.memo,now,e.id||String(now)));
       return answer(`⏰ ${durationText(parsed.ms)} 타이머 시작!${timer.memo?` (${timer.memo})`:''} 시간이 되면 알려 드릴게요.`);
     }
+    // (참고) 아래 첫 번째 주석은 !휴방, 두 번째 주석은 !사연 설명이며, 코드는 !사연 → !휴방 순서입니다.
+    // ── 사연함 ── 청취자: !사연 내용 / !익명사연 내용 / !사연 취소 · DJ: !사연(다음 사연 읽기) / !사연 목록 / !사연 비우기
     // DJ: !휴방 12-10 / !휴방 내일 → 휴방일 등록 · !휴방 취소 12-10 · 누구나 !휴방 → 앞으로의 휴방일
     // 사연함 · 청취자: !사연 내용 / !익명사연 내용 / !사연 취소 / !사연(대기 수)
     //        DJ: !사연 → 가장 오래된 사연을 채팅에 띄움 / !사연 목록 / !사연 비우기
@@ -1016,6 +1241,7 @@ export class Engine {
       this.store.log(r.id,e.user.id,'story',{anon:cmd==='익명사연'},now);
       return answer(`📮 ${cmd==='익명사연'?'익명 ':''}사연이 접수됐어요! (대기 ${order}번째) DJ가 곧 읽어 줄 거예요.`);
     }
+    // ── 휴방일 ── 조회: 누구나 !휴방 / 등록·취소: DJ 전용 !휴방 12-10 · !휴방 내일 · !휴방 취소 12-10
     if(cmd==='휴방'){
       if(!arg){const list=upcomingOffDays(r,now);return answer(list.length?`🌙 휴방 예정: ${list.slice(0,10).map(offDayLabel).join(', ')}`:'예정된 휴방일이 없어요.');}
       if(!dj)fail('휴방일은 DJ만 등록할 수 있어요. 예정된 휴방일은 !휴방 으로 볼 수 있어요.');
@@ -1025,7 +1251,9 @@ export class Engine {
       rule(()=>addOffDay(r,day,now));this.store.log(r.id,e.user.id,'off-day',{day},now);
       return answer(`🌙 ${offDayLabel(day)}을 휴방일로 등록했어요. !다음방송·!정규시간 안내에 함께 알려 드릴게요.`);
     }
+    // !운세 (누구나): 닉네임+ID+날짜로 하루 동안 같은 재미용 결과
     if(cmd==='운세'){if(arg)fail('사용법: !운세');return answer(fortuneReply(e.user.nickname,e.user.id,dates(now).day));}
+    // !내순번 (누구나): 내 신청곡이 대기열 몇 번째인지 알려 줍니다.
     if(cmd==='내순번'||cmd==='순번'){
       if(arg)fail('사용법: !내순번');
       const mine=r.songs.map((x,i)=>({x,i})).filter(o=>o.x.user===e.user.id),playing=r.current?.user===e.user.id;
@@ -1034,6 +1262,8 @@ export class Engine {
       for(const o of mine.slice(0,3))parts.push(`${o.i+1}번째(앞에 ${o.i}곡) ${[...o.x.title].slice(0,30).join('')}`);
       return answer(`🎵 ${parts.join(' · ')}${mine.length>3?` 외 ${mine.length-3}곡`:''} / 전체 대기 ${r.songs.length}곡`);
     }
+    // (참고) 아래 첫 줄은 !목표 설명이고, 코드는 !말투 → !실드 → !목표 순서입니다. 바로 다음 줄부터가 !말투 설명입니다.
+    // ── 말투 훈련 ── 조회 누구나(!말투) / 나머지 DJ 전용: !말투학습 · !말투좋아 · !말투별로 · !말투목록 · !말투삭제 번호 · !말투초기화 확인
     // !목표 → 스푼 목표 진행 상황 · DJ: !목표 1000 이름 / !목표 끝
     // 말투 훈련 (DJ): !말투학습 청취자 말 => 봇 대답 · !말투좋아 · !말투별로 · !말투목록 · !말투삭제 번호 · !말투초기화
     if(cmd==='말투'||cmd.startsWith('말투')&&['말투학습','말투좋아','말투별로','말투목록','말투삭제','말투초기화'].includes(cmd)){
@@ -1052,6 +1282,7 @@ export class Engine {
       if(cmd==='말투삭제'){const gone=rule(()=>removeExample(s,Number(arg)));touch('remove');return answer(`🎙 "${gone.q} → ${gone.a}" 예시를 지웠어요. (${count()})`);}
       if(cmd==='말투초기화'){if(arg!=='확인')fail('가르친 말투를 모두 지우려면 !말투초기화 확인');s.chatToneExamples=[];s.chatToneAvoid=[];touch('reset');return answer('🎙 가르친 말투를 모두 지웠어요.');}
     }
+    // ── 실드 ── 조회 누구나 / 변경 DJ 전용
     // !실드 → 지금 실드 개수 · DJ: !실드 +3 / -1 / 초기화
     if(cmd==='실드'||cmd==='쉴드'){
       if(!arg)return answer(shieldText(r));
@@ -1060,6 +1291,7 @@ export class Engine {
       this.store.log(r.id,e.user.id,'shield',{change:change.change,count:change.count},now);
       return answer(change.change===0?`🛡 실드는 그대로 ${change.count}개예요.`:`🛡 실드 ${change.change>0?'+':''}${change.change} → 지금 ${change.count}개`);
     }
+    // ── 스푼 목표 ── 조회: 누구나 !목표 / 설정·종료: DJ 전용 !목표 1000 이름 · !목표 끝
     if(cmd==='목표'){
       if(!arg)return answer(goalText(r.spoonGoal));
       if(!dj)fail('스푼 목표는 DJ가 정해요. 진행 상황은 !목표 로 볼 수 있어요.');
@@ -1068,6 +1300,7 @@ export class Engine {
       this.store.log(r.id,e.user.id,'spoon-goal',{target:goal.target},now);
       return answer(`${goalText(goal)} · 지금부터 들어오는 후원을 모을게요!`);
     }
+    // ── 추첨 (DJ 전용) ── 예: !추첨 · !추첨 3 · !추첨 3 10 (최근 채팅한 청취자 중 무작위 당첨)
     // DJ: !추첨 [명] [분] → 최근 채팅한 청취자 중 무작위 당첨자
     if(cmd==='추첨'){
       if(!dj)fail('추첨은 DJ만 할 수 있어요.');
@@ -1076,6 +1309,8 @@ export class Engine {
       this.store.log(r.id,e.user.id,'raffle',{count:drawn.winners.length,total:drawn.total},now);
       return answer(raffleText(drawn,options));
     }
+    // (참고) 아래 첫 줄은 !뭐먹지 설명이고 실제 코드는 !끝말잇기 뒤에 있습니다. 바로 아래는 봇 설정 계열 명령입니다.
+    // ── 봇 설정 보기·바꾸기 ── !봇상태(누구나) · !봇수다(조회 누구나/변경 DJ) · !봇이름(조회 누구나/변경 DJ)
     // !뭐먹지 [아침/점심/저녁/야식/간식] → 메뉴 추천
     // !봇상태 → 봇이 왜 말을 안 하는지 한 줄로: 수다 단계·대화 방식·조용 모드·먼저 말 걸기·부르는 이름 (누구나)
     if(cmd==='봇상태')return answer(botStatusText(s,{dj}));
@@ -1103,6 +1338,7 @@ export class Engine {
       s.botNameTag=true;
       return answer(`🤖 이 방송에서 제 이름은 이제 ${name}예요! 채팅 앞에 [${name}]을 붙여서 말할게요. (끄기: !봇이름 표시 off)`);
     }
+    // ── 채팅왕 ── 누구나: !채팅순위 · !내채팅 / DJ 전용: !채팅왕(1위 발표+룰렛 보상) · !채팅순위 초기화
     // 채팅왕: !채팅순위 · !내채팅 · DJ: !채팅왕 (1위 발표 + 룰렛 보상) · !채팅순위 초기화
     if(['채팅순위','채팅랭킹','채팅왕','내채팅'].includes(cmd)){
       if(!s.chatRaceEnabled)fail('채팅 순위가 꺼져 있어요. DJ가 관리 화면 게임 설정에서 켤 수 있어요.');
@@ -1117,9 +1353,11 @@ export class Engine {
       }
       return answer(rankText(r));
     }
+    // ── 가벼운 재미 (누구나) ── !칭찬 · !아재개그
     // !칭찬 [이름] → 칭찬 한마디 (이름이 없으면 본인) · !아재개그 [정답]
     if(cmd==='칭찬'){const {name,text}=rule(()=>compliment(r,arg,(min,max)=>this.int(min,max)));return answer(text.replace('{n}',name||e.user.nickname||'청취자'));}
     if(cmd==='아재개그')return answer(rule(()=>joke(r,arg,(min,max)=>this.int(min,max),now)));
+    // ── 끝말잇기 ── 누구나 / 종료는 DJ 전용
     // 끝말잇기: !끝말잇기 (시작·현황) · !잇기 단어 · DJ: !끝말잇기 종료
     if(cmd==='끝말잇기'||cmd==='잇기'){
       const ended=finishIdle(r,now),prefix=ended?ended+' · ':'';
@@ -1133,7 +1371,9 @@ export class Engine {
       if(r.wordChain)return answer(chainStatus(r,now));
       return answer(prefix+startChain(r,now,(min,max)=>this.int(min,max)));
     }
+    // !뭐먹지 · !메뉴추천 [아침|점심|저녁|야식|간식] (누구나)
     if(cmd==='뭐먹지'||cmd==='메뉴추천')return answer(rule(()=>pickMenu(r,arg,(min,max)=>this.int(min,max))));
+    // ── 밸런스 게임·투표 ── 밸런스: 시작은 DJ 전용(참여는 !투표 와 동일) / 투표: 참여·결과 누구나, 시작·종료 DJ 전용
     // DJ: !밸런스 → 둘 중 하나를 고르는 질문으로 10분짜리 투표를 엽니다. (참여·결과·종료는 !투표 와 같음)
     if(cmd==='밸런스'||cmd==='밸런스게임'){
       if(arg)fail('사용법: !밸런스 (직접 보기를 정하려면 !투표 시작 보기1 | 보기2)');
@@ -1145,6 +1385,7 @@ export class Engine {
       this.store.log(r.id,e.user.id,'balance-game',{},now);
       return answer(`⚖️ 밸런스 게임! 둘 중 하나만 고른다면? 1. ${a} vs 2. ${b} · !투표 1 또는 !투표 2 (${BALANCE_MINUTES}분)`);
     }
+    // !투표: 한 사람 1표(다른 번호로 바꿀 수 있음), 최대 5,000명, 기본 30분 뒤 만료. 예: !투표 시작 보기1 | 보기2 · !투표 2 · !투표 결과 · !투표 종료
     if(cmd==='투표'){
       const text=arg.trim(),poll=r.poll;
       if(/^시작(\s|$)/u.test(text)){
@@ -1175,6 +1416,7 @@ ${top===0?'참여한 사람이 없어요.':winners.length>1?`동점: ${winners.m
       poll.options[index].votes++;poll.votes[uid]=index;
       return answer(`${index+1}번 ${poll.options[index].text} ${before===undefined?'투표 완료':'로 투표를 바꿨어요'}! (현재 ${poll.options[index].votes}표)`);
     }
+    // ── 재미 명령 (누구나) ── 모두 상태를 거의 저장하지 않는 가벼운 명령입니다.
     // 재미 명령(누구나): !로또(번호 6개) · !랜덤 100 · !건배(오늘 건배 횟수) · !굿나잇 · !명언
     {
       const who=u?.name||e.user?.nickname||'청취자';
@@ -1187,6 +1429,7 @@ ${top===0?'참여한 사람이 없어요.':winners.length>1?`동점: ${winners.m
       if(cmd==='굿나잇'||cmd==='잘자')return answer(`🌙 ${who}님, ${GOODNIGHTS[this.int(0,GOODNIGHTS.length-1)]}`);
       if(cmd==='명언')return answer(`💬 ${QUOTES[this.int(0,QUOTES.length-1)]}`);
     }
+    // ── 하루 고정형 운세·날짜 (누구나) ── 같은 사람·같은 날은 같은 결과 (!럭키 · !타로 · !몇시 · !날짜 · !새해 · !별명 · !위로 · !연애운 · !금전운 · !건강운 · !박수 · !커피)
     // 오늘의 럭키(!럭키) · 타로(!타로) · 몇시(!몇시): 사람과 날짜가 같으면 하루 동안 같은 재미용 결과가 나와요.
     if(cmd==='럭키'||cmd==='타로'){
       const who=u?.name||e.user?.nickname||'청취자',day=dates(now).day;
@@ -1206,6 +1449,7 @@ ${top===0?'참여한 사람이 없어요.':winners.length>1?`동점: ${winners.m
       r.clap.total++;return answer(`👏 ${who}님이 박수! 오늘 박수 ${n(r.clap.total)}번 · 짝짝짝`);
     }
     if(cmd==='커피'){const who=u?.name||e.user?.nickname||'청취자';return answer(`☕ ${who}님께 오늘의 한 잔: ${COFFEES[this.int(0,COFFEES.length-1)]}`);}
+    // ── 청취자 상호작용 (누구나) ── !궁합 닉네임 · !기분 신남 · !추천곡 · !인기곡 · !신청왕 · !하이파이브 닉네임 · !축하 닉네임 [말]
     // 궁합(!궁합 바다): 나와 상대 이름, 그리고 오늘 날짜로 정해지는 재미용 점수예요. 하루 동안은 같은 값입니다.
     if(cmd==='궁합'){
       const who=u?.name||e.user?.nickname||'청취자',target=rule(()=>cleanTarget(bits[0]));
@@ -1248,6 +1492,7 @@ ${top===0?'참여한 사람이 없어요.':winners.length>1?`동점: ${winners.m
       if([...note].length>40)fail('축하 말은 40자 이내로 적어 주세요.');
       return answer(`🎉 ${who}님이 ${target}님을 축하해요!${note?` "${note}"`:''} 다 같이 짝짝짝!`);
     }
+    // ── 초성 퀴즈 ── 누구나: !초성 · !초성 정답 · !초성순위 · !초성목록 / DJ 전용: !초성 포기 · !초성등록 단어 힌트 · !초성삭제 단어
     // 초성 퀴즈(!초성 · !초성 정답 · !초성 힌트 · !초성 포기[DJ] · !초성순위)
     if(cmd==='초성'||cmd==='초성순위'){
       if(cmd==='초성순위')return answer(chosungBoard(r));
@@ -1263,7 +1508,9 @@ ${top===0?'참여한 사람이 없어요.':winners.length>1?`동점: ${winners.m
       const text=cmd==='초성등록'?rule(()=>addChosungWord(r,bits[0],bits.slice(1).join(' '))):rule(()=>removeChosungWord(r,bits[0]));
       r.settingsRevision=(r.settingsRevision||0)+1;this.store.log(r.id,e.user.id,'chosung-words',{cmd},now);return answer(text);
     }
+    // !끝말순위 (누구나)
     if(cmd==='끝말순위')return answer(chainBoard(r));
+    // ── DJ 운영 도구 (DJ 전용) ── !도배기록 · !도배해제 닉네임|전체 · !지난방송 [번호]
     // DJ 전용: !도배기록(최근 도배 제한) · !도배해제 닉네임(또는 전체) · !지난방송 [번호](방송이 끝날 때 남긴 요약)
     if(cmd==='도배기록'||cmd==='도배해제'||cmd==='지난방송'){
       if(!dj)fail('DJ 전용 명령어입니다.');
@@ -1284,6 +1531,7 @@ ${top===0?'참여한 사람이 없어요.':winners.length>1?`동점: ${winners.m
       const released=this.spam.release(r.id,hit.id);this.store.log(r.id,e.user.id,'spam-release',{user:hit.id},now);
       return answer(released?`🛡️ ${hit.name}님의 도배 제한을 풀었어요.`:`${hit.name}님은 지금 제한 중이 아니에요.`);
     }
+    // ── 귀여운 말투 (DJ 전용) ──
     // 귀여운 말투(!귀염 켜기·끄기·상태): 봇이 보내는 답을 해요체·'~'·이모티콘으로 다듬고, 먼저 말 걸 때는 애교를 더해요. (DJ 전용, 기본 켜짐)
     if(cmd==='귀염'){
       if(!dj)fail('DJ 전용 명령어입니다.');
@@ -1292,6 +1540,7 @@ ${top===0?'참여한 사람이 없어요.':winners.length>1?`동점: ${winners.m
       else if(arg&&arg!=='상태')fail('사용법: !귀염 켜기 · 끄기 · 약하게 · 보통 · 강하게 · 상태');
       return answer(r.cuteOff?'귀여운 말투가 꺼져 있어요. 켜려면 !귀염 켜기':`귀여운 말투가 켜져 있어요~ (${r.cuteLevel||'보통'}) 세기는 !귀염 약하게·보통·강하게, 끄려면 !귀염 끄기`);
     }
+    // ── 점검·마무리 (DJ 전용) ──
     // DJ 전용 점검·설정: !봇점검(연결·전송 상태 한눈에) · !도배방지 켜기/끄기/상태 · !마무리(방송 마무리 인사)
     if(cmd==='봇점검'||cmd==='도배방지'||cmd==='마무리'){
       if(!dj)fail('DJ 전용 명령어입니다.');
@@ -1308,6 +1557,7 @@ ${top===0?'참여한 사람이 없어요.':winners.length>1?`동점: ${winners.m
       const last=r.lastResponse?`${djElapsed(now-r.lastResponse)} 전`:'기록 없음';
       return answer(`🩺 봇 점검: 방송 ${r.live?'연결됨':'연결 안 됨'} · 봇 ${s.botOff?'꺼짐':'켜짐'}${s.quiet?' · 조용 모드':''} · 전송 대기 ${waiting}건${backlog?' ⚠ 답이 밀리고 있어요':''} · 최근 30분 실패 ${failed}건 · 마지막 응답 ${last} · 도배 방지 ${r.spamOff?'꺼짐':'켜짐'}${failed?' ⚠ 전송 기록을 확인하세요':''}`.slice(0,200));
     }
+    // ── 출석 현황 (누구나) ──
     // 출석 현황(!출석현황): 오늘 출석한 청취자 수와 가장 길게 이어 간 연속 출석을 보여 줘요. (누구나)
     if(cmd==='출석현황'){
       const day=dates(now).day,all=Object.values(r.users||{}),today=all.filter(x=>x.attendance===day);
@@ -1315,6 +1565,7 @@ ${top===0?'참여한 사람이 없어요.':winners.length>1?`동점: ${winners.m
       const best=today.map(x=>({name:x.name,streak:attendanceStreak(x,now)})).sort((a,b)=>b.streak-a.streak||a.name.localeCompare(b.name))[0];
       return answer(`📋 오늘 출석 ${n(today.length)}명${best.streak>1?` · 최장 연속 출석 ${best.name}님 ${n(best.streak)}일`:''}${u&&u.attendance!==day?' · !출석 으로 나도 출석해요!':''}`);
     }
+    // ── 안내 카드 ── 조회: 누구나 !규칙 · !소개 · !링크 / 설정·삭제: DJ 전용 !규칙 설정 내용 · !규칙 지우기
     // DJ 안내 카드(!규칙 · !소개 · !링크): DJ가 '!규칙 설정 욕설 금지, 서로 존중해요' 처럼 정해 두면 누구나 볼 수 있어요. (150자)
     if(Object.hasOwn(INFO_CARDS,cmd)){
       const cards=r.infoCards??={},title=INFO_CARDS[cmd];
@@ -1331,6 +1582,7 @@ ${top===0?'참여한 사람이 없어요.':winners.length>1?`동점: ${winners.m
       this.store.log(r.id,e.user.id,'info-card',{card:cmd,length:[...text].length},now);
       return answer(`${title} 저장 완료! 청취자는 !${cmd} 로 볼 수 있어요.`);
     }
+    // ── 디데이 ── 조회: 누구나 / 설정·삭제: DJ 전용
     // 디데이(!디데이): 기념일·정규 방송 등 날짜까지 남은 날. DJ가 '!디데이 설정 2027-01-01 새해' / '!디데이 삭제 1' (최대 5개)
     if(cmd==='디데이'){
       const list=r.ddays??=[];
@@ -1356,6 +1608,7 @@ ${top===0?'참여한 사람이 없어요.':winners.length>1?`동점: ${winners.m
       if(bits.length)fail('사용법: !디데이 · DJ: !디데이 설정 2027-01-01 새해 / !디데이 삭제 1');
       return answer(list.length?chatPage('📅 디데이',ddayLines(list,now),arg,cmd,''):(dj?'등록된 디데이가 없어요. !디데이 설정 2027-01-01 새해 처럼 정해 보세요.':'아직 DJ가 디데이를 정하지 않았어요.'));
     }
+    // ── 선택·응원 (누구나) ── !골라줘 · !동전 · !응원
     // 골라줘(!골라줘 치킨 피자 족발) · 동전(!동전): 누구나, 결정 못 할 때 봇이 대신 골라 줘요
     if(cmd==='골라줘'){
       const picks=rule(()=>parsePicks(arg));
@@ -1370,6 +1623,7 @@ ${top===0?'참여한 사람이 없어요.':winners.length>1?`동점: ${winners.m
       c.total++;if(id&&(c.by[id]||Object.keys(c.by).length<500))c.by[id]=(c.by[id]||0)+1;
       return answer(`💪 ${u?.name||e.user.nickname||'청취자'}님이 DJ를 응원해요! 오늘 응원 ${n(c.total)}번${id&&c.by[id]>1?` (내 응원 ${n(c.by[id])}번)`:''}`);
     }
+    // ── 신청곡 접수 ── 조회 누구나 / 켜기·끄기 DJ 전용: !신청접수 on · !신청접수 off
     // 신청곡 접수 켜기·끄기(!신청접수 on/off): 관리 화면의 '신청곡 받기' 스위치를 채팅으로 바꿉니다.
     if(cmd==='신청접수'){
       if(!arg)return answer(`🎵 신청곡 접수는 지금 ${s.requests?'열려 있어요':'닫혀 있어요'}.${dj?' (!신청접수 on / off)':''}`);
@@ -1379,6 +1633,7 @@ ${top===0?'참여한 사람이 없어요.':winners.length>1?`동점: ${winners.m
       this.store.log(r.id,e.user.id,'requests-toggle',{on:s.requests},now);
       return answer(s.requests?'🎵 신청곡 접수를 열었어요! !신청곡 가수 - 제목':'🎵 신청곡 접수를 닫았어요. 다시 받으려면 !신청접수 on');
     }
+    // ── 후원 순위 (누구나) ── !후원순위 [페이지] · !내후원
     // 이번 방송 후원 순위(!후원순위 [페이지]) · 내 후원(!내후원): 방송 요약과 같은 집계(r.report.donors)를 씁니다.
     if(cmd==='후원순위'||cmd==='내후원'){
       const rep=r.report,donors=rep?Object.entries(rep.donors):[];
@@ -1392,6 +1647,7 @@ ${top===0?'참여한 사람이 없어요.':winners.length>1?`동점: ${winners.m
       const medal=['🥇','🥈','🥉'];
       return answer(chatPage('💝 이번 방송 후원 순위',ranked.map((x,i)=>`${medal[i]||`${i+1}위`} ${x.name} ${n(x.spoons)}스푼`),arg,cmd,'아직 이번 방송 후원이 없어요. 첫 후원의 주인공이 되어 보세요!',{showTitle:true}));
     }
+    // ── 오늘의 주제 ── 조회: 누구나 / 설정·삭제: DJ 전용
     // 오늘의 주제(!주제): DJ가 정하고 누구나 확인합니다. '!주제 오늘은 여행 이야기' / '!주제 지우기'
     if(cmd==='주제'){
       if(!arg){
@@ -1408,6 +1664,7 @@ ${top===0?'참여한 사람이 없어요.':winners.length>1?`동점: ${winners.m
       this.store.log(r.id,e.user.id,'topic',{length:[...text].length},now);
       return answer(`📌 오늘의 주제를 "${text}"(으)로 정했어요! 청취자는 !주제 로 볼 수 있어요.`);
     }
+    // ── 방송 요약 (DJ 전용) ── !방송요약 → 방송 시간·신청·재생·후원 집계 한 줄
     if(cmd==='방송요약'){
       if(!dj)fail('방송 요약은 DJ 전용입니다.');if(arg)fail('사용법: !방송요약');
       const rep=r.report;if(!rep)return answer('아직 집계된 방송이 없어요. 방송이 시작되면 신청곡·후원을 세기 시작합니다.');
@@ -1415,6 +1672,7 @@ ${top===0?'참여한 사람이 없어요.':winners.length>1?`동점: ${winners.m
       const top=Object.values(rep.donors).sort((a,b)=>b.spoons-a.spoons)[0];
       return answer(`📋 ${r.live?'이번':'지난'} 방송 ${minutesText((end-rep.since)/60000)} | 신청 ${rep.requests}곡 · 재생 ${played}곡 | 후원 ${rep.donations}건 · ${n(rep.spoons)}스푼${top?` | 최고 후원 ${top.name} ${n(top.spoons)}스푼`:''}`);
     }
+    // ── 정규 시간 ── 조회: 누구나 / 설정·삭제: DJ 전용
     // !정규시간 → 정규 방송 시간 안내 / DJ: !정규시간 설정 매주 월·수·금 밤 10시 / !정규시간 지우기
     if(cmd==='정규시간'){
       const [action,...rest]=bits;
@@ -1430,11 +1688,14 @@ ${top===0?'참여한 사람이 없어요.':winners.length>1?`동점: ${winners.m
       if(arg)fail('사용법: !정규시간 (DJ: !정규시간 설정 시간 / !정규시간 지우기)');
       return answer(this.regularScheduleReply(r,dj,now));
     }
+    // !방송시간 (누구나) / !출석랭킹 (누구나): 연속 출석일 순위
     if(cmd==='방송시간'){if(arg)fail('사용법: !방송시간');return answer(this.broadcastTimeReply(r,now));}
     if(cmd==='출석랭킹'){
       const ranked=Object.values(r.users).map(v=>({v,streak:attendanceStreak(v,now)})).filter(x=>x.streak>0).sort((a,b)=>b.streak-a.streak||(b.v.attendBest||0)-(a.v.attendBest||0)||a.v.id.localeCompare(b.v.id));
       return answer(chatPage('출석 연속 순위',ranked.map((x,i)=>`${i+1}. ${[...x.v.name].slice(0,25).join('')} ${x.streak}일`),arg,cmd,'아직 출석 연속 기록이 없습니다. !출석으로 시작하세요.'));
     }
+    // ── 신청곡·재생 제어 ──
+    // !현재곡 · !다음곡 · !신청곡목록 (누구나 조회) / !재생 · !멈춤 · !삭제 (DJ 전용, 플레이어에 playbackControl 신호를 보냄)
     if(cmd==='현재곡')return answer(r.current?`현재곡: ${r.current.title}`:'현재곡이 없습니다.');
     if(cmd==='다음곡'){
       if(arg==='삭제'||arg.startsWith('삭제 '))return this.deleteSong(r,e,arg.slice(2).trim(),'queue',now);
@@ -1454,15 +1715,19 @@ ${top===0?'참여한 사람이 없어요.':winners.length>1?`동점: ${winners.m
     if(cmd==='삭제'){
       return this.deleteSong(r,e,arg,undefined,now);
     }
+    // !아이템 상점 (누구나): 판매 중 상품 목록
     if(cmd==='아이템'&&bits[0]==='상점'&&!s.items.some(i=>i.enabled))return answer('판매 중인 아이템이 없습니다.');
     if(cmd==='아이템'&&bits[0]==='상점')return answer(chatPage('아이템 상점',[
       '구매: !구매 번호 또는 이름 · 사용: !아이템 사용 번호 (20분)',
       ...s.items.flatMap((i,index)=>i.enabled?[`${index+1}. ${i.name.slice(0,28)} ${n(i.price)} PT${i.stock===0?' · 품절':''}`]:[])
     ],bits.slice(1).join(' '),'아이템 상점','판매 중인 아이템이 없습니다.'));
+    // ── [8] 프로필이 필요한 명령 ──
+    // !내정보·!애청지수·!킵·!아이템 구매·자동퀴즈 정답이거나 DJ라면 프로필을 자동으로 만들어 줍니다. 그 밖에는 "먼저 !내정보" 안내.
     if(!u&&(cmd==='내정보'||cmd==='애청지수'||cmd==='킵'||cmd==='아이템'&&bits[0]==='구매'||cmd==='정답'&&r.autoQuizRound||dj)){
       u=freshUser(e.user.id,e.user.nickname||'청취자',dates(now).month);r.users[u.id]=u;this.reset(r);if(interactionKey)u[interactionKey]=now;else u.lastCommand=now;
     }
     if(!u)fail('먼저 !내정보 를 입력하면 프로필이 자동으로 만들어집니다.');
+    // ── 선물 (누구나) ── 예: !선물 닉네임 100  (내 PT를 다른 청취자에게, 한도는 giftPt 규칙: 1회·하루 상한)
     // !선물 닉네임 100 → 내 PT를 다른 청취자에게 (한 번 1만 · 하루 1만PT까지)
     if(cmd==='선물'){
       const gift=rule(()=>parseGift(arg));
@@ -1471,21 +1736,28 @@ ${top===0?'참여한 사람이 없어요.':winners.length>1?`동점: ${winners.m
       this.store.log(r.id,u.id,'pt-gift',{to:to.id,amount:gift.amount},now);
       return answer(`🎁 ${u.name}님이 ${to.name}님에게 ${n(gift.amount)}PT 선물! (내 PT ${n(result.left)})`);
     }
+    // 퀴즈(!퀴즈·!정답·!포기 → quiz.mjs)와 미니게임(!가위바위보·!묵찌빠·!주사위·!숫자맞히기 → extras.mjs)은 별도 모듈에 맡깁니다. 해당 명령이 아니면 null.
     const quiz=playQuiz(this,r,u,cmd,arg,now,fail);if(quiz!==null)return answer(quiz);
     const mini=playMiniGame(this,r,u,cmd,arg,now,fail);if(mini!==null)return answer(mini);
+    // 버프가 지금 유효한지: 일시정지 중이 아니고 만료 시각이 아직 남아 있음
     const active=id=>u.buffPaused?.[id]===undefined&&(u.buffs[id]||0)>now;
+    // !애청지수 · !내정보 (누구나): 내 EXP·PT·복권·레벨·애청지수·출석 연속
     if(cmd==='애청지수')return answer(u.name+'님 라디오메이트 애청지수 '+affinityScore(u)+'점\n최근 집계 상승분 +'+(u.affinityLastNotifiedGain||0)+'점\n청취 '+Math.floor((u.listeningMs||0)/60000)+'분 · 채팅 기여 '+(u.chatAffinityPoints||0)+'점\n자체 지수이며 스푼 공식 애청온도와 별개입니다.');
     if(cmd==='내정보')return answer(`${u.name} · Lv.${Math.floor(u.exp/s.levelStep)+1}\n${n(u.exp)} EXP / ${n(u.pt)} PT / 복권 ${n(u.tickets)}장\n${temperatureSummary(u)}\n자체 애청지수 ${affinityScore(u)}점 · 청취 ${Math.floor((u.listeningMs||0)/60000)}분 · 채팅 ${u.chatAffinityPoints||0}점\n출석 연속 ${attendanceStreak(u,now)}일 (최고 ${u.attendBest||0}일)\n다음 레벨까지 ${n(s.levelStep-u.exp%s.levelStep)} EXP`);
+    // !출석 (누구나, 하루 1회·한국 시간 기준): 복권 20장 지급. 어제 이어서 출석하면 연속일수 +1, 하루 빠지면 1부터. 최고 기록은 attendBest.
     if(cmd==='출석'){
       if(!s.attendance)fail('출석 기능이 꺼져 있습니다.');if(u.attendance===dates(now).day)fail(`오늘은 이미 출석했습니다. (연속 ${attendanceStreak(u,now)}일)`);
       if(!Number.isSafeInteger(u.tickets+20))fail('복권 보유량이 정확히 처리 가능한 정수 범위를 초과합니다.');
       const streak=attendanceStreak(u,now)>0?Math.min(99999,Math.max(1,u.attendStreak||0)+1):1;u.attendStreak=streak;u.attendBest=Math.max(u.attendBest||0,streak);
       u.attendance=dates(now).day;u.tickets+=20;u.ticketRevision=(u.ticketRevision||0)+1;this.store.log(r.id,u.id,'attendance',{tickets:20,streak},now);return answer(`${u.name}님 출석! 복권 20장 지급 · 연속 ${streak}일${attendanceMilestone(streak)}`);
     }
+    // ── 복권 ── !복권 자동 · !복권 3 6 9 (누구나). 1~9 중 중복 없는 3개를 고르고 당첨 숫자 3개와 비교합니다.
+    //   일치 3개=1등(EXP+PT) · 2개=2등(EXP) · 1개=3등(PT) · 0개=꽝. 보상은 설정(lottery*)에서 바꿈. 복권 1장당 1회 추첨.
     if(cmd==='복권'){
       const auto=bits.length===1&&bits[0]==='자동';
       if(!auto&&(bits.length!==3||bits.some(x=>!/^\d$/.test(x)||x==='0')||new Set(bits).size!==3))fail('사용법: !복권 자동 또는 !복권 3 6 9 (1~9 중 중복 없는 숫자 3개)');
       if(u.tickets<1)fail('복권이 부족합니다.');
+      // '!복권 자동' 을 복권 2장 이상 가진 사람이 치면 가진 장수 전부를 한 번에 추첨해 합산 결과를 알려 줍니다.
       if(auto&&u.tickets>1){
         const used=u.tickets;if(!Number.isSafeInteger(used))fail('복권 보유 수량을 확인해주세요.');
         // 몇 장이든 바로 추첨합니다: 1,000장까지는 한 장씩, 그 이상은 합산 방식(0.1ms 안팎, 같은 확률 분포).
@@ -1506,20 +1778,27 @@ ${top===0?'참여한 사람이 없어요.':winners.length>1?`동점: ${winners.m
       this.store.log(r.id,u.id,'lottery',{draw,input:selected.map(String),auto,matches,rank:LOTTERY_RANKS[matches],exp,pt,used:1,remaining:u.tickets},now);
       return answer(`${auto?`자동 선택 ${selected.join(' ')} · `:''}당첨 숫자 ${draw.join(' ')} · ${matches}개 일치 · ${matches?`${LOTTERY_RANKS[matches]}! ${prizeText(exp,pt)}`:'꽝'}${auto?` · 1장 사용 · 남은 복권 ${n(u.tickets)}장`:''}`);
     }
+    // ── 낚시 (누구나, 낚시가 켜져 있을 때) ── !낚시: EXP는 항상 지급(하루 한도 LIMIT.exp), 꽝이 아니면 물고기를 뽑아 PT 지급(credit)
+    //   버프: 'EXP 2배' · '희귀 확률 UP' / 설정: miss(꽝 %) · fishingLuck(행운 보너스) · payout(random/fixed) · goldenPolicy(황금주사위 처리)
     if(cmd==='낚시'){
       if(arg)fail('사용법: !낚시');
       // 결과 맨 앞에 붙일 '누가 잡았는지' 표시입니다. (설정 fishingWho: 닉네임+고유 ID / 닉네임 / 고유 ID / 표시 안 함)
       const fishWho=whoLabel(u,s.fishingWho);
+      // 이번 낚시 EXP: 하루 한도의 남은 만큼까지만, 'EXP 2배' 버프가 있으면 2배. 꽝이어도 EXP는 받습니다.
       const exp=Math.min(LIMIT.exp-u.daily.fishExp,s.expPerCast*(active('exp')?2:1));
       if(!Number.isSafeInteger(u.exp+exp))fail('경험치가 정확히 처리 가능한 정수 범위를 초과합니다.');
       u.exp+=exp;u.daily.fishExp+=exp;
+      // 꽝 판정: miss(%)를 만분율로 바꿔 비교합니다. (예: 5% → 1~10000 중 500 이하면 꽝)
       if(this.int(1,10000)<=s.miss*100){this.store.log(r.id,u.id,'fishing-miss',{exp},now);return answer(`${fishWho?fishWho+' · ':''}이번엔 꽝! +${exp} EXP`);}
       let list=s.fish;
+      // '희귀 확률 UP' 버프: 70% 확률로 희귀(등급 2) 이상 물고기만, 30%는 그 미만만 후보로 놓고 뽑습니다.
       if(active('rare')){const rare=this.int(1,100)<=70;list=list.filter(f=>(f.rarity>=2)===rare);}
       // 행운 보너스: 고급 이상 물고기(황금주사위 제외)의 가중치를 (1 + 행운%)배로 늘려서 뽑습니다.
       const luck=1+s.fishingLuck/100,odds=luck===1?list:list.map(x=>x.rarity>=1&&!x.golden?{...x,weight:x.weight*luck}:x);
       const f=this.weighted(odds),size=this.int(f.minSize,f.maxSize),base=s.payout==='fixed'?f.minPt:this.int(f.minPt,f.maxPt);
       const key=`${f.id}:${f.rarity}`;u.book[key]??={name:f.name,rarity:f.rarity,count:0};u.book[key].count++;
+      // 황금주사위: 기본 PT × 주사위(1~6). goldenPolicy → pending=지급 보류(r.special 에 기록만) / fishing=낚시 PT 한도에 포함 / special='golden' 출처로 지급(낚시 한도 제외)
+      // 하루 낚시 PT 한도에 이미 도달한 상태에서 전설 물고기를 잡으면 지급하지 않고 '특별 보상 대기(special)'로 기록합니다.
       let die=0,wanted=base,source='fish',paid=0,held=false;
       if(f.golden){die=this.int(1,6);wanted=base*die;if(s.goldenPolicy==='pending')held=true;else if(s.goldenPolicy==='special')source='golden';}
       if(held)r.special.push({id:randomUUID(),user:u.id,name:u.name,fish:f.name,day:dates(now).day,time:now,base,die,amount:wanted,status:'policy-pending'});
@@ -1528,24 +1807,31 @@ ${top===0?'참여한 사람이 없어요.':winners.length>1?`동점: ${winners.m
       this.store.log(r.id,u.id,'fishing',{fish:f.name,rarity:f.rarity,size,exp,base,die,paid,held},now);
       return answer(`🎣 ${fishWho?fishWho+' · ':''}${f.name} (${RARITIES[f.rarity]}) ${size}cm\n+${exp} EXP · ${held?`🎲 ${base} × ${die} = ${wanted} PT (정책 미정·보류)`:`${die?`🎲 ${n(base)} × ${die} · `:''}+${n(paid)} PT`}`);
     }
+    // ── 홀짝 (누구나, 홀짝이 켜져 있을 때) ── 예: !홀 20000 · !짝 5000 · !홀짝 홀 1000
+    // 베팅 PT를 먼저 차감하고, 맞히면 원금 반환 + 같은 금액 이익(이익은 하루 홀짝 한도 LIMIT.odd 적용). 기본 확률 50%, '홀 확률 UP' 버프는 홀 65%.
     if(['홀','짝','홀짝'].includes(cmd)){
       let side=cmd,stakeText=arg;if(cmd==='홀짝'){[side,stakeText]=bits;}
       if(!['홀','짝'].includes(side))fail('사용법: !홀 20000 또는 !짝 20000');
       const stake=positive(stakeText,s.betMax);if(stake<s.betMin)fail(`최소 ${n(s.betMin)} PT부터 가능합니다.`);
       if(u.pt<stake)fail('보유 PT가 부족합니다.');
+      // 이겼을 때 받을 이익이 하루 한도를 넘지 않도록, 남은 한도보다 큰 금액은 처음부터 베팅을 막습니다.
       if(stake>Math.min(LIMIT.odd-u.daily.oddPt,LIMIT.total-u.daily.totalPt))fail('남은 일일 당첨 이익 한도보다 큰 금액은 걸 수 없습니다.');
       u.pt-=stake;const rolled=this.int(1,100)<= (active('odd')?65:50)?'홀':'짝',win=rolled===side;
       if(win){u.pt+=stake;this.credit(r,u,stake,'odd');}
       this.store.log(r.id,u.id,'odd-even',{stake,side,rolled,win},now);return answer(`${rolled}! ${win?`성공 · 원금 포함 ${n(stake*2)} PT 반환`:`실패 · ${n(stake)} PT 차감`} / 잔액 ${n(u.pt)} PT`);
     }
+    // !낚시정보 (누구나): 오늘 낚시 EXP·PT와 전체 PT 획득량(한도 대비)  /  !도감 (누구나): 잡은 물고기 목록
     if(cmd==='낚시정보')return answer(`오늘 낚시 ${n(u.daily.fishExp)}/200,000 EXP · ${n(u.daily.fishPt)}/200,000 PT\n전체 획득 ${n(u.daily.totalPt)}/1,000,000 PT`);
     if(cmd==='도감')return answer(chatPage('도감',Object.values(u.book).map(b=>`${b.name} ×${b.count}`),arg,cmd,'아직 잡은 물고기가 없습니다.'));
+    // ── 룰렛 (누구나, 설정에서 켠 경우) ── !룰렛: 가중치 추첨. 당첨은 킵(보관함)에 등록, 꽝은 사용내역에만 기록. (꺼진 방의 !룰렛 = 메뉴판 보기)
     if(cmd==='룰렛'){
       if(arg)fail('사용법: !룰렛');
       if(!s.roulette)fail('룰렛이 꺼져 있습니다. DJ가 보상과 확률을 설정한 뒤 켜 주세요.');
       const {name,reward}=this.spinRoulette(r,u,now);
       return answer(reward.miss?`${u.name}님 룰렛 결과: ${name} · 보유 킵에는 추가되지 않으며 사용내역에 기록했습니다.`:`${u.name}님 룰렛 당첨: ${name} · 킵에 자동 등록했습니다.`);
     }
+    // ── 킵(룰렛 당첨 보상 보관함) ── 누구나: !킵 · !킵 사용 번호|이름 · !킵 완료(사용 내역) · !킵 취소(되돌리기: 본인 사용분, DJ는 모두)
+    // 매월 말일(한국 시간) 지나면 보유 킵과 내역이 모두 초기화됩니다(resetKeeps).
     if(cmd==='킵'){
       if(bits[0]==='취소'){
         const selector=keepName(bits.slice(1).join(' '));
@@ -1575,8 +1861,11 @@ ${top===0?'참여한 사람이 없어요.':winners.length>1?`동점: ${winners.m
       const expiry='유효: '+keepExpiryLabel(now)+' · 말일이 지나면 보유 킵과 사용 내역 모두 초기화';
       return answer(chatPage('보유 킵',u.keeps.length?[expiry,...groupKeeps(u.keeps).map((k,i)=>`${i+1}. ${k.name} ×${k.count}`)]:[],arg,cmd,`${expiry}\n보관 중인 킵이 없습니다.`));
     }
+    // !가방(내 아이템 개수) · !버프(남은 시간) (누구나)
     if(cmd==='가방')return answer(s.items.map((i,index)=>`${index+1}. ${i.name} ×${u.bag[i.id]||0}`).join('\n'));
     if(cmd==='버프')return answer(s.items.filter(i=>(u.buffs[i.id]||0)>now).map(i=>`${i.name}: ${Math.ceil((u.buffs[i.id]-now)/60000)}분 남음${u.buffPaused?.[i.id]!==undefined?' (일시정지)':''}`).join('\n')||'적용 중인 효과가 없습니다.');
+    // ── 아이템 상점 (누구나) ── !아이템 구매 번호|이름 (= !구매) · !아이템 사용 번호 → 20분 버프(같은 효과는 시간 연장) · 목록은 !아이템 상점
+    // 번호나 이름(일부만 써도 한 개로 정해지면 OK)으로 고릅니다. 구매는 PT 차감+재고 감소, 사용은 가방에서 1개 소모.
     if(cmd==='아이템'){
       const action=bits[0],selector=keepName(bits.slice(1).join(' '));
       // 상점에 보이는 번호(1, 2, 3)나 아이템 이름으로 고릅니다. 이름은 띄어쓰기·대소문자를 무시하고, 한 개만 맞으면 일부만 써도 됩니다(예: !구매 희귀).
@@ -1597,6 +1886,7 @@ ${top===0?'참여한 사람이 없어요.':winners.length>1?`동점: ${winners.m
       }
       fail('사용법: !아이템 구매 번호 / !아이템 사용 번호');
     }
+    // ── 신청곡 취소 (누구나, 본인 곡만) ── !신청취소 (내 마지막 곡) · !신청취소 대기열번호. 재생 중인 곡은 취소 불가.
     if(cmd==='신청취소'||cmd==='신청곡취소'){
       let index;
       if(!arg){index=r.songs.findLastIndex(x=>x.user===u.id);}
@@ -1605,6 +1895,8 @@ ${top===0?'참여한 사람이 없어요.':winners.length>1?`동점: ${winners.m
       if(song.user!==u.id)fail('본인이 신청한 대기곡만 취소할 수 있습니다.');
       touchQueue(r);r.songs.splice(index,1);if(r.songSelection?.id===song.id)delete r.songSelection;this.store.log(r.id,u.id,'song-cancel',{songId:song.id,title:song.title},now);return answer('신청 취소: '+song.title);
     }
+    // ── 신청곡 접수 (누구나) ── !신청곡 가수 - 제목 / YouTube·멜론·스포티파이·애플뮤직 링크
+    // 제한: 접수가 열려 있어야 함 · 연속 신청 최대 2곡 · 1인 대기 한도(requestMax) · 중복곡 금지(duplicateSongs 설정으로 허용 가능) · 제목 150자
     if(cmd==='신청곡'){
 
       if(!s.requests)fail('신청곡 접수가 닫혀 있습니다.');
@@ -1619,8 +1911,12 @@ ${top===0?'참여한 사람이 없어요.':winners.length>1?`동점: ${winners.m
       const recentNote=recentPlayNote(r.songHistory,song,now);
       r.streak=r.lastRequester===u.id?r.streak+1:1;r.lastRequester=u.id;touchQueue(r);r.songs.push({id:randomUUID(),user:u.id,name:u.name,...song});if(r.report)r.report.requests++;return answer(`신청 완료: ${song.title.slice(0,65)} · 대기 ${r.songs.length}번째.${recentNote} 열린 재생 기기의 자동재생 설정에 따라 순서대로 재생됩니다.${song.videoId?' https://youtu.be/'+song.videoId:''}`);
     }
+    // 어느 명령에도 해당하지 않으면 아무 말도 하지 않습니다.
     return {text:null};
   }
+  // ── 좋아요 인사 · 청취자 찾기 · 방문 기록 ──
+  // 무료 하트(FREE 후원 이벤트)에 감사 인사를 만듭니다. 조건: 설정이 켜짐 · 조용 모드 아님 · 같은 사람은 10분에 한 번 · 응답 간격 준수.
+  // commit=false 면 문구만 만들고 기록하지 않습니다(실제로 보낸 뒤 recordLike 로 확정하려는 용도).
   likeGreeting(roomId,event,{commit=true}={}){
     const now=this.now(),r=this.store.load(roomId),s=r?.settings,user=event.user;
     if(!r||!s.likeGreetingEnabled||s.quiet||!event.id||!user?.id||event.type!=='FREE'||event.combo!==null||!Number.isFinite(event.totalAmount)||event.totalAmount<=0)return {text:null};
@@ -1631,6 +1927,7 @@ ${top===0?'참여한 사람이 없어요.':winners.length>1?`동점: ${winners.m
     const result={text:s.likeGreeting.replaceAll('{name}',user.nickname||'청취자').replaceAll('{amount}',String(event.totalAmount)),receipt:{id:eventId,user:user.id,time:now}};
     if(commit)this.recordLike(roomId,result.receipt);return result;
   }
+  // 좋아요 인사를 보냈다고 기록합니다(같은 사람 10분 제한·중복 방지·lastResponse 갱신).
   recordLike(roomId,receipt){
     this.store.transaction(roomId,r=>{if(this.store.db.prepare('SELECT 1 FROM events WHERE room=? AND id=?').get(roomId,receipt.id))return;
       r.likeGreetings??={};Object.defineProperty(r.likeGreetings,receipt.user,{value:receipt.time,enumerable:true,writable:true,configurable:true});r.lastResponse=receipt.time;
@@ -1638,6 +1935,7 @@ ${top===0?'참여한 사람이 없어요.':winners.length>1?`동점: ${winners.m
       this.store.log(roomId,receipt.user,'like-greeting',{},receipt.time);
     });
   }
+  // 닉네임·@스푼ID·고유 ID 문구로 청취자를 찾아 고유 ID를 돌려줍니다. 못 찾으면 최근에 본 청취자(seen)에서 한 번 더 찾고, 그래도 없으면 안내 오류.
   target(r,target){
     try{return resolveTarget(r.users,target,{identityKey:this.identityKey,room:r.id});}
     catch(error){
@@ -1646,6 +1944,7 @@ ${top===0?'참여한 사람이 없어요.':winners.length>1?`동점: ${winners.m
       fail(error.message);
     }
   }
+  // (바로 위 target 의 보조 단계)
   // 최근에 채팅·후원한 청취자 중에서 찾습니다. 한 명으로 정해지면 프로필을 만들어 그 고유 ID를 돌려주고, 아니면 null입니다.
   seenTarget(r,target){
     const pool=Object.entries(r.seen||{}).filter(([id])=>!r.users[id]).map(([id,seen])=>({id,name:seen.name,...(seen.tag?{accountAlias:seen.tag}:{})}));
@@ -1660,6 +1959,8 @@ ${top===0?'참여한 사람이 없어요.':winners.length>1?`동점: ${winners.m
       return null;
     }
   }
+  // (참고) 아래 4줄 주석은 noteSeen·birthdayGreeting·visit 세 메서드의 설명이 한데 모여 있습니다.
+  //  · noteSeen(맨 아래 메서드) = 첫 두 줄 / birthdayGreeting = 세 번째 줄 / visit = 네 번째 줄
   // 채팅·후원으로 본 청취자의 고유 ID와 닉네임을 기억합니다. (프로필이 없어도 !복권지급 닉네임 으로 지급할 수 있도록)
   // 같은 사람은 10분에 한 번만 기록하고, 방당 최근 300명까지만 보관하며, 방 주인(DJ) 본인은 제외합니다.
   // 오늘 생일인 청취자가 오늘 처음 채팅·입장하면 축하 문구를 돌려줍니다. (방송 중 · 조용 모드·봇 끄기가 아닐 때만, 하루 한 번)
@@ -1668,11 +1969,13 @@ ${top===0?'참여한 사람이 없어요.':winners.length>1?`동점: ${winners.m
     if(!user?.id||String(user.id)===String(roomId)||!this.store.load(roomId))return '';
     return this.store.transaction(roomId,r=>{const info=recordVisit(r,user,now);return greet?welcomeText(r.settings,info,user.nickname||'청취자'):'';});
   }
+  // 오늘 생일인 사람이 처음 채팅·입장하면 축하 문구를 돌려줍니다(방송 중·조용 모드·봇 꺼짐이 아닐 때, 하루 한 번).
   birthdayGreeting(roomId,user,now=this.now()){
     const room=this.store.load(roomId);
     if(!user?.id||!room?.live||room.settings.quiet||room.settings.botOff||String(user.id)===String(roomId)||!room.birthdays?.[String(user.id)])return null;
     return this.store.transaction(roomId,r=>birthdayGreeting(r,user,now));
   }
+  // 채팅·후원으로 본 청취자를 r.seen 에 기록합니다(10분에 한 번·최근 300명). 프로필이 있는 사람은 @스푼ID(accountAlias)도 자동 연결합니다.
   noteSeen(roomId,user,now=this.now()){
     const id=user?.id,name=String(user?.nickname||'').trim().slice(0,40),tag=userTag(user);
     if(id===undefined||id===null||String(id)===''||!name||String(id)===String(roomId))return;
@@ -1692,6 +1995,7 @@ ${top===0?'참여한 사람이 없어요.':winners.length>1?`동점: ${winners.m
       if(ids.length>300)for(const old of ids.sort((a,b)=>r.seen[a].at-r.seen[b].at).slice(0,ids.length-300))delete r.seen[old];
     });
   }
+  // ── 후원 처리 ──
   // 후원 알림 한 건을 처리합니다. 실제 방송(spoon.mjs)과 로컬 테스트의 '모의 후원'이 같은 코드를 써서, 모의 시험이 실제 동작과 같도록 합니다.
   // 순서: 후원 대결 합산 → 감사 인사(메뉴판 문구가 있으면 그 문구) → 후원 레벨·후원자 복권 보상 → 큰 후원 전체 복권.
   // 채팅으로 보낼 메시지 목록([{key,text}])을 돌려줍니다. key는 같은 후원이 다시 들어와도 한 번만 보내기 위한 구별값입니다.
@@ -1760,6 +2064,7 @@ ${top===0?'참여한 사람이 없어요.':winners.length>1?`동점: ${winners.m
     const head=`${result.name}님 ${n(amount)}스푼 후원! +${n(exp)} EXP`;
     return {text:result.levelAfter>result.levelBefore?`🆙 ${head} · Lv.${result.levelBefore} → Lv.${result.levelAfter} 레벨 업!`:`✨ ${head} · Lv.${result.levelAfter} (다음 레벨까지 ${n(result.toNext)} EXP)`,exp,levelBefore:result.levelBefore,levelAfter:result.levelAfter};
   }
+  // ── 응답 대기열 ──
   // 방송 채팅 답장 대기열에 보내지 못한 메시지가 이미 8개 이상 쌓였는지 확인합니다.
   // 스푼 채팅의 명령은 '응답 간격(기본 3초)' 안에 들어와도 버리지 않고 대기열에 쌓아 간격을 지키며 차례로 보내는데,
   // 한꺼번에 몰려 너무 많이 밀리면(8개 이상) 새 명령은 잠시 무시해 도배를 막습니다.
@@ -1767,6 +2072,7 @@ ${top===0?'참여한 사람이 없어요.':winners.length>1?`동점: ${winners.m
     // 1분이 넘은 오래된 항목은 세지 않습니다. (보내다 멈춘 항목 때문에 새 명령이 계속 막히는 일을 방지)
     return this.store.db.prepare("SELECT COUNT(*) n FROM outbox WHERE room=? AND status IN ('pending','sending') AND created>?").get(roomId,this.now()-60000).n>=8;
   }
+  // ── (아래 DJ 랭킹·방송 시간·초이스·대결은 command() 가 호출하는 보조 메서드들입니다) ──
   // ── DJ 랭킹 · 넥스트초이스 등급 ──
   // 이 방송 DJ의 일라디(일간)·월라디(월간) 순위와 넥스트초이스 등급을 한 번에 보여 줍니다. (방마다 따로 저장되므로 그 DJ 것만 나옵니다)
   // 등급은 월라디 순위로 자동 계산합니다: 1~10위 Top Choice · 11~110위 Star Choice · 111~410위 Normal Choice · 411위 이후는 선정권 밖.
@@ -2086,6 +2392,7 @@ ${top===0?'참여한 사람이 없어요.':winners.length>1?`동점: ${winners.m
     open.participants[id]={name:u.name,joinedAt:now,total:0,lastAt:0};
     return answer(`⚔️ ${short(u.name)}님 대결 참가! (참가 ${n(Object.keys(open.participants).length)}명) 지금부터 DJ에게 후원한 스푼이 합산돼요 · 남은 ${left(open)}`);
   }
+  // ── 후원 보상 (후원자 복권 · 전체 복권) ──
   // 한 번에 기준 스푼(기본 10) 이상 후원한 '후원자 본인'에게 복권을 지급합니다. (설정에서 켠 경우에만 동작합니다.)
   // event: { id: 후원을 구별하는 값, amount: 후원 스푼 수, user: 후원자 { id, nickname } }
   // 같은 후원 알림이 다시 들어와도 한 번만 지급하고, 지급했을 때만 안내 문구를 돌려줍니다.
@@ -2172,9 +2479,13 @@ ${top===0?'참여한 사람이 없어요.':winners.length>1?`동점: ${winners.m
     return users.length;
   }
 }
+// ═══ 5. 모듈 바닥 도우미 ═══
 // 전체 지급 때 한 사람에게 줄 수 있는 복권 수의 상한입니다. (한 번에 너무 많이 주는 실수를 막습니다.)
 const ALL_TICKET_GRANT_MAX=1000;
+// RuleError: '사용자에게 보여 줄 안내용' 오류. handle()이 이것만 잡아 안내 문구로 응답하고 변경을 되돌립니다.
+// 다른 종류의 오류(진짜 버그)는 잡지 않고 위로 전파되어 트랜잭션이 취소됩니다.
 class RuleError extends Error {}
+// 규칙 위반을 알립니다: fail('사용법: …') → handle()이 잡아서 그 문구를 채팅 답변으로 사용
 function fail(message){throw new RuleError(message);}
 // 도우미 함수가 던진 안내 오류(잘못된 입력·개수 초과)를 채팅 답변으로 돌려줍니다.
 function rule(fn){try{return fn();}catch(error){fail(error.message);}}
@@ -2194,5 +2505,6 @@ function prizeText(exp,pt){
   if(pt>0)parts.push(`+${n(pt)} PT`);
   return parts.join(' ')||'보상 없음';
 }
+// 양의 정수 입력 검사(예: 베팅 금액). 숫자가 아니거나 max 초과면 안내 오류를 던지고, 통과하면 숫자로 돌려줍니다.
 function positive(text,max){if(!/^[1-9]\d*$/.test(String(text)))fail('양의 정수를 입력해주세요.');const v=Number(text);if(!Number.isSafeInteger(v)||v>max)fail(`최대 ${n(max)}까지 가능합니다.`);return v;}
 
