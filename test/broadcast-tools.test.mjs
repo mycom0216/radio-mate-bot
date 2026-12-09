@@ -232,6 +232,7 @@ test('!추천곡: 최근 재생한 곡 중에서 하나를 골라 줍니다', ()
   assert.equal(f.say('!추천곡'), '🎵 오늘의 추천곡: 좋은 날', '중복·빈 제목 제외 후 마지막 곡');
 });
 
+import { luckScore, COFFEES } from '../broadcast-tools.mjs';
 import { kstDateLabel, daysToNewYear, nicknameToday, COMFORTS } from '../broadcast-tools.mjs';
 import { luckyToday, tarotToday, kstClock, LUCKY_COLORS, LUCKY_ITEMS, TAROT } from '../broadcast-tools.mjs';
 
@@ -276,4 +277,26 @@ test('!별명·!위로: 별명은 사람·날짜별로 고정, 위로는 목록�
   assert.match(a, /^🏷️ 하늘님의 오늘 별명: \S+ \S+$/);
   assert.equal(f.say('!별명'), a);
   assert.equal(f.say('!위로'), `🤍 ${COMFORTS[0]}`);
+});
+
+test('!연애운·!금전운·!건강운: 사람·날짜·종류별 고정 점수(1~100)', () => {
+  const s = luckScore('u1', '2026-12-09', '연애운');
+  assert.deepEqual(luckScore('u1', '2026-12-09', '연애운'), s);
+  assert.ok(s.score >= 1 && s.score <= 100 && s.note);
+  assert.equal(luckScore('u', 'd', 'k').note === '' , false);
+  const f = setup();
+  for (const [cmd, icon] of [['연애운', '💘'], ['금전운', '💰'], ['건강운', '💪']]) {
+    const a = f.say('!' + cmd);
+    assert.match(a, new RegExp(`^${icon} 하늘님의 오늘 ${cmd}: \\d+점 — .+`));
+    assert.equal(f.say('!' + cmd), a);
+  }
+});
+
+test('!박수·!커피: 박수는 하루 누적, 다음 날 새로 시작 / 커피는 목록에서 하나', () => {
+  const f = setup();
+  assert.match(f.say('!박수'), /오늘 박수 1번/);
+  assert.match(f.say('!박수', 'u2', '바다'), /^👏 바다님이 박수! 오늘 박수 2번/);
+  f.advance(24 * 3600000);
+  assert.match(f.say('!박수'), /오늘 박수 1번/);
+  assert.equal(f.say('!커피'), `☕ 하늘님께 오늘의 한 잔: ${COFFEES[0]}`);
 });

@@ -145,3 +145,13 @@ export const NICK_ADJ=['졸린','씩씩한','배고픈','반짝이는','느긋�
 export const NICK_NOUN=['고양이','토끼','다람쥐','펭귄','곰돌이','강아지','여우','햄스터','수달','부엉이'];
 export function nicknameToday(userId,day){return `${pick(`${userId}|${day}`,NICK_ADJ,'adj')} ${pick(`${userId}|${day}`,NICK_NOUN,'noun')}`;}
 export const COMFORTS=['오늘도 여기까지 온 것만으로 충분히 잘한 거예요.','힘들면 잠깐 쉬어가도 괜찮아요. 천천히 가도 돼요.','당신 이야기를 들어 주는 사람이 여기 있어요.','따뜻한 물 한 잔 마시고 숨을 크게 쉬어 봐요.','내일은 오늘보다 조금 더 가벼울 거예요.','잘하고 있어요. 스스로를 조금만 더 칭찬해 줘요.'];
+
+// ── 연애운 · 금전운 · 건강운 · 박수 · 커피 ──
+export const LUCK_KINDS={연애운:'💘',금전운:'💰',건강운:'💪'};
+// 사람·날짜·종류가 같으면 하루 동안 같은 점수(1~100)와 한마디가 나옵니다. (재미용)
+export function luckScore(userId,day,kind){
+  const score=createHash('sha256').update(`${userId}|${day}|${kind}`).digest().readUInt32BE(0)%100+1;
+  const note=score>=80?'아주 좋아요!':score>=60?'꽤 좋아요.':score>=40?'무난한 하루예요.':score>=20?'조금 조심해 봐요.':'오늘은 쉬어가요.';
+  return {score,note};
+}
+export const COFFEES=['아이스 아메리카노','따뜻한 라떼','카푸치노','바닐라 라떼','카라멜 마키아토','콜드브루','에스프레소','밀크티','녹차 라떼','유자차'];
