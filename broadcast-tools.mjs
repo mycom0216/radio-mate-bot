@@ -62,3 +62,23 @@ export function parseRange(input){
 }
 export const GOODNIGHTS=['오늘도 수고했어요. 좋은 꿈 꿔요 🌙','푹 자고 내일 또 만나요 😴','따뜻한 이불 덮고 편히 쉬어요 🛌','오늘 하루도 고생 많았어요. 잘 자요 ⭐','꿈속에서도 라디오 들어 줄 거죠? 잘 자요 💤'];
 export const QUOTES=['천 리 길도 한 걸음부터예요.','오늘 할 수 있는 일을 내일로 미루지 말아요.','실패는 성공의 어머니라고 하잖아요.','웃는 얼굴에 복이 와요.','시작이 반이에요.','늦었다고 생각할 때가 가장 빠를 때예요.','작은 습관이 큰 변화를 만들어요.','쉬어 가도 괜찮아요. 멈추는 게 아니니까요.','오늘의 나는 어제의 나보다 한 뼘 더 자랐어요.','좋은 말 한마디가 천 냥 빚도 갚아요.','비 온 뒤에 땅이 굳어요.','포기하지 않으면 길이 보여요.','지금 이 순간이 가장 소중한 시간이에요.','모든 큰 나무도 작은 씨앗에서 시작했어요.','노력은 배신하지 않아요.','행복은 멀리 있지 않아요. 지금 듣는 노래 속에도 있어요.','힘들 땐 잠깐 하늘을 올려다봐요.','오늘 하루도 잘 버틴 당신, 정말 멋져요.','걱정의 대부분은 일어나지 않아요.','좋아하는 노래 한 곡이 하루를 바꿔요.'];
+
+// ── 신청곡 기록 통계(!인기곡 · !신청왕)와 청취자 인사(!하이파이브 · !축하) ──
+// songHistory: 최근 재생을 마친 곡들([{title,user,name,...}], 최대 100곡)
+const songKey=s=>String(s?.title||'').toLowerCase().replace(/\s+/gu,'');
+export function popularSongs(history,limit=5){
+  const map=new Map();
+  for(const s of history||[]){const key=songKey(s);if(!key)continue;const e=map.get(key)??{title:String(s.title).trim(),count:0};e.count++;map.set(key,e);}
+  return [...map.values()].sort((a,b)=>b.count-a.count||a.title.localeCompare(b.title)).slice(0,limit);
+}
+export function topRequesters(history,limit=3){
+  const map=new Map();
+  for(const s of history||[]){const id=String(s?.user??'');if(!id||!songKey(s))continue;const e=map.get(id)??{name:String(s.name||'청취자'),count:0};e.count++;map.set(id,e);}
+  return [...map.values()].sort((a,b)=>b.count-a.count||a.name.localeCompare(b.name)).slice(0,limit);
+}
+// '@바다님' · '바다' → '바다' (2~20자, 줄바꿈 없음)
+export function cleanTarget(input){
+  const name=String(input||'').trim().replace(/^@+/u,'').replace(/님$/u,'').trim();
+  if(!name||[...name].length>20||/[\r\n]/u.test(name))throw Error('누구에게 보낼지 닉네임을 적어 주세요. 예: !하이파이브 바다');
+  return name;
+}

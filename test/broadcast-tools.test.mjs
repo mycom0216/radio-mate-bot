@@ -160,3 +160,36 @@ test('!굿나잇·!잘자·!명언: 준비된 문구 중에서 골라 줍니다'
   assert.equal(setup((a, b) => b).say('!명언'), `💬 ${QUOTES.at(-1)}`);
   assert.ok(QUOTES.length >= 20 && new Set(QUOTES).size === QUOTES.length);
 });
+
+import { popularSongs, topRequesters, cleanTarget } from '../broadcast-tools.mjs';
+
+test('!인기곡·!신청왕: 최근 재생 기록으로 순위를 만듭니다', () => {
+  const hist = [
+    { title: '좋은 날', user: 'a', name: '하늘' }, { title: '좋은날', user: 'b', name: '바다' }, { title: '좋은 날', user: 'a', name: '하늘' },
+    { title: '밤편지', user: 'a', name: '하늘' }, { title: '봄날', user: 'c', name: '구름' }, { title: '', user: 'z', name: '무명' },
+  ];
+  assert.deepEqual(popularSongs(hist).map(x => [x.title, x.count]), [['좋은 날', 3], ['밤편지', 1], ['봄날', 1]], '띄어쓰기·대소문자 무시, 빈 제목 제외');
+  assert.equal(popularSongs(hist, 2).length, 2);
+  assert.deepEqual(topRequesters(hist).map(x => [x.name, x.count]), [['하늘', 3], ['구름', 1], ['바다', 1]]);
+  assert.deepEqual(popularSongs([]), []);
+  const f = setup();
+  assert.match(f.say('!인기곡'), /아직 재생을 마친 곡이 없어요/);
+  f.store.transaction('a', r => { r.songHistory = hist; });
+  assert.match(f.say('!인기곡'), /🔥 인기 신청곡 TOP 3: 1\. 좋은 날 ×3 · 2\. 밤편지 · 3\. 봄날 \(최근 6곡 기준\)/);
+  assert.match(f.say('!신청왕'), /🎤 신청왕: 🥇 하늘 3곡 · 🥈 구름 1곡 · 🥉 바다 1곡/);
+});
+
+test('!하이파이브·!축하: 이름만 불러 주고, 자기 자신·빈 이름·긴 말은 거절', () => {
+  assert.equal(cleanTarget('@바다님'), '바다');
+  assert.throws(() => cleanTarget(''), /닉네임/);
+  assert.throws(() => cleanTarget('가'.repeat(21)), /닉네임/);
+  const f = setup();
+  assert.equal(f.say('!하이파이브 바다'), '🙌 하늘님과 바다님이 하이파이브! 짝~');
+  assert.equal(f.say('!하이파이브 @구름님'), '🙌 하늘님과 구름님이 하이파이브! 짝~');
+  assert.match(f.say('!하이파이브 하늘'), /혼자서는 하이파이브가 어려워요/);
+  assert.match(f.say('!하이파이브'), /닉네임을 적어/);
+  assert.equal(f.say('!축하 바다 생일 축하해요'), '🎉 하늘님이 바다님을 축하해요! "생일 축하해요" 다 같이 짝짝짝!');
+  assert.equal(f.say('!축하 바다'), '🎉 하늘님이 바다님을 축하해요! 다 같이 짝짝짝!');
+  assert.match(f.say('!축하 하늘'), /스스로를 축하/);
+  assert.match(f.say('!축하 바다 ' + '가'.repeat(41)), /40자/);
+});
