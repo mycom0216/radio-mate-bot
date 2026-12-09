@@ -6,6 +6,7 @@
 //   반말         : "저장했어요~ 🌸" -> "저장했어~ 🌸",  "신청곡이에요" -> "신청곡이야",  "하세요" -> "해",  "저는" -> "나는"
 //   반항         : 반말 + 퉁명스러운(살짝 삐친) 추임새.  "흥, 저장했어. 이 정도는 껌이거든?"  — 욕설·비하는 쓰지 않는 "귀여운 반항"입니다.
 //   섞기         : 문장마다 "존댓말하다가 가끔 반말이 튀어나오게". 문장 해시로 정해서 같은 문장은 항상 같은 결과(약 35%가 반말).
+//   친해지기     : 처음엔 존댓말, 시간이 지날수록 점점 반말이 늘어남(60분에 걸쳐 0% → 70%). "친해지면 말을 놓는" 느낌. 고른 시각(speechSince)부터 셉니다.
 //
 // 적용 위치: outbox.mjs 가 귀여운 말투(cute-tone.mjs)를 입힌 "다음에" styleText() 를 한 번 더 부릅니다.
 //   그래서 !귀염 이 만든 "해요~ 🌸" 도, 귀염을 끈 "합니다." 도 모두 처리합니다. 이모티콘·"~"는 그대로 남습니다.
@@ -14,10 +15,21 @@
 import {createHash} from 'node:crypto';
 
 /** 말씨 이름(설정값). 첫째가 기본(존댓말). */
-export const STYLES=['존댓말','반말','반항','섞기'];
+export const STYLES=['존댓말','반말','반항','섞기','친해지기'];
 
 /** 섞기에서 반말로 튀어나올 확률(%). */
 export const MIX_PERCENT=35;
+
+/** 친해지기: 이 시간(분)에 걸쳐 반말 확률이 0%에서 최대치까지 올라갑니다. 최대치는 100%가 아니라서 끝까지 가끔은 존댓말이 섞여 "아직 예의는 남아 있는" 느낌이 납니다. */
+export const WARM_RAMP_MIN=60;
+export const WARM_MAX_PERCENT=70;
+
+/** 친해지기에서 지금 반말이 나올 확률(%). since(시작 시각 ms)가 없으면 0. */
+export function warmPercent(now,since){
+  if(!since)return 0;
+  const minutes=Math.max(0,now-since)/60000;
+  return Math.min(WARM_MAX_PERCENT,Math.floor(minutes/WARM_RAMP_MIN*WARM_MAX_PERCENT));
+}
 
 /** 반항 추임새: 문장 앞에 붙이는 말 / 뒤에 붙이는 말. 문장 해시로 고르므로 같은 문장은 항상 같은 조합입니다. */
 export const REBEL_PREFIX=['흥, ','쳇, ','아 진짜, ','…뭐, ','하여튼, '];
@@ -86,20 +98,39 @@ export function rebel(text,{limit=200}={}){
  * 말씨를 적용합니다. 호출 위치: outbox.mjs enqueue (귀염 변환 다음).
  * @param {string} text   보낼 문장
  * @param {string} style  STYLES 중 하나(모르는 값·undefined 는 존댓말로 취급)
- * @param {{limit?:number,key?:string}} o  limit=글자 수 한도(기본 200), key=섞기에서 문장마다 결과를 다르게 하는 데 쓰는 이벤트 키
+ * @param {{limit?:number,key?:string,now?:number,since?:number}} o  limit=글자 수 한도(기본 200), key=섞기·친해지기에서 문장마다 결과를 다르게 하는 이벤트 키, now/since=친해지기용 현재·시작 시각(ms)
  */
-export function styleText(text,style,{limit=200,key=''}={}){
+export function styleText(text,style,{limit=200,key='',now=Date.now(),since=0}={}){
   const original=String(text??'');
   if(!original.trim()||/https?:\/\//iu.test(original))return original;
   let out=original;
   if(style==='반말')out=banmal(original);
   else if(style==='반항')out=rebel(original,{limit});
   else if(style==='섞기'){if(digestOf(key+'|'+original).readUInt8(0)%100<MIX_PERCENT)out=banmal(original);}
+  else if(style==='친해지기'){if(digestOf(key+'|'+original).readUInt8(0)%100<warmPercent(now,since))out=banmal(original);}
   return [...out].length>limit?original:out;
 }
 
-/** 현재 말씨 안내 문장(!말씨 상태). */
-export function styleStatusText(style){
-  const now=STYLES.includes(style)?style:'존댓말';
-  return `🗣 지금 봇 말씨: ${now}. 바꾸기: !말씨 존댓말 · 반말 · 반항 · 섞기 (섞기=존댓말하다 가끔 반말, 반항=퉁명스러운 반말)`;
+/** 현재 말씨 안내 문장(!말씨 상태). 친해지기는 지금 반말 확률도 알려 줍니다. */
+export function styleStatusText(style,{now=Date.now(),since=0}={}){
+  const current=STYLES.includes(style)?style:'존댓말';
+  const warm=current==='친해지기'?` (지금 반말 확률 ${warmPercent(now,since)}%)`:'';
+  return `🗣 지금 봇 말씨: ${current}${warm}. 바꾸기: !말씨 존댓말 · 반말 · 반항 · 섞기 · 친해지기 · 미리보기`;
+}
+
+/** !말씨 미리보기: 같은 문장을 존댓말·반말·반항으로 보여 줘서 DJ가 고르기 쉽게 합니다(200자 이내). */
+export function styleSampleText(){
+  const sample='신청곡 접수했어요~ 순서를 기다려 주세요 🌸';
+  return `🗣 예시 — 존댓말: ${sample} | 반말: ${banmal(sample)} | 반항: ${rebel(sample)}`.slice(0,200);
+}
+
+/**
+ * 말씨를 방에 적용합니다(채팅 !말씨 와 관리 화면 버튼이 같이 씀). 존댓말이면 설정을 지우고, 친해지기면 시작 시각(speechSince)을 지금으로 기록합니다.
+ * 모르는 말씨면 오류를 던집니다.
+ */
+export function applyStyle(r,style,now=Date.now()){
+  if(!STYLES.includes(style))throw Error('말씨는 존댓말·반말·반항·섞기·친해지기 중에서 고르세요.');
+  if(style==='존댓말'){delete r.speechStyle;delete r.speechSince;return;}
+  r.speechStyle=style;
+  if(style==='친해지기')r.speechSince=now;else delete r.speechSince;
 }

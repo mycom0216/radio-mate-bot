@@ -23,7 +23,7 @@ export class Outbox {
     if(isOptionalKey(key)&&capReached(this.db,roomData,now))return;
     if(roomData&&!roomData.cuteOff){const level=roomData.cuteLevel||'보통';text=String(key).startsWith('chat-opener:')?aegyoText(text,{level}):cuteText(text,{level});}
     // 말씨(!말씨 존댓말·반말·반항·섞기): 귀염을 입힌 "다음에" 말끝을 바꿉니다. 기본(존댓말)이면 아무것도 바꾸지 않습니다.
-    if(roomData?.speechStyle)text=styleText(text,roomData.speechStyle,{key:String(key)});
+    if(roomData?.speechStyle)text=styleText(text,roomData.speechStyle,{key:String(key),now,since:roomData.speechSince||0});
     this.db.prepare('INSERT OR IGNORE INTO outbox(id,room,event_key,text,created,due,attempts,status) VALUES(?,?,?,?,?,?,0,?)')
       .run(randomUUID(),room,key,[...text].slice(0,200).join(''),now,now,'pending');
   }

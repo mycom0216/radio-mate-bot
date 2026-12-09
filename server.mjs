@@ -36,6 +36,7 @@ import {setDjStatus,activeDjStatus} from './dj-status.mjs';
 import {quickSetup,applySetupStep} from './quick-setup.mjs';
 import {backupLabel,diffMessage} from './backup-diff.mjs';
 import {grantPlan,planSummary,operatorRows,enforced as plansEnforced} from './plans.mjs';
+import {applyStyle} from './speech-style.mjs';
 import {botStats} from './bot-volume.mjs';
 import {applySongAction} from './song-queue.mjs';
 import {AndroidAuth} from './android-auth.mjs';
@@ -502,6 +503,8 @@ const server=createServer(async(req,res)=>{
         throw Error('지원하지 않는 검색입니다.');
       }
       // [DJ] POST /api/quick-setup : 관리 화면 처음 시작 카드의 한 번에 시작 버튼. 비어 있는 메뉴판·퀴즈를 시작 세트로 채우고 꺼진 게임을 켭니다(이미 만든 것은 그대로). 저장 전 자동 백업.
+      // [DJ] POST /api/speech-style {style} : 봇 말씨(존댓말·반말·반항·섞기·친해지기)를 관리 화면 버튼으로 바꿉니다(채팅 !말씨 와 같은 규칙, applyStyle).
+      if(path==='/api/speech-style'){store.transaction(roomId,r=>{applyStyle(r,String(b.style||''),Date.now());r.settingsRevision=(r.settingsRevision||0)+1;store.log(roomId,'dj','speech-style',{style:b.style},Date.now());});reply(res,200,{ok:true,style:b.style});return;}
       if(path==='/api/quick-setup'){let result;store.transaction(roomId,r=>{store.backup(r.id,'빠른 설정 직전');result=quickSetup(r.settings);if(result.changed.length){r.settingsRevision=(r.settingsRevision||0)+1;store.log(r.id,'dj','quick-setup',{changed:result.changed},Date.now());}});reply(res,200,{ok:true,changed:result.changed,text:result.text});return;}
       // [DJ] POST /api/setup-step {step:'menu'|'quiz'|'games'|'schedule'|'talk', value?} : 처음 시작 마법사의 "한 단계"만 적용합니다. 저장 전 자동 백업(이름표: 처음 시작 마법사 직전).
       if(path==='/api/setup-step'){let result;store.transaction(roomId,r=>{store.backup(r.id,'처음 시작 마법사 직전');result=applySetupStep(r.settings,String(b.step||''),b.value);if(result.changed.length){r.settingsRevision=(r.settingsRevision||0)+1;store.log(r.id,'dj','setup-step',{step:b.step,changed:result.changed},Date.now());}});reply(res,200,{ok:true,changed:result.changed,text:result.text});return;}
