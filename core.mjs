@@ -87,6 +87,7 @@ import {BOT_CAP_MIN,BOT_CAP_MAX,botStats,sentLastHour,capReached,statsText,keepR
 import {recordUsage,usageText} from './command-usage.mjs';
 import {shouldGuide,markGuided,guideKey,guideText} from './newcomer-guide.mjs';
 import {backupLabel,historyText,diffMessage} from './backup-diff.mjs';
+import {hasFeature,lockedText,planText} from './plans.mjs';
 import {extraDefaults,normalizeExtras,validateExtras,keywordReply,keywordMatches,playMiniGame} from './extras.mjs';
 import {parseSongRequest,songVideoId,youtubeId,musicPlatform,groupKeeps,keepName,keepExpiryLabel} from './public/song-utils.mjs';
 // ── Node 내장 모듈 ── (외부 패키지 없이 SQLite·암호·파일 기능을 씁니다)
@@ -362,7 +363,7 @@ KNOWN_COMMANDS.push('메뉴판','전체','전체애청지수','실드','쉴드',
 // DJ 상태(자리비움·화장실 등)입니다. DJ가 '!화장실'처럼 바로가기로 정하고, 청취자가 같은 말을 입력하면 지금 상태를 알려 줍니다.
 KNOWN_COMMANDS.push('상태','디제이상태','복귀',...Object.keys(DJ_STATUS_PRESETS));
 // 쉬운 도움말: !시작/!처음(3단계 안내), !DJ도움말(DJ 필수 명령)
-KNOWN_COMMANDS.push('시작','처음','DJ도움말','디제이도움말','빠른설정','설정점검','봇통계','봇상한','사용현황','신규안내','설정이력','설정되돌리기');
+KNOWN_COMMANDS.push('시작','처음','DJ도움말','디제이도움말','빠른설정','설정점검','봇통계','봇상한','사용현황','신규안내','설정이력','설정되돌리기','플랜');
 // 아래 설정은 해당 기능이 생기기 전에 저장된 방에는 없습니다. Store.load가 없는 값을 기본값으로 채워서,
 // 웹 관리 화면에서 설정을 한 번 저장하기 전에도 기능이 정상 동작하게 합니다.
 const NEW_SETTING_KEYS=['donationDonorTicketEvery','djRankDaily','djRankDailyDate','djRankMonthly','djRankMonthlyMonth','djRankPrevMonthly','djRankPrevMonth','battleTargetSpoons','battleTeamGiftSpoons','screenCaptureMin','fishingWho','fishingLuck','donationTicketEnabled','donationTicketMin','donationTicketCount','donationExpEnabled','donationExpMin','donationExpPerSpoon','donationDonorTicketEnabled','donationDonorTicketMin','donationDonorTicketCount','lotteryFirstExp','lotteryFirstPt','lotterySecondExp','lotterySecondPt','lotteryThirdExp','lotteryThirdPt','battleEnabled','battleMinutes','battleGiftSpoons','battleFirstPt','battleFirstExp','battleSecondPt','battleSecondExp','battleThirdPt','battleThirdExp'];
@@ -838,7 +839,7 @@ export class Engine {
       // 명령어 사용 현황(!사용현황): 봇이 실제로 답한 "알려진 명령어"만 센다. 키워드 응답·모르는 말·막힌 요청은 제외.
       {const used=normalizeCommand(event.message);if(result.text&&used.startsWith('!')){const word=used.slice(1).trim().split(/\s+/u)[0];if(word&&KNOWN_COMMANDS.includes(word))recordUsage(r,word,now);}}
       // 신규 청취자 안내: 켜져 있고(!신규안내 켜기) 처음 채팅한 청취자에게 !시작 안내를 한 번만 쌓습니다. 스푼 실채팅(delivery)에서만 동작합니다.
-      if(event.delivery&&shouldGuide(r,{userId:event.user?.id,message:event.message,isDj:event.isDj===true||String(event.user?.id)===String(roomId),hadProfile})){markGuided(r,event.user.id,dates(now).day);new Outbox(this.store).enqueue(roomId,guideKey(event.user.id),guideText(),now);}
+      if(event.delivery&&hasFeature(r,'newcomer',now)&&shouldGuide(r,{userId:event.user?.id,message:event.message,isDj:event.isDj===true||String(event.user?.id)===String(roomId),hadProfile})){markGuided(r,event.user.id,dates(now).day);new Outbox(this.store).enqueue(roomId,guideKey(event.user.id),guideText(),now);}
       if(result.text&&!preparedLottery?.assistantRequest&&normalizeCommand(event.message).startsWith('!'))this.diningPrompts.delete(JSON.stringify([roomId,event.user?.id]));
       // 실제 스푼 채팅(delivery)이면 응답을 outbox 에 쌓습니다. 키=event.id 라서 같은 이벤트가 다시 와도 중복 전송되지 않으며,
       // 여러 쪽 답(more)은 'event.id:2', ':3' … 키로 따로 쌓아 차례로 보냅니다. 봇 전원 명령은 별도 키 접두어('bot-power:')를 씁니다.
@@ -1575,7 +1576,8 @@ ${top===0?'참여한 사람이 없어요.':winners.length>1?`동점: ${winners.m
     // 명령어 사용 현황 (DJ 전용): !사용현황 = 최근 7일 인기 명령 TOP5와 안 쓰인 기능 / !신규안내 켜기·끄기·상태 = 처음 온 청취자에게 !시작 안내를 한 번 자동 발송(기본 꺼짐)
     if(cmd==='사용현황'||cmd==='신규안내'){
       if(!dj)fail('DJ 전용 명령어입니다.');
-      if(cmd==='사용현황')return answer(usageText(r,now));
+      if(cmd==='사용현황')return answer(hasFeature(r,'usage',now)?usageText(r,now):lockedText('usage'));
+      if(arg==='켜기'&&!hasFeature(r,'newcomer',now))return answer(lockedText('newcomer'));
       if(arg==='켜기'||arg==='끄기'){r.newcomerGuide=arg==='켜기';r.settingsRevision=(r.settingsRevision||0)+1;this.store.log(r.id,e.user.id,'newcomer-guide',{on:r.newcomerGuide},now);}
       else if(arg&&arg!=='상태')fail('사용법: !신규안내 켜기 · 끄기 · 상태');
       return answer(r.newcomerGuide?'신규 청취자 안내가 켜져 있어요. 처음 채팅한 분께 !시작 안내를 한 번만 보내요. 끄려면 !신규안내 끄기':'신규 청취자 안내가 꺼져 있어요. 켜면 처음 채팅한 분께 !시작 안내를 한 번만 보내요 (봇 말수가 조금 늘어요). 켜려면 !신규안내 켜기');
@@ -1585,6 +1587,7 @@ ${top===0?'참여한 사람이 없어요.':winners.length>1?`동점: ${winners.m
       if(!dj)fail('DJ 전용 명령어입니다.');
       if(cmd==='봇통계')return answer(statsText(botStats(this.store.db,r.id,now),Number(r.botCap)||0));
       const cap=Number(r.botCap)||0;
+      if(arg==='추천'&&!hasFeature(r,'capAdvice',now))return answer(lockedText('capAdvice'));
       if(arg==='추천')return answer(recommendText(recommendCap(this.store.db,r.id,now)));
       if(!arg||arg==='상태')return answer(cap>0?`봇 발언 상한: 시간당 ${cap}개 (최근 1시간 ${sentLastHour(this.store.db,r.id,now)}개). 넘으면 먼저 말 걸기·끼어들기만 쉬고 명령어 답은 계속해요. 끄려면 !봇상한 끄기`:'봇 발언 상한이 없어요. 정하려면 !봇상한 20 (한 시간에 20개까지) · 지금 말수는 !봇통계');
       if(['끄기','없음','해제','off'].includes(arg.toLowerCase())){r.botCap=0;r.settingsRevision=(r.settingsRevision||0)+1;this.store.log(r.id,e.user.id,'bot-cap',{cap:0},now);return answer('봇 발언 상한을 껐어요.');}
@@ -1593,12 +1596,18 @@ ${top===0?'참여한 사람이 없어요.':winners.length>1?`동점: ${winners.m
       r.botCap=n;r.settingsRevision=(r.settingsRevision||0)+1;this.store.log(r.id,e.user.id,'bot-cap',{cap:n},now);
       return answer(`봇 발언 상한을 시간당 ${n}개로 정했어요. 넘으면 먼저 말 걸기·끼어들기만 쉬고, 명령어 답과 봇을 부른 말에는 계속 답해요.`);
     }
+    // 요금제 확인 (DJ 전용): !플랜 = 지금 플랜·만료일·프로 전용 기능 목록. 플랜 부여는 운영자 API(server.mjs POST /api/operator/plan)로만 합니다.
+    if(cmd==='플랜'){
+      if(!dj)fail('DJ 전용 명령어입니다.');
+      return answer(planText(r,now));
+    }
     // 설정 이력·되돌리기 (DJ 전용): !설정이력 = 최근 백업 목록 / !설정되돌리기 = 가장 최근 백업(마지막 변경 직전)으로 복원 미리보기, "확인"을 붙여야 실제 복원.
     // 복원 전 현재 설정도 '되돌리기 직전'으로 백업하므로 한 번 더 치면 다시 앞으로 돌아갈 수 있습니다. 청취자 잔액·EXP 는 건드리지 않고 방송 설정만 바뀝니다.
     if(cmd==='설정이력'||cmd==='설정되돌리기'){
       if(!dj)fail('DJ 전용 명령어입니다.');
       const rows=this.store.db.prepare('SELECT data,reason,time FROM backups WHERE room=? ORDER BY time DESC LIMIT 5').all(r.id);
       if(cmd==='설정이력')return answer(historyText(rows));
+      if(!hasFeature(r,'undo',now))return answer(lockedText('undo'));
       if(!rows.length)return answer('되돌릴 백업이 아직 없어요.');
       const target=validateSettings(JSON.parse(rows[0].data));
       if(arg!=='확인')return answer(`↩️ "${backupLabel(rows[0].reason)}" 시점으로 되돌리면: ${diffMessage(s,target).replace('복원하면 이렇게 바뀌어요: ','')} — 진행: !설정되돌리기 확인`.slice(0,200));

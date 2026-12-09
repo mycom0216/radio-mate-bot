@@ -35,6 +35,7 @@ import {connectionView,djLabel} from './connection-state.mjs';
 import {setDjStatus,activeDjStatus} from './dj-status.mjs';
 import {quickSetup,applySetupStep} from './quick-setup.mjs';
 import {backupLabel,diffMessage} from './backup-diff.mjs';
+import {grantPlan,planSummary} from './plans.mjs';
 import {botStats} from './bot-volume.mjs';
 import {applySongAction} from './song-queue.mjs';
 import {AndroidAuth} from './android-auth.mjs';
@@ -170,7 +171,7 @@ function checkSettingsRevision(room,expected){
 // 자동 운영 관리자(외부 프로세스)가 남긴 상태 파일을 읽어 화면에 보여 줍니다. 오류 내용은 그대로 노출하지 않고 고정 문구로 바꿉니다.
 function automationRuntime(){try{const data=JSON.parse(readFileSync(join(STATE_DIR,'automation-status.json'),'utf8'));return {enabled:data.enabled===true,localHealthy:data.localHealthy===true,tunnelHealthy:data.tunnelHealthy===true,gatewayHealthy:data.gatewayHealthy===true,checkedAt:Number(data.checkedAt)||0,lastError:data.lastError?'복구 또는 연결 확인 중':null};}catch{return {enabled:false};}}
 // 화면에 내려줄 방 데이터 조립. 방 상태에 연결 요약·로그·대기열·백업 목록 등을 덧붙이며, 내부 비밀(토큰 등)은 포함하지 않습니다. 체험 방은 실제 연동 정보를 비활성 값으로 바꿉니다.
-function safeRoom(room){const {store,spoon,engine:roomEngine}=servicesFor(room);const r=store.load(room);return {...r,guided:undefined,botApp:isDemo(room)?{saved:false,active:false,hint:''}:spoon.botAppStatus(room),profileSync:isDemo(room)?{enabled:false,online:false,state:'disabled'}:profileBridge.status(room),choiceProgress:roomEngine.liveSummary(r,Date.now()),captureStatus:isDemo(room)?null:spoon.captures.diagnostics(room),systemAutomation:isDemo(room)?{enabled:false}:automationRuntime(),id:isDemo(room)?'demo':r.id,connection:isDemo(room)?'테스트 모드 · 실제 방송 미연결':spoon.status.get(room)||'미연결',djStatus:activeDjStatus(r,Date.now()),djLabel:djLabel(r),connect:isDemo(room)?null:connectionView(r,spoon.connectionInfo(room)),logs:store.logs(room),botStats:botStats(store.db,room,Date.now()),outbox:spoon.outbox.list(room),backups:store.db.prepare('SELECT id,time,reason FROM backups WHERE room=? ORDER BY time DESC LIMIT 20').all(room).map(x=>({...x,reason:backupLabel(x.reason)}))};}
+function safeRoom(room){const {store,spoon,engine:roomEngine}=servicesFor(room);const r=store.load(room);return {...r,guided:undefined,plan:planSummary(r,Date.now()),botApp:isDemo(room)?{saved:false,active:false,hint:''}:spoon.botAppStatus(room),profileSync:isDemo(room)?{enabled:false,online:false,state:'disabled'}:profileBridge.status(room),choiceProgress:roomEngine.liveSummary(r,Date.now()),captureStatus:isDemo(room)?null:spoon.captures.diagnostics(room),systemAutomation:isDemo(room)?{enabled:false}:automationRuntime(),id:isDemo(room)?'demo':r.id,connection:isDemo(room)?'테스트 모드 · 실제 방송 미연결':spoon.status.get(room)||'미연결',djStatus:activeDjStatus(r,Date.now()),djLabel:djLabel(r),connect:isDemo(room)?null:connectionView(r,spoon.connectionInfo(room)),logs:store.logs(room),botStats:botStats(store.db,room,Date.now()),outbox:spoon.outbox.list(room),backups:store.db.prepare('SELECT id,time,reason FROM backups WHERE room=? ORDER BY time DESC LIMIT 20').all(room).map(x=>({...x,reason:backupLabel(x.reason)}))};}
 // HTTP 서버 본체. 모든 요청이 이 하나의 핸들러를 지나며, try 안에서 라우트를 위에서부터 차례로 검사합니다.
 const server=createServer(async(req,res)=>{
   res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','strict-origin-when-cross-origin');res.setHeader('X-Frame-Options','DENY');
@@ -286,6 +287,18 @@ const server=createServer(async(req,res)=>{
     if(path==='/privacy'&&req.method==='GET'){res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'});res.end(readFileSync(join(ROOT,'public','privacy.html'),'utf8').replaceAll('{{VOICE_DAYS}}',voiceRetention?String(voiceRetention)+'일':'DJ가 삭제할 때까지'));return;}
     // [공개] GET /health : 살아 있는지 확인(모니터링·터널 점검용).
     if(path==='/health'){reply(res,200,{ok:true});return;}
+    // [운영자 전용] POST /api/operator/plan {room, plan:'pro'|'free', days?} : 방에 프로 플랜을 주거나 거둡니다(days 비우면 무기한, 이미 프로면 만료일에서 연장).
+    // 인증: Authorization: Bearer <OPERATOR_TOKEN 환경변수>. 토큰이 없거나 24자 미만이면 이 주소 자체가 없는 것처럼(404) 동작합니다. 토큰은 해시로 비교하고 응답·로그에 남기지 않습니다.
+    if(path==='/api/operator/plan'&&req.method==='POST'){
+      const token=String(env.OPERATOR_TOKEN||'');
+      if(token.length<24){reply(res,404,{error:'없는 주소입니다.'});return;}
+      const given=/^Bearer (.+)$/.exec(req.headers.authorization||'')?.[1]||'',digest=x=>createHash('sha256').update(x).digest();
+      if(!timingSafeEqual(digest(given),digest(token))){reply(res,401,{error:'인증이 필요합니다.'});return;}
+      const b=await readJSON(req,{limit:2000}),room=String(b.room||'');
+      if(room===demoId||!liveServices.store.ids().includes(room))throw Error('방을 찾을 수 없습니다.');
+      let result;liveServices.store.transaction(room,r=>{result=grantPlan(r,b.plan,b.days==null?null:Number(b.days));liveServices.store.log(room,'operator','plan-grant',{plan:result.plan,until:result.until},Date.now());});
+      reply(res,200,{ok:true,...result});return;
+    }
     // [공개] 후원 화면 캡처 확장 프로그램 ZIP 다운로드.
     if(path==='/extensions/donation-capture.zip'&&req.method==='GET'){
       res.writeHead(200,{'Content-Type':'application/zip','Content-Disposition':'attachment; filename="radiomate-donation-capture.zip"','Cache-Control':'no-store'});res.end(captureExtensionZip(ROOT));return;
