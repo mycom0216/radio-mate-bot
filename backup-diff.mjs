@@ -55,3 +55,14 @@ export function diffMessage(current,backup){
   const lines=describeDiff(current,backup);
   return lines.length?`복원하면 이렇게 바뀌어요: ${lines.join(', ')}`:'지금 설정과 같아서 바뀌는 것이 없어요.';
 }
+
+/**
+ * !설정이력 답변: 최근 백업(=설정이 바뀌기 직전 모습)을 최신순으로 나열합니다.
+ * rows: [{time(ms), reason}] 최신순. 한국 시간 "월/일 시:분 이유" 형식, 200자를 넘지 않게 자릅니다.
+ */
+export function historyText(rows,limit=5){
+  if(!rows.length)return '📜 아직 설정 변경 기록이 없어요.';
+  const fmt=ms=>{const d=new Date(ms+9*3600000);return `${d.getUTCMonth()+1}/${d.getUTCDate()} ${String(d.getUTCHours()).padStart(2,'0')}:${String(d.getUTCMinutes()).padStart(2,'0')}`;};
+  const body=rows.slice(0,limit).map(x=>`${fmt(x.time)} ${backupLabel(x.reason)}`).join(' · ');
+  return `📜 최근 설정 변경(직전 상태로 백업됨): ${body} — 되돌리기: !설정되돌리기`.slice(0,200);
+}
