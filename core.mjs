@@ -1,6 +1,6 @@
 import {setAutomation} from './automation.mjs';
 import {parseMenuPaste} from './public/menu-paste.mjs';
-import {parseDday,ddayLines,ddayLabel,parsePicks,DDAY_MAX,DDAY_NAME_MAX,INFO_CARDS,cleanInfo,lottoNumbers,parseRange,GOODNIGHTS,QUOTES} from './broadcast-tools.mjs';
+import {parseDday,ddayLines,ddayLabel,parsePicks,DDAY_MAX,DDAY_NAME_MAX,INFO_CARDS,cleanInfo,lottoNumbers,parseRange,GOODNIGHTS,QUOTES,popularSongs,topRequesters,cleanTarget} from './broadcast-tools.mjs';
 import {assistantRequest} from './lifestyle.mjs';
 import {Conversation,squash,callsBot,botNames,talkOf,fallbackChat} from './converse.mjs';
 import {diningQuery,diningPrompt,normalizeCommand} from './dining.mjs';
@@ -265,7 +265,7 @@ const n=x=>Number(x).toLocaleString('ko-KR');
 // 느낌표 뒤 첫 낱말이 이 목록에 있으면 진짜 명령어입니다. "!간호사"처럼 정답만 입력한 말과 구분하는 데 쓰며, 겹치면 명령어가 우선입니다.
 const KNOWN_COMMANDS=['봇상태','봇수다','봇이름','채팅순위','채팅랭킹','채팅왕','내채팅','칭찬','아재개그','끝말잇기','잇기','목표','추첨','뭐먹지','메뉴추천','밸런스','밸런스게임','사연','익명사연','타이머','휴방','방문','생일','다음방송','정규시간','채팅방','전국날씨','날씨','맛집','카페','채팅','대화','내정보','출석','낚시','홀','짝','홀짝','복권','랭킹','랭킹조회','애청랭킹','경험치랭킹','애청지수','애청온도','온도','라디오메이트','봇호출','랭크','랭크조회','랭킹등록','랭크등록','초이스','초이스조회','초이스안내','초이스등급','초이스기준','방송기록','신청곡','신청취소','신청곡취소','신청곡목록','현재곡','다음곡','이전곡','재생','멈춤','삭제','도감','아이템','가방','버프','킵','룰렛','가위바위보','묵찌빠','주사위','숫자맞히기','퀴즈','정답','보이스카드','운세','방송시간','출석랭킹','내순번','순번','투표','방송요약','스푼','도움말','공지','낚시정보'];
 // 여러 낱말로 된 명령도 퀴즈 정답보다 먼저 인식합니다.
-KNOWN_COMMANDS.push('메뉴판','전체','전체애청지수','실드','쉴드','선물','명령어','말투','말투학습','말투좋아','말투별로','말투목록','말투삭제','말투초기화','후원순위','내후원','주제','디데이','골라줘','동전','응원','신청접수','규칙','소개','링크','출석현황','로또','랜덤','건배','굿나잇','잘자','명언');
+KNOWN_COMMANDS.push('메뉴판','전체','전체애청지수','실드','쉴드','선물','명령어','말투','말투학습','말투좋아','말투별로','말투목록','말투삭제','말투초기화','후원순위','내후원','주제','디데이','골라줘','동전','응원','신청접수','규칙','소개','링크','출석현황','로또','랜덤','건배','굿나잇','잘자','명언','인기곡','신청왕','하이파이브','축하');
 // DJ 상태(자리비움·화장실 등)입니다. DJ가 '!화장실'처럼 바로가기로 정하고, 청취자가 같은 말을 입력하면 지금 상태를 알려 줍니다.
 KNOWN_COMMANDS.push('상태','디제이상태','복귀',...Object.keys(DJ_STATUS_PRESETS));
 // 아래 설정은 해당 기능이 생기기 전에 저장된 방에는 없습니다. Store.load가 없는 값을 기본값으로 채워서,
@@ -1157,6 +1157,24 @@ ${top===0?'참여한 사람이 없어요.':winners.length>1?`동점: ${winners.m
       }
       if(cmd==='굿나잇'||cmd==='잘자')return answer(`🌙 ${who}님, ${GOODNIGHTS[this.int(0,GOODNIGHTS.length-1)]}`);
       if(cmd==='명언')return answer(`💬 ${QUOTES[this.int(0,QUOTES.length-1)]}`);
+    }
+    // 신청곡 기록 통계: !인기곡(많이 불린 곡 TOP 5) · !신청왕(신청을 많이 한 청취자 TOP 3) — 최근 재생을 마친 곡(최대 100곡) 기준
+    if(cmd==='인기곡'||cmd==='신청왕'){
+      const hist=r.songHistory||[];
+      if(!hist.length)return answer('🎵 아직 재생을 마친 곡이 없어요. !신청곡 으로 첫 곡을 신청해 보세요!');
+      if(cmd==='인기곡')return answer(`🔥 인기 신청곡 TOP ${Math.min(5,popularSongs(hist).length)}: ${popularSongs(hist).map((x,i)=>`${i+1}. ${x.title.slice(0,30)}${x.count>1?` ×${x.count}`:''}`).join(' · ')} (최근 ${hist.length}곡 기준)`);
+      const medal=['🥇','🥈','🥉'];
+      return answer(`🎤 신청왕: ${topRequesters(hist).map((x,i)=>`${medal[i]} ${x.name} ${x.count}곡`).join(' · ')} (최근 ${hist.length}곡 기준)`);
+    }
+    // 청취자끼리 인사: !하이파이브 바다 · !축하 바다 [말] — 이름만 불러 줍니다(멘션·링크 없음)
+    if(cmd==='하이파이브'||cmd==='축하'){
+      const who=u?.name||e.user?.nickname||'청취자';
+      const target=rule(()=>cleanTarget(bits[0]));
+      if(target===who)fail(cmd==='축하'?'스스로를 축하하는 것도 좋지만, 다른 분의 닉네임을 적어 주세요!':'혼자서는 하이파이브가 어려워요. 다른 분의 닉네임을 적어 주세요!');
+      if(cmd==='하이파이브')return answer(`🙌 ${who}님과 ${target}님이 하이파이브! 짝~`);
+      const note=bits.slice(1).join(' ').replace(/\s+/gu,' ').trim();
+      if([...note].length>40)fail('축하 말은 40자 이내로 적어 주세요.');
+      return answer(`🎉 ${who}님이 ${target}님을 축하해요!${note?` "${note}"`:''} 다 같이 짝짝짝!`);
     }
     // 출석 현황(!출석현황): 오늘 출석한 청취자 수와 가장 길게 이어 간 연속 출석을 보여 줘요. (누구나)
     if(cmd==='출석현황'){
