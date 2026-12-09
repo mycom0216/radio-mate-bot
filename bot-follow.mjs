@@ -4,7 +4,7 @@
 // OAuth 동의 때 항상 요청하는 기본 권한 목록(읽기·채팅 이벤트·채팅 전송 등).
 export const BASE_SCOPES=['me.read','listeners.read','events.chat','chat.send','events.presence','events.like','events.donation'];
 // 환경변수로 추가 요청할 수 있는 권한 화이트리스트(그 외 값은 무시).
-const EXTRA_ALLOWED=new Set(['dj.follow','events.follow']);
+const EXTRA_ALLOWED=new Set(['dj.follow','events.follow','donations.read']);
 
 // SPOON_EXTRA_SCOPES=dj.follow 처럼 개발자센터에서 승인받은 권한만 추가로 요청합니다. (승인 안 된 권한을 요청하면 동의가 실패하므로 기본은 추가 없음)
 // 기본 권한 + 허용 목록 안의 추가 권한을 공백으로 이은 scope 문자열을 만듭니다(중복 제거). 승인되지 않은 권한을 요청하면 동의 자체가 실패하므로 기본은 추가 없음.

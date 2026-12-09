@@ -11,6 +11,7 @@
 //  - 같은 방송에는 SSE 연결이 하나만 허용됩니다. 두 번째 연결이 생기면 스푼이 먼저 연결을 끊으므로(DUPLICATE_CONNECTION) 재연결을 멈춥니다.
 //  - 채팅 전송은 "중복 발송 방지"가 최우선입니다. 결과가 불확실하면 자동 재전송하지 않습니다(outbox.mjs 참고).
 import {hasScope,followResult,followDone} from './bot-follow.mjs';
+import {fetchAllDonations,summarizeDonations,NO_SCOPE_MESSAGE} from './donation-stats.mjs';
 import {setAutomation} from './automation.mjs';
 import {Outbox} from './outbox.mjs';
 import {taggedMessage} from './bot-tag.mjs';
@@ -304,6 +305,16 @@ export class Spoon {
       }while(cursor);
       this.engine.listenerSnapshot(room,listeners);
     }catch(error){if(this.store.load(room))this.store.transaction(room,r=>{r.listenerSnapshot={};r.listeningStatus=error.message;});}
+  }
+  // 이번 방송 후원 합계(관리 화면 "이번 방송 후원" 카드): 스푼 GET /v1/live/donations 를 모두 읽어 요약합니다. 권한 donations.read 가 없으면 안내 문장으로 실패합니다.
+  // 읽기 전용이라 방 데이터는 바꾸지 않습니다. 방송 중이 아니면(404) 오류 대신 {live:false} 를 돌려줍니다.
+  async donationSummary(room){
+    const row=this.store.db.prepare('SELECT data FROM tokens WHERE room=?').get(room);if(!row)throw Error('스푼 연결이 필요합니다.');
+    if(!hasScope(unseal(row.data,this.env.TOKEN_KEY),'donations.read'))throw Error(NO_SCOPE_MESSAGE);
+    try{
+      const {donations,truncated}=await fetchAllDonations({base:this.base,token:await this.access(room)});
+      return {live:true,truncated,...summarizeDonations(donations)};
+    }catch(error){if(error.notLive)return {live:false};throw error;}
   }
   // 주기 스케줄러(서버가 1초 단위로 호출). 방마다 격리해서 처리합니다: 청취자 확인(60초마다) -> 방 상태 정리·후원 대결 종료·DJ 타이머·퀴즈 만료 -> 보낼 공지 선택(소개 > 자동 퀴즈 > 자동 대화 > 주기 공지 > 먼저 말 걸기) -> 대기열 비우기 -> 선택된 공지를 실제 전송하고 성공했을 때만 "보냄" 상태를 저장. 겹쳐 실행되지 않도록 ticking 플래그로 막습니다.
   async tick(){
