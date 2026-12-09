@@ -54,7 +54,7 @@ test('자유 대화의 AI 답(2.5초)을 기다리는 동안 후원 감사 인�
     emit('c1', 'chat', { user: { id: 'a3', nickname: '명령러' }, message: '!내정보 생성', sentTime: Date.now() });
     for (let i = 0; i < 80 && chats.length < 4; i++) await sleep(100);
     const at = pattern => { const hit = chats.find(c => pattern.test(c.text)); return hit && hit.t - start; };
-    const thanks = at(/후원자님, 30 스푼 감사합니다/), command = at(/명령러님 프로필이 준비/), ai = at(/AI 대답이에요/);
+    const thanks = at(/후원자님, 30 스푼 감사해요/), command = at(/명령러님 프로필이 준비/), ai = at(/AI 대답이에요/);
     if (process.env.LATENCY_REPORT) console.log(`LATENCY 후원 감사 인사 ${thanks}ms · 명령 답 ${command}ms · AI 답 ${ai}ms`);
     assert.ok(aiCalls.length >= 1 && aiCalls[0].url === '/v1/responses', 'AI는 설정한 주소로 호출됨');
     assert.ok(thanks !== undefined && command !== undefined && ai !== undefined, JSON.stringify(chats.map(c => [c.t - start, c.text])));
