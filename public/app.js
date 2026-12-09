@@ -41,10 +41,12 @@ const donationVoice=new DonationVoicePlayer({
  onError:message=>toast(message),
  onUnlock:()=>{voiceUnlockedAt=Date.now();showDonationVoiceState(true);toast('후원 알림음 · 채팅 낭독이 켜졌어요.');}
 });
-// 후원 알림음·채팅 낭독은 기본으로 자동 켜짐입니다. DJ가 버튼으로 끄면 이 브라우저에서는 꺼진 상태를 기억합니다.
+// 후원 알림음·채팅 낭독은 DJ가 버튼을 누르지 않아도 화면을 열면 자동으로 켜지고, 꺼져 있으면 20초마다 다시 켭니다.
+// DJ가 버튼으로 끄면 그 탭에서만 꺼 두고(새로고침·다시 열기 전까지), 다음에 화면을 열면 저절로 다시 켜집니다.
 const VOICE_PREF='donation-voice-auto';
 let voiceUnlockedAt=0;
-function voicePref(value){try{if(value===undefined)return localStorage.getItem(VOICE_PREF)!=='0';localStorage.setItem(VOICE_PREF,value?'1':'0');}catch{return true;}}
+function voicePref(value){try{if(value===undefined)return sessionStorage.getItem(VOICE_PREF)!=='0';sessionStorage.setItem(VOICE_PREF,value?'1':'0');}catch{return true;}}
+setInterval(()=>void autoStartDonationVoice(),20000);
 async function autoStartDonationVoice(){
  if(!session?.loggedIn||!session.room||donationVoice.enabled||!voicePref())return;
  try{
@@ -57,7 +59,7 @@ async function autoStartDonationVoice(){
 donationVoiceButton.onclick=()=>void run(async()=>{
  // 잠겨 있던 소리를 이 버튼 클릭으로 막 열었으면 끄지 않고 켜진 상태로 둡니다.
  if(donationVoice.enabled&&Date.now()-voiceUnlockedAt<1500)return;
- if(donationVoice.enabled&&!donationVoice.locked){donationVoice.stop();voicePref(false);toast('후원 채팅 낭독을 껐습니다. 다시 켤 때까지 자동으로 켜지지 않아요.');return;}
+ if(donationVoice.enabled&&!donationVoice.locked){donationVoice.stop();voicePref(false);toast('후원 채팅 낭독을 껐습니다. 이 탭을 새로고침하면 다시 자동으로 켜져요.');return;}
  if(donationVoice.locked)donationVoice.stop();
  donationVoiceButton.disabled=true;
  try{
