@@ -100,3 +100,11 @@ test('auto start listens right away but stays silent until the first click unloc
     Object.assign(globalThis, saved);
   }
 });
+
+import {readFileSync} from 'node:fs';
+test('대시보드는 DJ가 버튼을 누르지 않아도 후원 낭독을 자동으로 켜고, 끈 설정은 그 탭에서만 기억한다', () => {
+  const app = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
+  assert.match(app, /function voicePref\(value\)\{try\{if\(value===undefined\)return sessionStorage\.getItem\(VOICE_PREF\)!=='0'/);
+  assert.doesNotMatch(app, /localStorage\.(get|set)Item\(VOICE_PREF/, '영구 저장소에 꺼 둔 설정을 남기지 않음');
+  assert.match(app, /setInterval\(\(\)=>void autoStartDonationVoice\(\),20000\)/, '꺼져 있으면 20초마다 다시 켬');
+});
