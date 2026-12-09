@@ -17,6 +17,9 @@ test('운영자 플랜 API: 토큰 없으면 404, 틀리면 401, 부여·해제,
     assert.equal((await op('x'.repeat(30),{room:'demo',plan:'pro'})).status,401);
     assert.equal((await op('t'.repeat(30),{room:'demo',plan:'pro',days:30})).status,400,'데모 방에는 부여할 수 없음');
     assert.equal((await op('t'.repeat(30),{room:'없는방',plan:'pro'})).status,400);
+    const list=async token=>{const res=await fetch(address+'/api/operator/plans',{headers:token?{Authorization:'Bearer '+token}:{}});return {status:res.status,body:await res.json()};};
+    assert.equal((await list(null)).status,401);assert.equal((await list('x'.repeat(30))).status,401);
+    const listed=await list('t'.repeat(30));assert.equal(listed.status,200);assert.equal(listed.body.enforced,true);assert.equal(listed.body.rooms.some(x=>x.room==='demo'),false,'데모 방은 목록에 없음');assert.ok(Array.isArray(listed.body.rooms));
     const room=await get('/api/room');assert.equal(room.plan.enforced,true);assert.equal(room.plan.plan,'free');assert.equal(room.plan.features.every(f=>f.locked),true);
   }finally{if(proc.exitCode===null){const done=new Promise(r=>proc.once('exit',r));proc.kill();await done;}rmSync(dir,{recursive:true,force:true});}
 });

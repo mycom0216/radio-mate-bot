@@ -2,8 +2,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Engine, Store } from '../core.mjs';
-import { enforced, planOf, hasFeature, grantPlan, planSummary, planText, lockedText, PRO_FEATURES, MAX_PLAN_DAYS, daysLeft, trialBlock, startTrial, TRIAL_DAYS } from '../plans.mjs';
-import { parseArgs, grant } from '../tools/grant-plan.mjs';
+import { enforced, planOf, hasFeature, grantPlan, planSummary, planText, lockedText, PRO_FEATURES, MAX_PLAN_DAYS, daysLeft, trialBlock, startTrial, TRIAL_DAYS, operatorRows } from '../plans.mjs';
+import { parseArgs, grant, listRooms } from '../tools/grant-plan.mjs';
 
 const NOW = Date.parse('2026-12-09T03:00:00Z');
 function setup() {
@@ -122,4 +122,36 @@ test('운영자 도구: 인자 검사와 호출 형식, 토큰은 오류에 노�
   const bad = async () => ({ ok: false, status: 401, json: async () => ({ error: '인증이 필요합니다.' }) });
   await assert.rejects(() => grant({ url: 'https://x', room: 'r1', plan: 'pro', days: null }, token, bad), (e) => /실패\(401\)/.test(e.message) && !e.message.includes(token));
   await assert.rejects(() => grant({ url: 'https://x', room: 'r1', plan: 'pro' }, 'short', ok), /OPERATOR_TOKEN/);
+});
+
+test('운영자 목록: 만료 임박 → 무기한 → 무료 순, 필요한 정보만', () => {
+  const day = 86400000;
+  const rooms = [
+    { id: 'c', name: '무료방', plan: 'free', trialUsed: NOW, secret: 'x' },
+    { id: 'b', name: '무기한', plan: 'pro', planUntil: 0 },
+    { id: 'a', name: '곧만료', plan: 'pro', planUntil: NOW + 3 * day },
+    { id: 'd', name: '만료됨', plan: 'pro', planUntil: NOW - day },
+  ];
+  const rows = operatorRows(rooms, NOW);
+  assert.deepEqual(rows.map(x => x.room), ['a', 'b', 'd', 'c']);
+  assert.equal(rows[0].daysLeft, 3);
+  assert.equal(rows[2].plan, 'free', '만료된 프로는 무료로 표시');
+  assert.equal(rows[3].trialUsed, true);
+  assert.deepEqual(Object.keys(rows[0]).sort(), ['daysLeft', 'name', 'plan', 'room', 'trialUsed', 'until']);
+});
+
+test('운영자 도구 list: 인자·표시·토큰 비노출', async () => {
+  assert.deepEqual(parseArgs(['list', 'https://x.example/']), { list: true, url: 'https://x.example' });
+  assert.throws(() => parseArgs(['list']), /list <서버주소>/);
+  const token = 'T'.repeat(30);
+  let seen;
+  const ok = async (url, init) => { seen = { url, init }; return { ok: true, status: 200, json: async () => ({ ok: true, enforced: false, rooms: [{ room: 'r1', name: '하늘', plan: 'pro', until: Date.parse('2027-01-08T00:00:00Z'), daysLeft: 7, trialUsed: false }, { room: 'r2', name: '', plan: 'free', until: 0, daysLeft: null, trialUsed: true }] }) }; };
+  const text = await listRooms({ url: 'https://x' }, token, ok);
+  assert.equal(seen.url, 'https://x/api/operator/plans');
+  assert.match(text, /잠금 꺼짐 · 방 2개/);
+  assert.match(text, /r1 · 하늘 · 프로 2027-01-08까지\(7일 남음\)/);
+  assert.match(text, /r2 · \(이름 없음\) · 무료 \(체험 사용함\)/);
+  assert.ok(!text.includes(token));
+  await assert.rejects(() => listRooms({ url: 'https://x' }, 'short', ok), /OPERATOR_TOKEN/);
+  await assert.rejects(() => listRooms({ url: 'https://x' }, token, async () => ({ ok: false, status: 401, json: async () => ({ error: '인증이 필요합니다.' }) })), /실패\(401\)/);
 });
