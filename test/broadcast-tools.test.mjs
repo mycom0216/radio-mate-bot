@@ -87,3 +87,37 @@ test('!신청접수: 누구나 상태 확인, DJ만 켜고 끄며 설정이 바�
   assert.match(f.say('!신청접수 on', 'dj', 'DJ'), /열었어요/);
   assert.equal(f.store.load('a').settings.requests, true);
 });
+
+test('!규칙·!소개·!링크: DJ가 정하고 누구나 보며, 150자 제한·지우기·카드별 따로 저장', () => {
+  const f = setup();
+  assert.match(f.say('!규칙'), /📜 방송 규칙: 아직 DJ가 적어 두지 않았어요\./);
+  assert.match(f.say('!규칙', 'dj', 'DJ'), /비어 있어요\. !규칙 설정 내용/);
+  assert.match(f.say('!규칙 설정 욕설 금지'), /DJ만 바꿀 수 있어요/);
+  assert.match(f.say('!규칙 설정 욕설 금지,   서로 존중해요', 'dj', 'DJ'), /방송 규칙 저장 완료/);
+  assert.match(f.say('!소개 설정 매일 밤 10시 노래하는 DJ입니다', 'dj', 'DJ'), /DJ 소개 저장 완료/);
+  assert.match(f.say('!링크 설정 인스타 @radiomate'), /DJ만/);
+  f.say('!링크 설정 인스타 @radiomate', 'dj', 'DJ');
+  assert.equal(f.say('!규칙'), '📜 방송 규칙: 욕설 금지, 서로 존중해요');
+  assert.equal(f.say('!소개'), '🙋 DJ 소개: 매일 밤 10시 노래하는 DJ입니다');
+  assert.equal(f.say('!링크'), '🔗 DJ 링크: 인스타 @radiomate');
+  assert.match(f.say('!규칙 설정 ' + '가'.repeat(151), 'dj', 'DJ'), /150자/);
+  assert.match(f.say('!규칙 설정', 'dj', 'DJ'), /사용법/);
+  assert.match(f.say('!규칙 욕설 금지', 'dj', 'DJ'), /사용법/);
+  assert.match(f.say('!규칙 지우기'), /DJ만/);
+  assert.match(f.say('!규칙 지우기', 'dj', 'DJ'), /방송 규칙 삭제 완료/);
+  assert.match(f.say('!규칙'), /아직 DJ가 적어 두지 않았어요/);
+  assert.equal(f.say('!소개'), '🙋 DJ 소개: 매일 밤 10시 노래하는 DJ입니다', '다른 카드는 그대로');
+});
+
+test('!출석현황: 오늘 출석한 사람 수와 최장 연속 출석', () => {
+  const f = setup();
+  assert.match(f.say('!출석현황'), /오늘은 아직 출석한 청취자가 없어요/);
+  f.say('!내정보 생성'); f.say('!출석');
+  assert.match(f.say('!출석현황'), /오늘 출석 1명$/);
+  f.say('!내정보 생성', 'u2', '바다'); f.say('!출석', 'u2', '바다');
+  f.store.transaction('a', r => { r.users.u2.attendStreak = 5; r.users.u2.attendance = '2026-12-09'; });
+  const text = f.say('!출석현황', 'u3', '구름');
+  assert.match(text, /오늘 출석 2명 · 최장 연속 출석 바다님 5일/);
+  f.say('!내정보 생성', 'u3', '구름');
+  assert.match(f.say('!출석현황', 'u3', '구름'), /!출석 으로 나도 출석해요/);
+});

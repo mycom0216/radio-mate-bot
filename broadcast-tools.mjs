@@ -32,3 +32,13 @@ export function parsePicks(input){
   if(unique.some(x=>[...x].length>PICK_LEN))throw Error(`한 항목은 ${PICK_LEN}자 이내로 적어 주세요.`);
   return unique;
 }
+
+// DJ 안내 카드: DJ가 글을 정해 두면 청취자가 !규칙 / !소개 / !링크 로 볼 수 있어요.
+export const INFO_CARDS={규칙:'📜 방송 규칙',소개:'🙋 DJ 소개',링크:'🔗 DJ 링크'};
+export const INFO_MAX=150;
+export function cleanInfo(input){
+  const text=String(input||'').replace(/[\r\n\t]+/gu,' ').replace(/\s+/gu,' ').trim();
+  if(!text)throw Error('내용을 적어 주세요.');
+  if([...text].length>INFO_MAX)throw Error(`내용은 ${INFO_MAX}자 이내로 적어 주세요. (지금 ${[...text].length}자)`);
+  return text;
+}
