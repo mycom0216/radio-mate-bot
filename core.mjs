@@ -81,6 +81,7 @@ import {parseToneExample,addExample,addAvoid,listTone,removeExample,TONE_MAX,AVO
 import {Outbox} from './outbox.mjs';
 import {LOTTERY_RANKS,drawLottery,lotteryPrize,lotteryRewardTable} from './lottery.mjs';
 import {playQuiz,plainQuizAnswer,activeQuizRound} from './quiz.mjs';
+import {isHelpAsk,startText,helpTopic,helpTopicName,suggestCommand,suggestText} from './easy-help.mjs';
 import {extraDefaults,normalizeExtras,validateExtras,keywordReply,keywordMatches,playMiniGame} from './extras.mjs';
 import {parseSongRequest,songVideoId,youtubeId,musicPlatform,groupKeeps,keepName,keepExpiryLabel} from './public/song-utils.mjs';
 // ── Node 내장 모듈 ── (외부 패키지 없이 SQLite·암호·파일 기능을 씁니다)
@@ -355,6 +356,8 @@ const KNOWN_COMMANDS=['봇상태','봇수다','봇이름','채팅순위','채팅
 KNOWN_COMMANDS.push('메뉴판','전체','전체애청지수','실드','쉴드','선물','명령어','말투','말투학습','말투좋아','말투별로','말투목록','말투삭제','말투초기화','후원순위','내후원','주제','디데이','골라줘','동전','응원','신청접수','규칙','소개','링크','출석현황','로또','랜덤','건배','굿나잇','잘자','명언','인기곡','신청왕','하이파이브','축하','궁합','기분','추천곡','럭키','타로','몇시','날짜','새해','별명','위로','연애운','금전운','건강운','박수','커피','봇점검','도배방지','초성','초성순위','끝말순위','언제','마무리','귀염','초성등록','초성삭제','초성목록','지난방송','도배기록','도배해제');
 // DJ 상태(자리비움·화장실 등)입니다. DJ가 '!화장실'처럼 바로가기로 정하고, 청취자가 같은 말을 입력하면 지금 상태를 알려 줍니다.
 KNOWN_COMMANDS.push('상태','디제이상태','복귀',...Object.keys(DJ_STATUS_PRESETS));
+// 쉬운 도움말: !시작/!처음(3단계 안내), !DJ도움말(DJ 필수 명령)
+KNOWN_COMMANDS.push('시작','처음','DJ도움말','디제이도움말');
 // 아래 설정은 해당 기능이 생기기 전에 저장된 방에는 없습니다. Store.load가 없는 값을 기본값으로 채워서,
 // 웹 관리 화면에서 설정을 한 번 저장하기 전에도 기능이 정상 동작하게 합니다.
 const NEW_SETTING_KEYS=['donationDonorTicketEvery','djRankDaily','djRankDailyDate','djRankMonthly','djRankMonthlyMonth','djRankPrevMonthly','djRankPrevMonth','battleTargetSpoons','battleTeamGiftSpoons','screenCaptureMin','fishingWho','fishingLuck','donationTicketEnabled','donationTicketMin','donationTicketCount','donationExpEnabled','donationExpMin','donationExpPerSpoon','donationDonorTicketEnabled','donationDonorTicketMin','donationDonorTicketCount','lotteryFirstExp','lotteryFirstPt','lotterySecondExp','lotterySecondPt','lotteryThirdExp','lotteryThirdPt','battleEnabled','battleMinutes','battleGiftSpoons','battleFirstPt','battleFirstExp','battleSecondPt','battleSecondExp','battleThirdPt','battleThirdExp'];
@@ -875,6 +878,8 @@ export class Engine {
     // ── [3] 명령어(!)가 아닌 말 ── "정규시간 언제야?" 같은 자연어 질문 → 정규시간 안내 / handleAsync 가 만든 자연 대화 → naturalCommand
     if(!text.startsWith('!')&&asksRegularSchedule(text)){r.lastResponse=now;return {text:this.regularScheduleReply(r,false,now)};}
     if(preparedLottery?.natural)return this.naturalCommand(r,e,now,preparedLottery);
+    // 느낌표 없이 "도움말" "사용법"만 쳐도 3단계 안내를 보냅니다. (진행 중인 퀴즈 정답 입력은 handleAsync 에서 먼저 걸러져 여기까지 오지 않음)
+    if(!text.startsWith('!')&&!request&&isHelpAsk(text)){r.lastResponse=now;return {text:startText()};}
     if(!text.startsWith('!')&&!request){
       // 메뉴판 입력 모드(!메뉴판 입력): DJ가 '1 힝구', '5스푼 구구까까'처럼 적으면 바로 메뉴판에 들어갑니다.
       const djTyping=e.isDj===true||(e.delivery===true&&String(e.user?.id)===String(r.id));
@@ -1107,7 +1112,12 @@ export class Engine {
     if(!dj&&!preparedLottery?.followup&&(e.delivery?this.replyQueueFull(r.id):now-r.lastResponse<s.responseGap*1000))return {text:null,suppressed:'cooldown',retryAfterMs:Math.max(0,r.lastResponse+s.responseGap*1000-now)};
     // 알려진 명령어가 아니면 DJ가 만든 키워드 응답 규칙(예: '!공지사항' 같은 사용자 정의 말)을 찾아봅니다.
     const known=KNOWN_COMMANDS;
-    if(!known.includes(cmd)&&!request){const out=keywordReply(r,e,now);if(out.text)this.store.log(r.id,e.user.id,'keyword-reply',{ruleId:out.ruleId},now);return out;}
+    if(!known.includes(cmd)&&!request){
+      const out=keywordReply(r,e,now);if(out.text)this.store.log(r.id,e.user.id,'keyword-reply',{ruleId:out.ruleId},now);
+      // 키워드 규칙도 없는데 진짜 명령어와 한 글자쯤 다르면(!출선) "혹시 !출석 인가요?" 하고 알려 줍니다. 비슷한 게 없으면 계속 조용히 무시합니다.
+      if(!out.text){const guess=suggestCommand(cmd,known);if(guess)return answer(suggestText(guess));}
+      return out;
+    }
     // 여기부터는 말한 사람(e.user.id)이 반드시 필요합니다. u=이 방에 등록된 프로필(없을 수 있음).
     if(!e.user?.id)fail('청취자 식별 정보가 없습니다.');
     let u=r.users[e.user.id];
@@ -1142,6 +1152,10 @@ export class Engine {
     // ── [7] 안내·정보 명령 ── (프로필 없이도 사용 가능, 대부분 누구나)
     // !도움말 [2] / !명령어 · !채팅방 · !보이스카드 · !스푼(충전 안내) · !애청온도 · !공지
     if(cmd==='명령어')cmd='도움말'; // !명령어 도 도움말로
+    // 쉬운 도움말 (누구나): !시작 · !처음 = 처음 온 사람용 3단계 / !도움말 신청곡|게임|정보|DJ = 주제별 한 줄 / !DJ도움말 = DJ 필수 명령
+    if(cmd==='시작'||cmd==='처음')return answer(startText());
+    if(cmd==='DJ도움말'||cmd==='디제이도움말')return answer(helpTopic('DJ',s));
+    if(cmd==='도움말'&&helpTopicName(arg))return answer(helpTopic(helpTopicName(arg),s));
     if(cmd==='도움말'&&arg==='2')return answer('더보기 | 신청곡 !내순번(내 대기 순서) | 후원 !메뉴판(리액션 목록) | DJ상태 !상태 · DJ !화장실·!자리비움·!통화중 → !복귀 | 투표 !투표 번호 · !투표 결과 · DJ !투표 시작 보기1 | 보기2 · !투표 종료 | !전체 애청지수 [페이지] | DJ !방송요약(신청·후원 집계) | 게임 !묵찌빠 가위/바위/보 → 묵/찌/빠');
     if(cmd==='도움말')return answer(`시작 !내정보 · !출석 | 신청곡 !신청곡 · !이전곡 · !현재곡 · !다음곡 · DJ !재생 !멈춤 !삭제 | 정보 !랭킹 · !킵 · !스푼 · !운세 · !방송시간 · !출석랭킹 · !보이스카드 | 게임 !복권${s.fishing?' · !낚시':''}${s.odd?' · !홀/!짝':''}${s.roulette?' · !룰렛':''}${s.rps?' · !가위바위보':''}${s.dice?' · !주사위':''}${s.numberGuess?' · !숫자맞히기':''}${s.quiz?' · !퀴즈 → 정답만 입력 · !포기':''} | !도움말 2`);
     if(cmd==='채팅방')return answer(r.chat?.enabled&&r.chat.token?`우리 방송 대화방 ♡ ${this.publicUrl}/chat/${r.chat.token} (스푼과 별도 채팅방)`:'DJ가 아직 앱 채팅방을 열지 않았습니다.');
