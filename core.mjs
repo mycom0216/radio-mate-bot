@@ -1,6 +1,6 @@
 import {setAutomation} from './automation.mjs';
 import {parseMenuPaste} from './public/menu-paste.mjs';
-import {parseDday,ddayLines,ddayLabel,parsePicks,DDAY_MAX,DDAY_NAME_MAX,INFO_CARDS,cleanInfo,lottoNumbers,parseRange,GOODNIGHTS,QUOTES,popularSongs,topRequesters,cleanTarget,compatibility,compatLabel,MOODS,moodIcon,moodTally,luckyToday,tarotToday,kstClock,kstDateLabel,daysToNewYear,nicknameToday,COMFORTS,LUCK_KINDS,luckScore,COFFEES,recentPlayNote,closingText,CLOSING_RE} from './broadcast-tools.mjs';
+import {parseDday,ddayLines,ddayLabel,parsePicks,DDAY_MAX,DDAY_NAME_MAX,INFO_CARDS,cleanInfo,lottoNumbers,parseRange,GOODNIGHTS,QUOTES,popularSongs,topRequesters,cleanTarget,compatibility,compatLabel,MOODS,moodIcon,moodTally,luckyToday,tarotToday,kstClock,kstDateLabel,daysToNewYear,nicknameToday,COMFORTS,LUCK_KINDS,luckScore,COFFEES,recentPlayNote,closingText,CLOSING_RE,attendanceMilestone,kstStamp,saveBroadcastLog,broadcastLogLine} from './broadcast-tools.mjs';
 import {assistantRequest} from './lifestyle.mjs';
 import {Conversation,squash,callsBot,botNames,talkOf,fallbackChat} from './converse.mjs';
 import {diningQuery,diningPrompt,normalizeCommand} from './dining.mjs';
@@ -13,7 +13,8 @@ import {pickBalance,BALANCE_MINUTES} from './balance.mjs';
 import {compliment,joke} from './cheer.mjs';
 import {startChain,chainStatus,stopChain,playChain,finishIdle,chainBoard} from './word-chain.mjs';
 import {SpamGuard,SPAM_SAME_COUNT,SPAM_BURST_COUNT,SPAM_MUTE_MS} from './spam-guard.mjs';
-import {startChosung,answerChosung,giveUpChosung,finishIdleChosung,chosungBoard} from './chosung.mjs';
+import {startChosung,answerChosung,giveUpChosung,finishIdleChosung,chosungBoard,addChosungWord,removeChosungWord,listChosungWords} from './chosung.mjs';
+import {CUTE_LEVELS} from './cute-tone.mjs';
 import {parseGoal,setGoal,clearGoal,goalText,addGoalDonation} from './goal.mjs';
 import {parseBotName} from './bot-tag.mjs';
 import {parseLevel,applyLevel,currentLevel,LEVEL_TEXT,botStatusText} from './chat-level.mjs';
@@ -267,7 +268,7 @@ const n=x=>Number(x).toLocaleString('ko-KR');
 // 느낌표 뒤 첫 낱말이 이 목록에 있으면 진짜 명령어입니다. "!간호사"처럼 정답만 입력한 말과 구분하는 데 쓰며, 겹치면 명령어가 우선입니다.
 const KNOWN_COMMANDS=['봇상태','봇수다','봇이름','채팅순위','채팅랭킹','채팅왕','내채팅','칭찬','아재개그','끝말잇기','잇기','목표','추첨','뭐먹지','메뉴추천','밸런스','밸런스게임','사연','익명사연','타이머','휴방','방문','생일','다음방송','정규시간','채팅방','전국날씨','날씨','맛집','카페','채팅','대화','내정보','출석','낚시','홀','짝','홀짝','복권','랭킹','랭킹조회','애청랭킹','경험치랭킹','애청지수','애청온도','온도','라디오메이트','봇호출','랭크','랭크조회','랭킹등록','랭크등록','초이스','초이스조회','초이스안내','초이스등급','초이스기준','방송기록','신청곡','신청취소','신청곡취소','신청곡목록','현재곡','다음곡','이전곡','재생','멈춤','삭제','도감','아이템','가방','버프','킵','룰렛','가위바위보','묵찌빠','주사위','숫자맞히기','퀴즈','정답','보이스카드','운세','방송시간','출석랭킹','내순번','순번','투표','방송요약','스푼','도움말','공지','낚시정보'];
 // 여러 낱말로 된 명령도 퀴즈 정답보다 먼저 인식합니다.
-KNOWN_COMMANDS.push('메뉴판','전체','전체애청지수','실드','쉴드','선물','명령어','말투','말투학습','말투좋아','말투별로','말투목록','말투삭제','말투초기화','후원순위','내후원','주제','디데이','골라줘','동전','응원','신청접수','규칙','소개','링크','출석현황','로또','랜덤','건배','굿나잇','잘자','명언','인기곡','신청왕','하이파이브','축하','궁합','기분','추천곡','럭키','타로','몇시','날짜','새해','별명','위로','연애운','금전운','건강운','박수','커피','봇점검','도배방지','초성','초성순위','끝말순위','언제','마무리','귀염');
+KNOWN_COMMANDS.push('메뉴판','전체','전체애청지수','실드','쉴드','선물','명령어','말투','말투학습','말투좋아','말투별로','말투목록','말투삭제','말투초기화','후원순위','내후원','주제','디데이','골라줘','동전','응원','신청접수','규칙','소개','링크','출석현황','로또','랜덤','건배','굿나잇','잘자','명언','인기곡','신청왕','하이파이브','축하','궁합','기분','추천곡','럭키','타로','몇시','날짜','새해','별명','위로','연애운','금전운','건강운','박수','커피','봇점검','도배방지','초성','초성순위','끝말순위','언제','마무리','귀염','초성등록','초성삭제','초성목록','지난방송','도배기록','도배해제');
 // DJ 상태(자리비움·화장실 등)입니다. DJ가 '!화장실'처럼 바로가기로 정하고, 청취자가 같은 말을 입력하면 지금 상태를 알려 줍니다.
 KNOWN_COMMANDS.push('상태','디제이상태','복귀',...Object.keys(DJ_STATUS_PRESETS));
 // 아래 설정은 해당 기능이 생기기 전에 저장된 방에는 없습니다. Store.load가 없는 값을 기본값으로 채워서,
@@ -684,7 +685,9 @@ export class Engine {
       const verdict=this.spam.check(r.id,e.user?.id,text,now,e.user?.nickname);
       if(verdict.block){
         if(!verdict.warn)return {text:null,suppressed:'spam'};
-        this.store.log(r.id,e.user?.id,'spam-mute',{ms:verdict.mutedMs},now);r.lastResponse=now;return {text:verdict.warn};
+        this.store.log(r.id,e.user?.id,'spam-mute',{ms:verdict.mutedMs},now);r.lastResponse=now;
+        r.spamLog=[{at:now,id:String(e.user?.id),name:String(e.user?.nickname||'청취자').slice(0,20),reason:verdict.reason},...(r.spamLog||[])].slice(0,30);
+        return {text:verdict.warn};
       }
     }
     if(!text.startsWith('!')&&asksRegularSchedule(text)){r.lastResponse=now;return {text:this.regularScheduleReply(r,false,now)};}
@@ -1254,13 +1257,40 @@ ${top===0?'참여한 사람이 없어요.':winners.length>1?`동점: ${winners.m
       if(arg==='포기'||arg==='종료'){if(!dj)fail('초성 퀴즈 종료는 DJ만 할 수 있어요.');return answer(rule(()=>giveUpChosung(r,now)));}
       return answer(rule(()=>answerChosung(r,{id:e.user.id,name:e.user.nickname||u?.name},arg,now)));
     }
+    if(cmd==='초성목록')return answer(listChosungWords(r));
+    if(cmd==='초성등록'||cmd==='초성삭제'){
+      if(!dj)fail('방 전용 초성 문제는 DJ만 관리할 수 있어요.');
+      const text=cmd==='초성등록'?rule(()=>addChosungWord(r,bits[0],bits.slice(1).join(' '))):rule(()=>removeChosungWord(r,bits[0]));
+      r.settingsRevision=(r.settingsRevision||0)+1;this.store.log(r.id,e.user.id,'chosung-words',{cmd},now);return answer(text);
+    }
     if(cmd==='끝말순위')return answer(chainBoard(r));
+    // DJ 전용: !도배기록(최근 도배 제한) · !도배해제 닉네임(또는 전체) · !지난방송 [번호](방송이 끝날 때 남긴 요약)
+    if(cmd==='도배기록'||cmd==='도배해제'||cmd==='지난방송'){
+      if(!dj)fail('DJ 전용 명령어입니다.');
+      if(cmd==='지난방송'){
+        const logs=r.broadcastLogs||[];
+        if(!logs.length)return answer('아직 저장된 지난 방송 요약이 없어요. 방송이 끝나면 자동으로 남아요.');
+        if(arg){const i=Number(arg)-1;if(!Number.isInteger(i)||!logs[i])fail(`사용법: !지난방송 번호 (1~${logs.length})`);return answer(logs[i].text);}
+        return answer(`📚 지난 방송 ${logs.length}개 · 자세히는 !지난방송 번호 | ${logs.slice(0,3).map(broadcastLogLine).join(' | ')}`.slice(0,200));
+      }
+      if(cmd==='도배기록'){
+        const log=r.spamLog||[];
+        return answer(log.length?`🛡️ 최근 도배 제한 ${log.length}건 | ${log.slice(0,4).map(x=>`${x.name} ${kstStamp(x.at)} (${x.reason})`).join(' | ')} | 풀기: !도배해제 닉네임`.slice(0,200):'최근 도배로 제한된 청취자가 없어요.');
+      }
+      if(!arg)fail('사용법: !도배해제 닉네임 (모두 풀려면 !도배해제 전체)');
+      if(arg==='전체'){this.spam.clear(r.id);this.store.log(r.id,e.user.id,'spam-release',{all:true},now);return answer('🛡️ 도배 제한을 모두 풀었어요.');}
+      const hit=(r.spamLog||[]).find(x=>x.name===arg||x.name.toLowerCase()===arg.toLowerCase());
+      if(!hit)fail('도배 제한 기록에서 그 닉네임을 찾지 못했어요. !도배기록 으로 확인해 주세요.');
+      const released=this.spam.release(r.id,hit.id);this.store.log(r.id,e.user.id,'spam-release',{user:hit.id},now);
+      return answer(released?`🛡️ ${hit.name}님의 도배 제한을 풀었어요.`:`${hit.name}님은 지금 제한 중이 아니에요.`);
+    }
     // 귀여운 말투(!귀염 켜기·끄기·상태): 봇이 보내는 답을 해요체·'~'·이모티콘으로 다듬고, 먼저 말 걸 때는 애교를 더해요. (DJ 전용, 기본 켜짐)
     if(cmd==='귀염'){
       if(!dj)fail('DJ 전용 명령어입니다.');
       if(arg==='켜기'||arg==='끄기'){r.cuteOff=arg==='끄기';r.settingsRevision=(r.settingsRevision||0)+1;this.store.log(r.id,e.user.id,'cute-tone',{on:!r.cuteOff},now);}
-      else if(arg&&arg!=='상태')fail('사용법: !귀염 켜기 · 끄기 · 상태');
-      return answer(r.cuteOff?'귀여운 말투가 꺼져 있어요. 켜려면 !귀염 켜기':'귀여운 말투가 켜져 있어요~ 끄려면 !귀염 끄기');
+      else if(CUTE_LEVELS.includes(arg)){r.cuteOff=false;r.cuteLevel=arg;r.settingsRevision=(r.settingsRevision||0)+1;this.store.log(r.id,e.user.id,'cute-tone',{on:true,level:arg},now);}
+      else if(arg&&arg!=='상태')fail('사용법: !귀염 켜기 · 끄기 · 약하게 · 보통 · 강하게 · 상태');
+      return answer(r.cuteOff?'귀여운 말투가 꺼져 있어요. 켜려면 !귀염 켜기':`귀여운 말투가 켜져 있어요~ (${r.cuteLevel||'보통'}) 세기는 !귀염 약하게·보통·강하게, 끄려면 !귀염 끄기`);
     }
     // DJ 전용 점검·설정: !봇점검(연결·전송 상태 한눈에) · !도배방지 켜기/끄기/상태 · !마무리(방송 마무리 인사)
     if(cmd==='봇점검'||cmd==='도배방지'||cmd==='마무리'){
@@ -1274,8 +1304,9 @@ ${top===0?'참여한 사람이 없어요.':winners.length>1?`동점: ${winners.m
       if(arg)fail('사용법: !봇점검');
       const counts={};for(const row of this.store.db.prepare('SELECT status,COUNT(*) c FROM outbox WHERE room=? AND created>? GROUP BY status').all(r.id,now-1800000))counts[row.status]=row.c;
       const waiting=(counts.pending||0)+(counts.sending||0),failed=(counts.failed||0)+(counts.uncertain||0)+(counts.expired||0);
+      const oldest=this.store.db.prepare("SELECT MIN(created) c FROM outbox WHERE room=? AND status='pending'").get(r.id)?.c,backlog=waiting>=5||(oldest&&now-oldest>60000);
       const last=r.lastResponse?`${djElapsed(now-r.lastResponse)} 전`:'기록 없음';
-      return answer(`🩺 봇 점검: 방송 ${r.live?'연결됨':'연결 안 됨'} · 봇 ${s.botOff?'꺼짐':'켜짐'}${s.quiet?' · 조용 모드':''} · 전송 대기 ${waiting}건 · 최근 30분 실패 ${failed}건 · 마지막 응답 ${last} · 도배 방지 ${r.spamOff?'꺼짐':'켜짐'}${failed?' ⚠ 전송 기록을 확인하세요':''}`.slice(0,200));
+      return answer(`🩺 봇 점검: 방송 ${r.live?'연결됨':'연결 안 됨'} · 봇 ${s.botOff?'꺼짐':'켜짐'}${s.quiet?' · 조용 모드':''} · 전송 대기 ${waiting}건${backlog?' ⚠ 답이 밀리고 있어요':''} · 최근 30분 실패 ${failed}건 · 마지막 응답 ${last} · 도배 방지 ${r.spamOff?'꺼짐':'켜짐'}${failed?' ⚠ 전송 기록을 확인하세요':''}`.slice(0,200));
     }
     // 출석 현황(!출석현황): 오늘 출석한 청취자 수와 가장 길게 이어 간 연속 출석을 보여 줘요. (누구나)
     if(cmd==='출석현황'){
@@ -1449,7 +1480,7 @@ ${top===0?'참여한 사람이 없어요.':winners.length>1?`동점: ${winners.m
       if(!s.attendance)fail('출석 기능이 꺼져 있습니다.');if(u.attendance===dates(now).day)fail(`오늘은 이미 출석했습니다. (연속 ${attendanceStreak(u,now)}일)`);
       if(!Number.isSafeInteger(u.tickets+20))fail('복권 보유량이 정확히 처리 가능한 정수 범위를 초과합니다.');
       const streak=attendanceStreak(u,now)>0?Math.min(99999,Math.max(1,u.attendStreak||0)+1):1;u.attendStreak=streak;u.attendBest=Math.max(u.attendBest||0,streak);
-      u.attendance=dates(now).day;u.tickets+=20;u.ticketRevision=(u.ticketRevision||0)+1;this.store.log(r.id,u.id,'attendance',{tickets:20,streak},now);return answer(`${u.name}님 출석! 복권 20장 지급 · 연속 ${streak}일`);
+      u.attendance=dates(now).day;u.tickets+=20;u.ticketRevision=(u.ticketRevision||0)+1;this.store.log(r.id,u.id,'attendance',{tickets:20,streak},now);return answer(`${u.name}님 출석! 복권 20장 지급 · 연속 ${streak}일${attendanceMilestone(streak)}`);
     }
     if(cmd==='복권'){
       const auto=bits.length===1&&bits[0]==='자동';
@@ -1791,6 +1822,14 @@ ${top===0?'참여한 사람이 없어요.':winners.length>1?`동점: ${winners.m
   liveEnd(r,now){
     const session=r.liveSession;if(!session?.open)return;
     session.open=false;session.last=Math.min(now,session.touched+180000);if(r.report)r.report.end=session.last;
+    // 방송이 끝나면 방송 요약을 기록으로 남깁니다. (!지난방송 · 관리 화면 '지난 방송 요약')
+    try{
+      const rep=r.report;
+      if(rep){
+        const songs=(r.songHistory||[]).filter(x=>x.completedAt>=rep.since),top=popularSongs(songs,1)[0],day=dates(session.last).day;
+        saveBroadcastLog(r,{start:rep.since,end:session.last,minutes:Math.floor(Math.max(0,session.last-rep.since)/60000),requests:rep.requests,played:songs.length,donations:rep.donations,spoons:rep.spoons,topSong:top?[...top.title].slice(0,40).join(''):'',attended:Object.values(r.users||{}).filter(x=>x.attendance===day).length,text:this.closingText(r,session.last)});
+      }
+    }catch{/* 요약 저장 실패가 방송 종료 처리를 막지 않게 */}
   }
   // 점검 때마다 호출: 진행 중인 방송에 '확인 신호'를 남기고, 닫힌 지 2분이 지난 세션을 집계에 더합니다.
   liveMaintain(r,now){

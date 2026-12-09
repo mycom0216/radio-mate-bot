@@ -172,3 +172,20 @@ export function closingText(parts,limit=200){
   return out;
 }
 export const CLOSING_RE=/(오늘\s*방송\s*(은|도)?\s*(여기까지|여기서\s*마칠|마칠게|마무리)|방송\s*(이제\s*)?(마칠게|마칠께|종료할게|끝낼게|끝낼께)|이만\s*방송\s*(마칠|종료|끝))/u;
+
+// ── 출석 기념일 · 지난 방송 기록 ──
+export const ATTEND_MILESTONES=[7,14,30,50,100,200,365];
+export function attendanceMilestone(streak){return ATTEND_MILESTONES.includes(streak)?` · 🎉 ${streak}일 연속 출석! 정말 대단해요`:'';}
+// 한국 시간 'MM/DD HH:MM'
+export function kstStamp(ms){const d=new Date(ms+9*3600000),p=v=>String(v).padStart(2,'0');return `${p(d.getUTCMonth()+1)}/${p(d.getUTCDate())} ${p(d.getUTCHours())}:${p(d.getUTCMinutes())}`;}
+export const BROADCAST_LOG_MAX=30,BROADCAST_LOG_MIN_MINUTES=3;
+// 방송이 끝나면 요약을 r.broadcastLogs 에 남깁니다. 같은 방송(시작 시각이 같음)은 덮어쓰고, 3분보다 짧은 연결은 기록하지 않아요.
+export function saveBroadcastLog(r,entry){
+  if(!entry||entry.minutes<BROADCAST_LOG_MIN_MINUTES)return false;
+  const list=(r.broadcastLogs||[]).filter(x=>x.start!==entry.start);
+  r.broadcastLogs=[entry,...list].sort((a,b)=>b.start-a.start).slice(0,BROADCAST_LOG_MAX);
+  return true;
+}
+export function broadcastLogLine(log,i){
+  return `${i+1}. ${kstStamp(log.start)} · ${log.minutes}분 · 신청 ${log.requests}곡 · 후원 ${log.donations}건${log.attended?` · 출석 ${log.attended}명`:''}`;
+}
