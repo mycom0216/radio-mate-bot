@@ -9,6 +9,7 @@
 //  - event_key가 같은 문장은 INSERT OR IGNORE 로 한 번만 쌓입니다(이벤트 중복 처리 방지).
 import { randomUUID } from 'node:crypto';
 import { cuteText, aegyoText } from './cute-tone.mjs';
+import { styleText } from './speech-style.mjs';
 import { isOptionalKey, capReached } from './bot-volume.mjs';
 export class Outbox {
   // store: 상태 저장소. db는 같은 SQLite 연결, locks는 "지금 전송 중인 방" 집합입니다(같은 프로세스 내 중복 전송 루프 방지).
@@ -21,6 +22,8 @@ export class Outbox {
     // 시간당 발언 상한(!봇상한): 이미 찼으면 먼저 말 걸기·환영·레이스 알림 같은 선택적 문장은 쌓지 않습니다. 명령어 답변·후원 감사 등은 그대로 나갑니다.
     if(isOptionalKey(key)&&capReached(this.db,roomData,now))return;
     if(roomData&&!roomData.cuteOff){const level=roomData.cuteLevel||'보통';text=String(key).startsWith('chat-opener:')?aegyoText(text,{level}):cuteText(text,{level});}
+    // 말씨(!말씨 존댓말·반말·반항·섞기): 귀염을 입힌 "다음에" 말끝을 바꿉니다. 기본(존댓말)이면 아무것도 바꾸지 않습니다.
+    if(roomData?.speechStyle)text=styleText(text,roomData.speechStyle,{key:String(key)});
     this.db.prepare('INSERT OR IGNORE INTO outbox(id,room,event_key,text,created,due,attempts,status) VALUES(?,?,?,?,?,?,0,?)')
       .run(randomUUID(),room,key,[...text].slice(0,200).join(''),now,now,'pending');
   }
