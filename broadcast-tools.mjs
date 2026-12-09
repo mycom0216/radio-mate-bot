@@ -102,3 +102,29 @@ export function moodTally(votes){
   for(const m of Object.values(votes||{}))map.set(m,(map.get(m)||0)+1);
   return MOODS.filter(m=>map.has(m)).map(m=>({mood:m,count:map.get(m)})).sort((p,q)=>q.count-p.count||MOODS.indexOf(p.mood)-MOODS.indexOf(q.mood));
 }
+
+// ── 오늘의 럭키 · 타로 · 몇시 ──
+// 사람(ID)과 날짜가 같으면 하루 동안 같은 결과가 나옵니다. (재미용)
+const pick=(seed,list,salt)=>list[createHash('sha256').update(`${seed}|${salt}`).digest().readUInt32BE(0)%list.length];
+export const LUCKY_COLORS=['빨강','주황','노랑','초록','하늘색','파랑','보라','분홍','하양','검정'];
+export const LUCKY_ITEMS=['이어폰','텀블러','손수건','운동화','볼펜','핸드크림','양말','안경','시계','립밤'];
+export function luckyToday(userId,day){
+  const seed=`${userId}|${day}`;
+  return {color:pick(seed,LUCKY_COLORS,'color'),item:pick(seed,LUCKY_ITEMS,'item'),number:createHash('sha256').update(`${seed}|number`).digest().readUInt32BE(0)%99+1};
+}
+export const TAROT=[
+  ['바보','새로운 시작이 기다리고 있어요. 가볍게 한 걸음 내디뎌 보세요.'],['마법사','하고 싶던 일을 실행에 옮기기 좋은 날이에요.'],['여사제','직감을 믿어 보세요. 조용히 귀 기울이면 답이 보여요.'],
+  ['여황제','따뜻한 마음이 주변에 풍요를 가져와요.'],['황제','차분하게 계획을 세우면 안정적으로 풀려요.'],['연인','좋은 사람과 즐거운 소식이 있을 수 있어요.'],
+  ['전차','밀고 나가는 힘이 좋은 날, 목표를 향해 달려요.'],['힘','부드러운 마음이 가장 큰 힘이 돼요.'],['은둔자','잠시 혼자만의 시간을 가지면 생각이 맑아져요.'],
+  ['운명의 수레바퀴','흐름이 바뀌는 때예요. 변화를 반갑게 맞이해요.'],['절제','무리하지 말고 균형을 맞추면 좋아요.'],['별','희망이 보이는 날, 소원을 떠올려 보세요.'],
+  ['달','마음이 조금 흔들려도 괜찮아요. 시간이 지나면 선명해져요.'],['태양','밝고 즐거운 기운이 가득한 하루예요!'],['세계','하나의 마무리와 멋진 성취가 찾아와요.'],
+];
+export function tarotToday(userId,day){
+  const [name,text]=TAROT[createHash('sha256').update(`${userId}|${day}|tarot`).digest().readUInt32BE(0)%TAROT.length];
+  return {name,text};
+}
+// 한국 시간 '오후 3시 07분'
+export function kstClock(ms){
+  const d=new Date(ms+9*3600000),h=d.getUTCHours(),m=d.getUTCMinutes();
+  return `${h<12?'오전':'오후'} ${h%12||12}시 ${String(m).padStart(2,'0')}분`;
+}

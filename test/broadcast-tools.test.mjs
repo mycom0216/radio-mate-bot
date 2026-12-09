@@ -231,3 +231,27 @@ test('!추천곡: 최근 재생한 곡 중에서 하나를 골라 줍니다', ()
   f.store.transaction('a', r => { r.songHistory = [{ title: '봄날' }, { title: '좋은 날' }, { title: '봄날' }, { title: '' }]; });
   assert.equal(f.say('!추천곡'), '🎵 오늘의 추천곡: 좋은 날', '중복·빈 제목 제외 후 마지막 곡');
 });
+
+import { luckyToday, tarotToday, kstClock, LUCKY_COLORS, LUCKY_ITEMS, TAROT } from '../broadcast-tools.mjs';
+
+test('!럭키·!타로: 같은 사람은 같은 날 같은 결과, 값은 목록 안에서만', () => {
+  const l = luckyToday('u1', '2026-12-09');
+  assert.deepEqual(luckyToday('u1', '2026-12-09'), l);
+  assert.ok(LUCKY_COLORS.includes(l.color) && LUCKY_ITEMS.includes(l.item) && l.number >= 1 && l.number <= 99);
+  assert.ok([...Array(20).keys()].some(i => luckyToday('u1', `2026-12-${String(i + 1).padStart(2, '0')}`).color !== l.color || luckyToday(`x${i}`, '2026-12-09').item !== l.item));
+  const t = tarotToday('u1', '2026-12-09');
+  assert.deepEqual(tarotToday('u1', '2026-12-09'), t);
+  assert.ok(TAROT.some(([name]) => name === t.name));
+  const f = setup();
+  const lucky = f.say('!럭키'), tarot = f.say('!타로');
+  assert.match(lucky, /^🍀 하늘님의 오늘 럭키: 색 \S+ · 숫자 \d+ · 아이템 \S+$/);
+  assert.match(tarot, /^🔮 하늘님의 오늘의 타로: .+ — .+/);
+  assert.equal(f.say('!럭키'), lucky); assert.equal(f.say('!타로'), tarot);
+});
+
+test('!몇시: 한국 시간을 오전/오후로 알려 줍니다', () => {
+  assert.equal(kstClock(Date.UTC(2026, 11, 9, 6, 7)), '오후 3시 07분'); // 15:07 KST
+  assert.equal(kstClock(Date.UTC(2026, 11, 9, 15, 0)), '오전 12시 00분'); // 00:00 KST
+  assert.equal(kstClock(Date.UTC(2026, 11, 9, 3, 30)), '오후 12시 30분'); // 12:30 KST
+  assert.match(setup().say('!몇시'), /^🕒 지금은 한국 시간 (오전|오후) \d+시 \d{2}분이에요\.$/);
+});
