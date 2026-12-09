@@ -2,7 +2,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Engine, Store } from '../core.mjs';
-import { enforced, planOf, hasFeature, grantPlan, planSummary, planText, lockedText, PRO_FEATURES, MAX_PLAN_DAYS } from '../plans.mjs';
+import { enforced, planOf, hasFeature, grantPlan, planSummary, planText, lockedText, PRO_FEATURES, MAX_PLAN_DAYS, daysLeft, trialBlock, startTrial, TRIAL_DAYS } from '../plans.mjs';
+import { parseArgs, grant } from '../tools/grant-plan.mjs';
 
 const NOW = Date.parse('2026-12-09T03:00:00Z');
 function setup() {
@@ -40,6 +41,8 @@ test('잠금 켜짐: 무료는 막히고 프로는 열리며 만료되면 다시
   assert.throws(() => grantPlan(r, 'pro', MAX_PLAN_DAYS + 1, NOW), /기간은/);
   assert.throws(() => grantPlan(r, 'pro', 1.5, NOW), /기간은/);
   assert.throws(() => hasFeature(r, '없는기능', NOW), /알 수 없는/);
+  assert.match(planText(r, NOW), /!플랜 체험/, '체험을 안 썼으면 체험 안내');
+  r.trialUsed = NOW;
   assert.match(planText(r, NOW), /무료.*운영자에게 문의/);
 }));
 
@@ -66,4 +69,57 @@ test('채팅: 잠금 켜짐이면 프로 명령이 막히고 무료 명령은 �
 test('프로 기능 키는 4개이고 이름이 비어 있지 않다', () => {
   assert.deepEqual(Object.keys(PRO_FEATURES).sort(), ['capAdvice', 'newcomer', 'undo', 'usage']);
   assert.ok(Object.values(PRO_FEATURES).every(Boolean));
+});
+
+test('무료 체험: 한 번만, 7일, 이미 프로면 불가, 잠금 꺼짐이면 불필요', () => {
+  const r = {};
+  assert.match(trialBlock(r, NOW), /잠금이 없어서/);
+  withEnforced(() => {
+    assert.equal(trialBlock(r, NOW), '');
+    assert.equal(planSummary(r, NOW).canTrial, true);
+    assert.match(planText(r, NOW), /!플랜 체험/);
+    const g = startTrial(r, NOW);
+    assert.equal(g.until, NOW + TRIAL_DAYS * 86400000);
+    assert.equal(planOf(r, NOW), 'pro');
+    assert.match(trialBlock(r, NOW), /이미 프로/);
+    assert.equal(daysLeft(r, NOW), 7);
+    assert.match(planText(r, NOW + 2 * 86400000), /⏰ 5일 남았어요/);
+    assert.equal(planSummary(r, NOW).daysLeft, 7);
+    assert.equal(planOf(r, NOW + 8 * 86400000), 'free');
+    assert.match(trialBlock(r, NOW + 8 * 86400000), /한 번만/);
+    assert.equal(planSummary(r, NOW + 8 * 86400000).canTrial, false);
+    assert.equal(daysLeft({ plan: 'pro', planUntil: 0 }, NOW), null, '무기한은 남은 일수 없음');
+    grantPlan(r, 'pro', 30, NOW + 8 * 86400000);                 // 운영자가 부여하면 체험 후에도 가능
+    assert.equal(planText(r, NOW + 8 * 86400000).includes('⏰'), false, '30일 남으면 임박 문구 없음');
+  });
+});
+
+test('채팅 !플랜 체험: 시작 → 프로 기능 열림 → 두 번째는 거절', () => withEnforced(() => {
+  const f = setup();
+  assert.match(f.say('!플랜'), /!플랜 체험/);
+  assert.match(f.say('!플랜 체험', 'u1'), /DJ 전용/);
+  assert.match(f.say('!사용현황'), /🔒/);
+  assert.match(f.say('!플랜 체험'), /7일 무료 체험을 시작/);
+  assert.match(f.say('!사용현황'), /명령어|아직 기록/);
+  assert.match(f.say('!플랜 체험'), /이미 프로/);
+  f.store.transaction('a', r => { r.plan = 'free'; r.planUntil = 0; });
+  assert.match(f.say('!플랜 체험'), /한 번만/);
+  f.store.db.close();
+}));
+
+test('운영자 도구: 인자 검사와 호출 형식, 토큰은 오류에 노출되지 않음', async () => {
+  assert.deepEqual(parseArgs(['https://x.example/', 'r1', 'pro', '30']), { url: 'https://x.example', room: 'r1', plan: 'pro', days: 30 });
+  assert.equal(parseArgs(['https://x.example', 'r1', 'pro']).days, null);
+  assert.throws(() => parseArgs(['https://x.example', 'r1', 'gold']), /사용법/);
+  assert.throws(() => parseArgs(['ftp://x', 'r1', 'pro']), /http/);
+  assert.throws(() => parseArgs(['https://x', 'r1', 'pro', '0']), /일수/);
+  const token = 'T'.repeat(30);
+  let seen;
+  const ok = async (url, init) => { seen = { url, init }; return { ok: true, status: 200, json: async () => ({ ok: true, plan: 'pro', until: Date.parse('2027-01-08T00:00:00Z') }) }; };
+  assert.match(await grant({ url: 'https://x', room: 'r1', plan: 'pro', days: 30 }, token, ok), /r1: 프로 2027-01-08까지/);
+  assert.equal(seen.url, 'https://x/api/operator/plan');
+  assert.equal(JSON.parse(seen.init.body).days, 30);
+  const bad = async () => ({ ok: false, status: 401, json: async () => ({ error: '인증이 필요합니다.' }) });
+  await assert.rejects(() => grant({ url: 'https://x', room: 'r1', plan: 'pro', days: null }, token, bad), (e) => /실패\(401\)/.test(e.message) && !e.message.includes(token));
+  await assert.rejects(() => grant({ url: 'https://x', room: 'r1', plan: 'pro' }, 'short', ok), /OPERATOR_TOKEN/);
 });
