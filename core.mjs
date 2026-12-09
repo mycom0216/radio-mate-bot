@@ -83,6 +83,7 @@ import {LOTTERY_RANKS,drawLottery,lotteryPrize,lotteryRewardTable} from './lotte
 import {playQuiz,plainQuizAnswer,activeQuizRound} from './quiz.mjs';
 import {isHelpAsk,startText,helpTopic,helpTopicName,suggestCommand,suggestText} from './easy-help.mjs';
 import {quickSetup,setupChecklist} from './quick-setup.mjs';
+import {BOT_CAP_MIN,BOT_CAP_MAX,botStats,sentLastHour,capReached,statsText,keepResetWarning} from './bot-volume.mjs';
 import {extraDefaults,normalizeExtras,validateExtras,keywordReply,keywordMatches,playMiniGame} from './extras.mjs';
 import {parseSongRequest,songVideoId,youtubeId,musicPlatform,groupKeeps,keepName,keepExpiryLabel} from './public/song-utils.mjs';
 // ── Node 내장 모듈 ── (외부 패키지 없이 SQLite·암호·파일 기능을 씁니다)
@@ -358,7 +359,7 @@ KNOWN_COMMANDS.push('메뉴판','전체','전체애청지수','실드','쉴드',
 // DJ 상태(자리비움·화장실 등)입니다. DJ가 '!화장실'처럼 바로가기로 정하고, 청취자가 같은 말을 입력하면 지금 상태를 알려 줍니다.
 KNOWN_COMMANDS.push('상태','디제이상태','복귀',...Object.keys(DJ_STATUS_PRESETS));
 // 쉬운 도움말: !시작/!처음(3단계 안내), !DJ도움말(DJ 필수 명령)
-KNOWN_COMMANDS.push('시작','처음','DJ도움말','디제이도움말','빠른설정','설정점검');
+KNOWN_COMMANDS.push('시작','처음','DJ도움말','디제이도움말','빠른설정','설정점검','봇통계','봇상한');
 // 아래 설정은 해당 기능이 생기기 전에 저장된 방에는 없습니다. Store.load가 없는 값을 기본값으로 채워서,
 // 웹 관리 화면에서 설정을 한 번 저장하기 전에도 기능이 정상 동작하게 합니다.
 const NEW_SETTING_KEYS=['donationDonorTicketEvery','djRankDaily','djRankDailyDate','djRankMonthly','djRankMonthlyMonth','djRankPrevMonthly','djRankPrevMonth','battleTargetSpoons','battleTeamGiftSpoons','screenCaptureMin','fishingWho','fishingLuck','donationTicketEnabled','donationTicketMin','donationTicketCount','donationExpEnabled','donationExpMin','donationExpPerSpoon','donationDonorTicketEnabled','donationDonorTicketMin','donationDonorTicketCount','lotteryFirstExp','lotteryFirstPt','lotterySecondExp','lotterySecondPt','lotteryThirdExp','lotteryThirdPt','battleEnabled','battleMinutes','battleGiftSpoons','battleFirstPt','battleFirstExp','battleSecondPt','battleSecondExp','battleThirdPt','battleThirdExp'];
@@ -751,6 +752,8 @@ export class Engine {
     if(this.store.db.prepare('SELECT 1 FROM events WHERE room=? AND id=?').get(roomId,event.id))return null;
     const plan=this.conversation.plan({roomId,event,settings:s,now,opener,isRegion:token=>!!this.lifestyle.resolveRegion?.(token),lastResponse:event.delivery?0:r.lastResponse}); // 스푼 채팅은 응답 간격에 걸려도 대기열로 보내므로 간격 때문에 건너뛰지 않음
     if(!plan||plan.kind==='service'&&this.bulkBlocked(roomId,event,now))return null;
+    // 시간당 발언 상한(!봇상한)이 찼으면, 봇을 직접 부른 말(call)·이어 말하기(session)만 대답하고 평범한 말에 끼어드는 대답은 건너뜁니다.
+    if(plan.trigger!=='call'&&plan.trigger!=='session'&&capReached(this.store.db,r,now))return null;
     const context=this.chatContext(roomId,event,s,{natural:true,mayskip:plan.mayskip,song:r.current?.title,isDj:fromDj,opener}),promptKey=JSON.stringify([roomId,user]),started=Date.now();
     let parts,request={kind:'chat',arg:''},needsRegion=false;
     if(plan.kind==='service'){
@@ -1557,6 +1560,18 @@ ${top===0?'참여한 사람이 없어요.':winners.length>1?`동점: ${winners.m
       return answer(released?`🛡️ ${hit.name}님의 도배 제한을 풀었어요.`:`${hit.name}님은 지금 제한 중이 아니에요.`);
     }
     // ── 귀여운 말투 (DJ 전용) ──
+    // 봇 말수 관리 (DJ 전용): !봇통계 = 최근 1시간·24시간 발언 수 / !봇상한 N = 시간당 상한(5~500, 선택적 발언만 멈춤) · 끄기 · 상태
+    if(cmd==='봇통계'||cmd==='봇상한'){
+      if(!dj)fail('DJ 전용 명령어입니다.');
+      if(cmd==='봇통계')return answer(statsText(botStats(this.store.db,r.id,now),Number(r.botCap)||0));
+      const cap=Number(r.botCap)||0;
+      if(!arg||arg==='상태')return answer(cap>0?`봇 발언 상한: 시간당 ${cap}개 (최근 1시간 ${sentLastHour(this.store.db,r.id,now)}개). 넘으면 먼저 말 걸기·끼어들기만 쉬고 명령어 답은 계속해요. 끄려면 !봇상한 끄기`:'봇 발언 상한이 없어요. 정하려면 !봇상한 20 (한 시간에 20개까지) · 지금 말수는 !봇통계');
+      if(['끄기','없음','해제','off'].includes(arg.toLowerCase())){r.botCap=0;r.settingsRevision=(r.settingsRevision||0)+1;this.store.log(r.id,e.user.id,'bot-cap',{cap:0},now);return answer('봇 발언 상한을 껐어요.');}
+      const n=Number(arg.replace(/개$/u,''));
+      if(!Number.isInteger(n)||n<BOT_CAP_MIN||n>BOT_CAP_MAX)fail(`사용법: !봇상한 ${BOT_CAP_MIN}~${BOT_CAP_MAX} 사이 숫자 (예: !봇상한 20) · 끄기: !봇상한 끄기`);
+      r.botCap=n;r.settingsRevision=(r.settingsRevision||0)+1;this.store.log(r.id,e.user.id,'bot-cap',{cap:n},now);
+      return answer(`봇 발언 상한을 시간당 ${n}개로 정했어요. 넘으면 먼저 말 걸기·끼어들기만 쉬고, 명령어 답과 봇을 부른 말에는 계속 답해요.`);
+    }
     // 귀여운 말투(!귀염 켜기·끄기·상태): 봇이 보내는 답을 해요체·'~'·이모티콘으로 다듬고, 먼저 말 걸 때는 애교를 더해요. (DJ 전용, 기본 켜짐)
     if(cmd==='귀염'){
       if(!dj)fail('DJ 전용 명령어입니다.');
@@ -1883,7 +1898,8 @@ ${top===0?'참여한 사람이 없어요.':winners.length>1?`동점: ${winners.m
         return answer(`${u.name}님 킵 사용 완료: ${selected.name} · 남은 수량 ${selected.count-1}개\n완료 내역으로 옮겼습니다. !킵 완료 · 되돌리기: !킵 취소`);
       }
       if(bits[0]==='완료')return answer(chatPage('킵 사용 완료', [...(u.keepHistory||[])].filter(k=>k.kind==='used').reverse().map((k,i)=>`${i+1}. ${k.text} · ${new Date(k.time).toLocaleString('ko-KR',{timeZone:'Asia/Seoul'})}`),bits.slice(1).join(' '),'킵 완료','사용 완료한 킵이 없습니다.'));
-      const expiry='유효: '+keepExpiryLabel(now)+' · 말일이 지나면 보유 킵과 사용 내역 모두 초기화';
+      // 말일 3일 전부터는 "곧 초기화" 경고를 맨 앞에 붙입니다. (bot-volume.mjs keepResetWarning)
+      const expiry=(keepResetWarning(now)?keepResetWarning(now)+'\n':'')+'유효: '+keepExpiryLabel(now)+' · 말일이 지나면 보유 킵과 사용 내역 모두 초기화';
       return answer(chatPage('보유 킵',u.keeps.length?[expiry,...groupKeeps(u.keeps).map((k,i)=>`${i+1}. ${k.name} ×${k.count}`)]:[],arg,cmd,`${expiry}\n보관 중인 킵이 없습니다.`));
     }
     // !가방(내 아이템 개수) · !버프(남은 시간) (누구나)
