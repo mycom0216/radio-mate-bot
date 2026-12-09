@@ -193,3 +193,41 @@ test('!하이파이브·!축하: 이름만 불러 주고, 자기 자신·빈 이
   assert.match(f.say('!축하 하늘'), /스스로를 축하/);
   assert.match(f.say('!축하 바다 ' + '가'.repeat(41)), /40자/);
 });
+
+import { compatibility, compatLabel, moodTally } from '../broadcast-tools.mjs';
+
+test('!궁합: 이름 순서와 상관없이 같은 날은 같은 점수(0~100), 날이 바뀌면 달라질 수 있음', () => {
+  const s = compatibility('하늘', '바다', '2026-12-09');
+  assert.ok(Number.isInteger(s) && s >= 0 && s <= 100);
+  assert.equal(compatibility('바다', '하늘', '2026-12-09'), s);
+  assert.equal(compatibility('@바다님', '하늘', '2026-12-09'), s, '@·님 무시');
+  assert.equal(compatibility('하늘', '바다', '2026-12-09'), s);
+  assert.ok([...Array(30).keys()].some(i => compatibility('하늘', '바다', `2026-12-${String(i + 1).padStart(2, '0')}`) !== s));
+  assert.match(compatLabel(95), /천생연분/); assert.match(compatLabel(0), /알아 가는 중/);
+  const f = setup();
+  const text = f.say('!궁합 바다');
+  assert.match(text, /^💘 하늘님과 바다님의 오늘 궁합은 \d+점! /);
+  assert.equal(f.say('!궁합 바다'), text, '같은 날 같은 결과');
+  assert.match(f.say('!궁합 하늘'), /스스로와의 궁합은 100점/);
+  assert.match(f.say('!궁합'), /닉네임을 적어/);
+});
+
+test('!기분: 하루 단위로 기분을 모으고 집계하며, 목록에 없는 기분은 거절', () => {
+  assert.deepEqual(moodTally({a: '신남', b: '신남', c: '피곤'}), [{ mood: '신남', count: 2 }, { mood: '피곤', count: 1 }]);
+  const f = setup();
+  assert.match(f.say('!기분'), /기분을 남긴 분이 아직 없어요/);
+  assert.match(f.say('!기분 신남'), /🥳 기분 기록 완료! 오늘의 기분 \(1명\): 🥳신남 1/);
+  assert.match(f.say('!기분 신남', 'u2', '바다'), /\(2명\): 🥳신남 2/);
+  assert.match(f.say('!기분 피곤', 'u2', '바다'), /\(2명\): 🥳신남 1 · 😴피곤 1/, '다시 고르면 바뀜');
+  assert.match(f.say('!기분 화남'), /신남 · 좋음 · 설렘 · 보통 · 피곤 · 우울 중에서/);
+  assert.match(f.say('!기분'), /^오늘의 기분 \(2명\)/);
+  f.advance(24 * 3600000);
+  assert.match(f.say('!기분'), /아직 없어요/, '다음 날 새로 시작');
+});
+
+test('!추천곡: 최근 재생한 곡 중에서 하나를 골라 줍니다', () => {
+  const f = setup((a, b) => b);
+  assert.match(f.say('!추천곡'), /아직 추천할 곡이 없어요/);
+  f.store.transaction('a', r => { r.songHistory = [{ title: '봄날' }, { title: '좋은 날' }, { title: '봄날' }, { title: '' }]; });
+  assert.equal(f.say('!추천곡'), '🎵 오늘의 추천곡: 좋은 날', '중복·빈 제목 제외 후 마지막 곡');
+});

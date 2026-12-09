@@ -82,3 +82,23 @@ export function cleanTarget(input){
   if(!name||[...name].length>20||/[\r\n]/u.test(name))throw Error('누구에게 보낼지 닉네임을 적어 주세요. 예: !하이파이브 바다');
   return name;
 }
+
+// ── 궁합 · 오늘의 기분 · 추천곡 ──
+import {createHash} from 'node:crypto';
+const norm=name=>String(name||'').trim().replace(/^@+/u,'').replace(/님$/u,'').toLowerCase();
+// 두 이름과 날짜로 0~100을 정합니다. 이름 순서와 상관없이 같은 날에는 같은 값입니다. (재미용)
+export function compatibility(a,b,day){
+  const [x,y]=[norm(a),norm(b)].sort();
+  return createHash('sha256').update(`${x}|${y}|${day}`).digest().readUInt32BE(0)%101;
+}
+export function compatLabel(score){
+  return score>=90?'천생연분! 💞':score>=70?'아주 잘 맞아요 💖':score>=50?'꽤 잘 맞아요 😊':score>=30?'노력하면 좋아져요 🌱':'서로 알아 가는 중이에요 🤝';
+}
+export const MOODS=['신남','좋음','설렘','보통','피곤','우울'];
+const MOOD_ICON={신남:'🥳',좋음:'😊',설렘:'💓',보통:'😐',피곤:'😴',우울:'☁️'};
+export const moodIcon=m=>MOOD_ICON[m]||'🙂';
+export function moodTally(votes){
+  const map=new Map();
+  for(const m of Object.values(votes||{}))map.set(m,(map.get(m)||0)+1);
+  return MOODS.filter(m=>map.has(m)).map(m=>({mood:m,count:map.get(m)})).sort((p,q)=>q.count-p.count||MOODS.indexOf(p.mood)-MOODS.indexOf(q.mood));
+}
