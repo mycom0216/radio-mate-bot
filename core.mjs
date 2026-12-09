@@ -264,7 +264,7 @@ const n=x=>Number(x).toLocaleString('ko-KR');
 // 느낌표 뒤 첫 낱말이 이 목록에 있으면 진짜 명령어입니다. "!간호사"처럼 정답만 입력한 말과 구분하는 데 쓰며, 겹치면 명령어가 우선입니다.
 const KNOWN_COMMANDS=['봇상태','봇수다','봇이름','채팅순위','채팅랭킹','채팅왕','내채팅','칭찬','아재개그','끝말잇기','잇기','목표','추첨','뭐먹지','메뉴추천','밸런스','밸런스게임','사연','익명사연','타이머','휴방','방문','생일','다음방송','정규시간','채팅방','전국날씨','날씨','맛집','카페','채팅','대화','내정보','출석','낚시','홀','짝','홀짝','복권','랭킹','랭킹조회','애청랭킹','경험치랭킹','애청지수','애청온도','온도','라디오메이트','봇호출','랭크','랭크조회','랭킹등록','랭크등록','초이스','초이스조회','초이스안내','초이스등급','초이스기준','방송기록','신청곡','신청취소','신청곡취소','신청곡목록','현재곡','다음곡','이전곡','재생','멈춤','삭제','도감','아이템','가방','버프','킵','룰렛','가위바위보','묵찌빠','주사위','숫자맞히기','퀴즈','정답','보이스카드','운세','방송시간','출석랭킹','내순번','순번','투표','방송요약','스푼','도움말','공지','낚시정보'];
 // 여러 낱말로 된 명령도 퀴즈 정답보다 먼저 인식합니다.
-KNOWN_COMMANDS.push('메뉴판','전체','전체애청지수','실드','쉴드','선물','명령어','말투','말투학습','말투좋아','말투별로','말투목록','말투삭제','말투초기화');
+KNOWN_COMMANDS.push('메뉴판','전체','전체애청지수','실드','쉴드','선물','명령어','말투','말투학습','말투좋아','말투별로','말투목록','말투삭제','말투초기화','후원순위','내후원','주제');
 // DJ 상태(자리비움·화장실 등)입니다. DJ가 '!화장실'처럼 바로가기로 정하고, 청취자가 같은 말을 입력하면 지금 상태를 알려 줍니다.
 KNOWN_COMMANDS.push('상태','디제이상태','복귀',...Object.keys(DJ_STATUS_PRESETS));
 // 아래 설정은 해당 기능이 생기기 전에 저장된 방에는 없습니다. Store.load가 없는 값을 기본값으로 채워서,
@@ -1144,6 +1144,35 @@ ${top===0?'참여한 사람이 없어요.':winners.length>1?`동점: ${winners.m
       if(before!==undefined)poll.options[before].votes--;
       poll.options[index].votes++;poll.votes[uid]=index;
       return answer(`${index+1}번 ${poll.options[index].text} ${before===undefined?'투표 완료':'로 투표를 바꿨어요'}! (현재 ${poll.options[index].votes}표)`);
+    }
+    // 이번 방송 후원 순위(!후원순위 [페이지]) · 내 후원(!내후원): 방송 요약과 같은 집계(r.report.donors)를 씁니다.
+    if(cmd==='후원순위'||cmd==='내후원'){
+      const rep=r.report,donors=rep?Object.entries(rep.donors):[];
+      const ranked=donors.map(([id,d])=>({id,name:d.name,spoons:d.spoons})).sort((a,b)=>b.spoons-a.spoons||a.name.localeCompare(b.name));
+      if(cmd==='내후원'){
+        const at=ranked.findIndex(x=>x.id===String(e.user?.id));
+        if(at<0)return answer(`${u?.name||e.user?.nickname||'청취자'}님은 이번 방송에서 아직 후원 기록이 없어요.`);
+        const me=ranked[at],ahead=ranked[at-1];
+        return answer(`💝 ${me.name}님 이번 방송 후원 ${n(me.spoons)}스푼 · ${at+1}위${ahead?` (앞 순위까지 ${n(ahead.spoons-me.spoons+1)}스푼)`:' 🥇 1위예요!'}`);
+      }
+      const medal=['🥇','🥈','🥉'];
+      return answer(chatPage('💝 이번 방송 후원 순위',ranked.map((x,i)=>`${medal[i]||`${i+1}위`} ${x.name} ${n(x.spoons)}스푼`),arg,cmd,'아직 이번 방송 후원이 없어요. 첫 후원의 주인공이 되어 보세요!',{showTitle:true}));
+    }
+    // 오늘의 주제(!주제): DJ가 정하고 누구나 확인합니다. '!주제 오늘은 여행 이야기' / '!주제 지우기'
+    if(cmd==='주제'){
+      if(!arg){
+        const t=r.topic;
+        if(!t?.text)return answer(dj?'정해 둔 주제가 없어요. !주제 오늘은 여행 이야기 처럼 정해 보세요.':'아직 DJ가 오늘의 주제를 정하지 않았어요.');
+        const ago=Math.max(0,Math.floor((now-t.time)/60000));
+        return answer(`📌 오늘의 주제: ${t.text} (${ago<1?'방금':ago<60?`${ago}분 전`:`${Math.floor(ago/60)}시간 전`} 설정)`);
+      }
+      if(!dj)fail('주제는 DJ만 정할 수 있어요. 지금 주제는 !주제 로 볼 수 있어요.');
+      if(/^(지우기|삭제|끝|종료|초기화)$/u.test(arg)){delete r.topic;return answer('오늘의 주제를 지웠어요.');}
+      const text=arg.replace(/\s+/gu,' ').trim();
+      if([...text].length>60)fail('주제는 60자 이내로 적어 주세요.');
+      r.topic={text,time:now,by:e.user.id};
+      this.store.log(r.id,e.user.id,'topic',{length:[...text].length},now);
+      return answer(`📌 오늘의 주제를 "${text}"(으)로 정했어요! 청취자는 !주제 로 볼 수 있어요.`);
     }
     if(cmd==='방송요약'){
       if(!dj)fail('방송 요약은 DJ 전용입니다.');if(arg)fail('사용법: !방송요약');
