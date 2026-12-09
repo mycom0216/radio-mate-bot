@@ -1,7 +1,9 @@
 // DJ 방송 연결 상태를 사람이 바로 이해할 수 있는 문장과 다음 할 일로 바꿉니다.
 // 스푼 API(/v1/me)는 내부 계정 번호만 주므로, 화면에는 DJ가 입력한 @아이디나 방송 채팅에서 확인한 닉네임을 보여 줍니다.
+// 방송 대기가 이 초 이상 이어지면 "다른 계정으로 동의했을 수 있음" 안내를 추가합니다.
 export const WRONG_ACCOUNT_HINT_AFTER=60; // 방송을 기다린 지 이 초가 지나면 '다른 계정으로 동의했을 수 있음' 안내를 띄웁니다.
 
+// 화면에 보여 줄 DJ 이름: 직접 입력한 @아이디 > 방송에서 확인한 태그 > 닉네임 > 방 이름 순.
 export function djLabel(r){
   if(!r)return '연결된 DJ';
   if(r.spoonHandle)return '@'+r.spoonHandle;
@@ -10,6 +12,7 @@ export function djLabel(r){
   return r.name||'연결된 DJ';
 }
 
+// 연결 단계(phase)별 사용자 안내 문구. 값은 DJ 라벨을 받아 문장을 만드는 함수입니다.
 const MESSAGES={
   connected:dj=>`${dj} 방송에 봇이 연결됐어요. 방송 채팅에 !도움말을 쳐 보세요.`,
   waiting:dj=>`${dj} 계정의 방송을 기다리는 중이에요. 방송을 켜면 10초 안에 자동으로 연결돼요.`,
@@ -21,6 +24,7 @@ const MESSAGES={
 };
 
 // info: spoon.connectionInfo(room) → {phase, since, lastCheck}
+// 방 데이터(r)와 spoon.mjs의 연결 정보(info)를 합쳐 화면용 상태 객체를 만듭니다. 알 수 없는 phase는 starting으로 취급. waitingSeconds는 대기 경과 시간, hint는 오래 기다릴 때만 붙습니다.
 export function connectionView(r,info,now=Date.now()){
   const dj=djLabel(r),connected=!!r?.live;
   const phase=connected?'connected':MESSAGES[info?.phase]?info.phase:'starting';

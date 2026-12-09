@@ -1,3 +1,5 @@
+// [live-travel-weather.mjs] 개발용 점검 스크립트: 기상청(KMA_SERVICE_KEY)·네이버 검색 키로 날씨 문구와 여행 정보(관광/숙박/교통/옷차림)를 실제로 조회해 소요 시간과 결과를 출력합니다.
+// 운영 코드가 아니며 키 값은 출력하지 않습니다.
 import assert from 'node:assert/strict';
 import {Lifestyle,assistantRequest} from './lifestyle.mjs';
 const env=process.env,service=new Lifestyle({weatherSource:'kma',kmaKey:env.KMA_SERVICE_KEY,clientId:env.NAVER_CLIENT_ID,clientSecret:env.NAVER_CLIENT_SECRET,provider:env.NAVER_SEARCH_PROVIDER||'hub'});

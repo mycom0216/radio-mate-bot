@@ -1,3 +1,6 @@
+// public/chat-levels.mjs — 봇 수다 단계(끄기·조용·보통·활발) 정의
+// 채팅 명령 !봇수다 와 관리 화면의 단계 버튼이 같은 표(CHAT_LEVELS)를 씁니다. 서버·브라우저 양쪽에서 import 합니다.
+// 연결: app.js(클릭 data-chat-level -> applyLevel -> /api/settings), extra-ui.mjs(자동채팅 화면의 버튼)
 // 봇 수다 단계(끄기·조용·보통·활발): 채팅 명령(!봇수다)과 관리 화면 버튼이 같은 값을 씁니다.
 // 단계마다 대답 방식(chatMode)·수다 정도(chatTalk)·먼저 말 걸기(chatOpener*)를 한꺼번에 바꿉니다.
 export const CHAT_LEVELS={
@@ -21,6 +24,7 @@ export function currentLevel(s){
   return '직접 설정';
 }
 
+// 설정 객체 s 에 단계 값을 덮어씁니다(저장은 호출한 쪽이 /api/settings 로).
 export function applyLevel(s,level){Object.assign(s,CHAT_LEVELS[level]);return s;}
 
 // 관리 화면: 누르면 바로 저장되는 단계 버튼 (지금 단계는 강조 · aria-pressed)

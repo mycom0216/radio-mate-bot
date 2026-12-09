@@ -1,16 +1,24 @@
+// [bot-call.mjs] "봇 호출 링크": 이미 동의가 끝난 방송의 연결을 다시 시도시키는 공개 링크/코드 기능.
+// 주요 export: BotCall 클래스 (issue / room / status / deviceCode / resolveCode / summon).
+// 연결: server.mjs의 공개 호출 라우트(/call 계열)와 spoon.mjs(summon: 재연결 시도), connection-state.mjs(상태 문구)를 씁니다.
+// 보안: 링크 토큰(32바이트 난수, base64url 43자)이 곧 권한이며, 가능한 일은 "이미 승인된 방송 연결 재시도" 하나뿐입니다.
+//       토큰 비교는 timingSafeEqual(타이밍 공격 방지), 기기용 코드는 10분 만료·최대 1000개, 같은 방 호출은 15초 간격 제한입니다.
 import {connectionView,djLabel} from './connection-state.mjs';
 import {randomBytes,timingSafeEqual} from 'node:crypto';
 
 // This capability can only retry one already-authorized broadcast connection.
 // It cannot log in, read a DJ dashboard, send chat or choose another DJ.
 export class BotCall {
+  // store: 상태 저장소, spoon: 스푼 연결 관리자, now: 시계. lastCalls는 방별 마지막 호출 시각(과호출 제한), deviceCodes는 짧은 기기 입력 코드 -> {token, expiresAt} 임시 메모리 맵입니다.
   constructor(store,spoon,{now=Date.now}={}){Object.assign(this,{store,spoon,now});this.lastCalls=new Map();this.deviceCodes=new Map();}
+  // 방의 호출 토큰을 돌려줍니다(없으면 새로 만들고, rotate면 교체해 이전 링크를 무효화). DJ가 스푼 연결에 동의해 tokens 행이 있는 방만 발급합니다.
   issue(room,{rotate=false}={}){
     if(!this.store.db.prepare('SELECT 1 FROM tokens WHERE room=?').get(room))throw Error('먼저 DJ 본인 계정으로 스푼 연결에 동의해주세요.');
     let token=this.store.load(room)?.botCall?.token;
     if(rotate||!token){token=randomBytes(32).toString('base64url');this.store.transaction(room,r=>{r.botCall={token,createdAt:this.now()};});}
     return token;
   }
+  // 토큰에서 방 ID를 찾습니다. 형식 검사 후 모든 방과 상수 시간 비교하며, 동의가 철회된 방은 제외합니다. 없으면 null.
   room(token){
     if(!/^[A-Za-z0-9_-]{43}$/.test(token))return null;
     for(const room of this.store.ids()){
@@ -20,7 +28,9 @@ export class BotCall {
     return null;
   }
   // 공개 호출 링크에는 연결 대상 표시 이름과 상태 안내만 보여 줍니다(대시보드·청취자 정보는 내보내지 않음).
+  // 공개 호출 화면에 내려줄 최소 정보만 만듭니다. 대시보드·청취자 정보는 포함하지 않습니다.
   status(room){const v=connectionView(this.store.load(room),this.spoon.connectionInfo?.(room),this.now());return {dj:v.dj,connected:v.connected,state:v.state,phase:v.phase,waitingSeconds:v.waitingSeconds,...(v.hint?{hint:v.hint}:{})};}
+  // TV·다른 기기에서 입력하기 쉬운 10자 코드를 발급(이미 유효한 코드가 있으면 재사용)합니다. 알파벳에서 0/O/1/I 같이 헷갈리는 글자를 뺐고, 만료된 항목은 지나가며 청소합니다.
   deviceCode(room){
     const token=this.store.load(room)?.botCall?.token;
     if(!token||this.room(token)!==room)throw Error('먼저 DJ 연결과 전용 호출 링크를 준비해주세요.');
@@ -33,6 +43,7 @@ export class BotCall {
     do{code=[...randomBytes(10)].map(value=>alphabet[value%32]).join('');}while(this.deviceCodes.has(code));
     const expiresAt=this.now()+10*60000;this.deviceCodes.set(code,{token,expiresAt});return {code,expiresAt,dj:djLabel(this.store.load(room))};
   }
+  // 사용자가 입력한 코드를 정규화(NFKC·대문자·공백/하이픈 제거)한 뒤 토큰으로 바꿉니다. 만료됐거나 방이 사라졌으면 코드를 지우고 null.
   resolveCode(value){
     const code=String(value||'').normalize('NFKC').toUpperCase().replace(/[\s-]/g,'');
     if(!/^[2-9A-HJ-NP-Z]{10}$/.test(code))return null;
@@ -40,6 +51,7 @@ export class BotCall {
     if(entry.expiresAt<=this.now()||!this.room(entry.token)){this.deviceCodes.delete(code);return null;}
     return entry.token;
   }
+  // 연결 재시도 요청. 15초 안에 또 부르면 429. 성공하면 최신 상태 요약을 돌려줍니다.
   async summon(room){
     const now=this.now(),last=this.lastCalls.get(room);
     if(last!==undefined&&now-last<15000)throw Object.assign(Error('연결을 확인하고 있습니다. 15초 뒤 다시 시도해주세요.'),{status:429});

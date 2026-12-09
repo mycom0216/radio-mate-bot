@@ -1,3 +1,6 @@
+// public/studio-icons.mjs — 아이콘(SVG)과 장식 요소를 화면에 입히는 모듈
+// decorateStudio/decorateStats 는 DOM 을 직접 고칩니다. 서버 호출 없음. 연결: app.js, voice.js
+// 메뉴·카드용 SVG 아이콘 경로 모음(이름 -> path 문자열).
 const paths={
  ai:'<path d="M12 3v3m0 12v3M3 12h3m12 0h3M6 6l2 2m8 8 2 2M6 18l2-2m8-8 2-2"/><circle cx="12" cy="12" r="5"/>',
  chat:'<path d="M21 11a8 8 0 0 1-8 8H7l-4 3v-7a8 8 0 0 1 8-12h2a8 8 0 0 1 8 8Z"/><path d="M7 9h10m-10 4h6"/>',
@@ -17,7 +20,9 @@ const paths={
  exp:'<path d="m12 3 3 6 7 1-5 5 1 7-6-3-6 3 1-7-5-5 7-1 3-6Z"/>',
  wave:'<path d="M3 10v4m4-8v12m5-15v18m5-15v12m4-8v4"/>'
 };
+// 아이콘 이름으로 <svg> HTML 을 만듭니다(없는 이름은 dashboard 아이콘).
 export const studioIcon=name=>`<svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">${paths[name]||paths.dashboard}</svg>`;
+// 로그인 화면·메뉴 등 정적 요소에 아이콘과 마스코트 일러스트를 채워 넣습니다. 페이지 로드 직후 한 번 호출합니다.
 export function decorateStudio(){
   document.querySelectorAll('nav button[data-page]').forEach(button=>{const label=button.querySelector('span');if(label){const icon=document.createElement('span');icon.innerHTML=studioIcon(button.dataset.page);button.replaceChildren(icon.firstChild,label);}});
   document.querySelectorAll('.brand-icon').forEach(icon=>icon.innerHTML=studioIcon('wave'));
@@ -31,6 +36,7 @@ export function decorateStudio(){
 function welcomeFriends(){return `<img class="radio-illustration" src="/radio-bloom.webp" alt="리본을 단 딸기우유빛 라디오가 구름 위에서 웃고 있어요" width="1024" height="1024" fetchpriority="high">`;}
 function radioBuddy(){return `<div class="radio-buddy" aria-hidden="true"><img src="/radio-bloom.webp" alt="" width="1024" height="1024"><div class="buddy-caption">오늘도 다정한 방송 ♡</div></div>`;}
 function pocketNote(icon){return `<svg viewBox="0 0 100 78" aria-hidden="true" focusable="false"><ellipse cx="50" cy="70" rx="29" ry="4" fill="#e9dff0"/><path d="m12 20 2 5 5 2-5 2-2 5-2-5-5-2 5-2Zm73-9 2 4 4 2-4 2-2 4-2-4-4-2 4-2Z" fill="#e4c29e"/><rect x="24" y="11" width="53" height="49" rx="11" fill="#fcf8ff" stroke="#c9b0df" stroke-width="2" transform="rotate(7 50 35)"/><g transform="translate(40 18) scale(.85)" stroke="#ae8cc5" stroke-width="1.7" fill="none" stroke-linecap="round" stroke-linejoin="round">${paths[icon]||paths.wave}</g><path d="M18 33h64v25a9 9 0 0 1-9 9H27a9 9 0 0 1-9-9Z" fill="#efe3f7" stroke="#c8aeda" stroke-width="2"/><path d="m19 35 25 17a11 11 0 0 0 12 0l25-17" fill="#f6eefa" stroke="#c8aeda" stroke-width="2"/><path d="M40 57v2m20-2v2m-13 1q3 4 6 0" stroke="#9e7db2" stroke-width="2.5" fill="none" stroke-linecap="round"/><ellipse cx="32" cy="59" rx="4" ry="2" fill="#ecc4d3"/><ellipse cx="68" cy="59" rx="4" ry="2" fill="#ecc4d3"/></svg>`;}
+// 화면 이동 뒤 호출: #shell 에 현재 page 를 표시하고, 제목 옆 스티커·통계 카드 아이콘·대시보드 소개 장식을 붙입니다.
 export function decorateStats(page='dashboard'){
   document.querySelector('#shell').dataset.page=page;
   const heading=document.querySelector('#page-title');

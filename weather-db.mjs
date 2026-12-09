@@ -1,5 +1,16 @@
+// [weather-db.mjs] 날씨 "지역 마스터 · 상류 응답 스냅샷 · 일별 기록"을 SQLite(node:sqlite DatabaseSync)에 저장·조회하는 모듈입니다. 외부 요청은 하지 않습니다.
+// 주요 export: WeatherDb 클래스 (names/national/get/resolve = 지역 조회, snapshot/saveSnapshot = 기상청 원본 스냅샷, saveDaily/storedDays = 일별 최저·최고 기록)
+// 테이블(SCHEMA):
+// - weather_location: 지역 id(표시 이름), 기상청 행정구역 코드(zone)·응답 표기(kma_name), 동네예보 격자(nx,ny), 좌표, 중기예보 코드(mid_land·mid_temp),
+// 정렬(sort), national(전국 17곳 목록 포함 여부), enabled(사용 여부), managed(코드 기준값으로 자동 갱신할지)
+// - weather_alias: 별칭 → 지역 id (예: 수원 → 경기)
+// - weather_snapshot: (product,key)별 마지막 상류 응답 JSON. 재시작 직후나 기상청 장애 때 대신 쓰는 보관본(12시간까지)
+// - weather_daily: 지역·날짜별 최저/최고/강수확률/상태. 지난 날짜의 "저장해 둔 예보값"과 "어제" 비교에 쓰며 400일 보관
+// 연결: weather-kma.mjs(KmaWeather)가 이 클래스로 스냅샷·일별 값을 읽고 쓰고, lifestyle.mjs가 지역 이름 해석(resolve)에 씁니다.
+// 시·군·구·읍면동 지역은 weather-districts.mjs / weather-places.mjs의 install* 함수가 같은 weather_location 표에 추가로 등록합니다.
 // 날씨 지역 마스터 · 상류 응답 스냅샷 · 일별 기록. 방송 데이터와 같은 SQLite(studio.sqlite)에 저장합니다.
 // 외부 요청은 SQLite 트랜잭션 밖에서 실행하고, 이 파일은 DB 읽기·쓰기만 담당합니다.
+// DB 구조(생성문). IF NOT EXISTS라 매번 실행해도 안전합니다.
 const SCHEMA=`
 CREATE TABLE IF NOT EXISTS weather_location(
  id TEXT PRIMARY KEY,
@@ -19,6 +30,7 @@ CREATE INDEX IF NOT EXISTS weather_daily_date ON weather_daily(date);`;
 // [표시 이름, 기상청 행정구역 코드(10자리), 기상청 응답의 지역 표기, 격자 X, 격자 Y, 위도, 경도, 중기육상 구역, 중기기온 지점]
 // zone·표기는 www.weather.go.kr 1시간 단위 동네예보 RSS에서 직접 확인한 값입니다. 광주·전남은 2026-07 통합으로 코드가 12로 바뀌었습니다.
 // 기상청은 알 수 없는 코드를 오류 대신 "서울특별시 동작구 신대방제2동"으로 응답하므로 표기(kma_name)까지 대조해 검증합니다.
+// 전국 날씨 목록(17개 시·도 대표 지점). 이 순서가 !전국날씨의 표시 순서(sort)가 되며 national=1로 저장됩니다.
 const NATIONAL=[
  ['서울','1114000000','서울특별시 중구',60,127,37.5665,126.978,'11B00000','11B10101'],
  ['부산','2647000000','부산광역시 연제구',98,76,35.1796,129.0756,'11H20000','11H20201'],
@@ -39,6 +51,7 @@ const NATIONAL=[
  ['제주','5011000000','제주특별자치도 제주시',53,38,33.4996,126.5312,'11G00000','11G00201']
 ];
 // 전국 목록(17개)에는 넣지 않고 이름으로만 조회하는 추가 지역입니다. 중기예보 지점 코드는 2026-11-19에 실제 응답으로 확인했습니다.
+// 이 지역들은 !날씨 지역명으로만 조회되며 전국 목록에는 나오지 않습니다(national=0). air-korea.mjs의 CITY_SIDO와 도시 목록이 같아야 합니다.
 const EXTRA=[
  ['서귀포','5013000000','제주특별자치도 서귀포시',56,33,33.2541,126.5601,'11G00000','11G00401'],
  ['목포','1211000000','전남광주통합특별시 목포시',50,66,34.8118,126.3922,'11F20000','21F20801'],
@@ -73,13 +86,19 @@ const EXTRA=[
  ['거제','4831000000','경상남도 거제시',89,68,34.8806,128.6211,'11H20000','11H20301'],
  ['양산','4833000000','경상남도 양산시',97,79,35.335,129.0378,'11H20000','11H20301']
 ];
+// 이름 별칭 → 지역 id. 예: 수원 → 경기(수원은 경기 대표 지점), 제주시 → 제주, 전남광주 → 광주.
 const ALIASES={수원:'경기',춘천:'강원',청주:'충북',홍성:'충남',전주:'전북',무안:'전남',안동:'경북',창원:'경남',경기도:'경기',강원도:'강원',충청북도:'충북',충청남도:'충남',전라북도:'전북',전라남도:'전남',경상북도:'경북',경상남도:'경남',제주도:'제주',제주시:'제주',전남광주:'광주',전남광주통합특별시:'광주'};
+// "특별시·광역시·특별자치도·특별자치시"로 끝나는 시·도 정식 이름의 꼬리(예: '서울특별시' → '서울').
 const SUFFIX=/(특별자치시|특별자치도|특별시|광역시)$/;
+// 일별 기록 보관 일수. 이보다 오래된 날짜는 prune()이 하루에 한 번 삭제합니다.
 const KEEP_DAYS=400;
+// DB 행(snake_case) → 코드에서 쓰는 지역 객체(camelCase, 0/1은 boolean). 행이 없으면 null.
 const toLocation=row=>!row?null:{id:row.id,zone:row.zone,kmaName:row.kma_name,nx:row.nx,ny:row.ny,lat:row.lat,lon:row.lon,midLand:row.mid_land,midTemp:row.mid_temp,sort:row.sort,national:!!row.national,enabled:!!row.enabled,managed:!!row.managed};
+// db는 node:sqlite의 DatabaseSync(운영에서는 방송 데이터와 같은 studio.sqlite, 테스트·시·군·구용은 ':memory:'). 생성할 때 표를 만들고 기준 지역을 심습니다.
 export class WeatherDb{
  constructor(db){this.db=db;this.prunedAt=0;db.exec(SCHEMA);this.seed();}
  // managed=1 행은 시작할 때마다 코드의 기준값으로 갱신(행정구역 개편 대응), managed=0 행은 직접 수정한 값이라 건드리지 않습니다.
+ // (ON CONFLICT ... WHERE managed=1 으로 구현. 전국 17곳 → national=1, 추가 지역 → national=0, sort는 배열 순서)
  seed(){
   const upsert=this.db.prepare(`INSERT INTO weather_location(id,zone,kma_name,nx,ny,lat,lon,mid_land,mid_temp,sort,national) VALUES(?,?,?,?,?,?,?,?,?,?,?)
    ON CONFLICT(id) DO UPDATE SET zone=excluded.zone,kma_name=excluded.kma_name,nx=excluded.nx,ny=excluded.ny,lat=excluded.lat,lon=excluded.lon,mid_land=excluded.mid_land,mid_temp=excluded.mid_temp,sort=excluded.sort,national=excluded.national
@@ -88,9 +107,13 @@ export class WeatherDb{
   const alias=this.db.prepare('INSERT OR IGNORE INTO weather_alias(alias,location) VALUES(?,?)');
   for(const [name,id] of Object.entries(ALIASES))alias.run(name,id);
  }
+ // 전국 목록(사용 중인 17곳)을 정렬 순서대로 돌려줍니다.
  national(){return this.db.prepare('SELECT * FROM weather_location WHERE enabled=1 AND national=1 ORDER BY sort,id').all().map(toLocation);}
+ // 사용 중인 모든 지역 이름 목록(전국 17곳 먼저). 안내 문구의 "지원 지역" 표시에 씁니다.
  names(){return this.db.prepare('SELECT id FROM weather_location WHERE enabled=1 ORDER BY national DESC,sort,id').all().map(row=>row.id);}
+ // id로 지역 하나를 찾습니다(사용 중인 것만). 없으면 null.
  get(id){return toLocation(this.db.prepare('SELECT * FROM weather_location WHERE id=? AND enabled=1').get(String(id)));}
+ // 사용자가 입력한 이름 → 지역. 이름 그대로 → 정식 이름의 '특별시' 등 꼬리를 뺀 이름 → 별칭 순서로 찾습니다. 못 찾으면 null.
  resolve(text){
   const raw=String(text??'').trim();if(!raw)return null;
   for(const key of new Set([raw,raw.replace(SUFFIX,''),raw.length>=3?raw.replace(/시$/,''):raw])){ // 성남시 → 성남, 서울시 → 서울
@@ -99,9 +122,13 @@ export class WeatherDb{
   }
   return null;
  }
+ // (product,key)의 마지막 상류 응답. issued=기상청 발표시각 문자열, fetched=받은 시각(ms), payload=JSON 문자열. 없으면 null.
  snapshot(product,key){const row=this.db.prepare('SELECT issued,fetched,payload FROM weather_snapshot WHERE product=? AND key=?').get(product,key);return row?{issued:row.issued,fetched:row.fetched,payload:row.payload}:null;}
+ // 스냅샷을 새로 저장하거나(같은 product·key면) 덮어씁니다. 외부 요청이 끝난 뒤 짧은 쓰기만 하도록 이 함수는 요청 자체는 하지 않습니다.
  saveSnapshot(product,key,issued,payload,now){this.db.prepare('INSERT INTO weather_snapshot(product,key,issued,fetched,payload) VALUES(?,?,?,?,?) ON CONFLICT(product,key) DO UPDATE SET issued=excluded.issued,fetched=excluded.fetched,payload=excluded.payload').run(product,key,issued,now,payload);}
  // 일별 기록: 기온은 확정값(exact)일 때만 덮어쓰고, 하루 중 늦게 받은 부분 예보(hours<18)는 더 온전한 기록을 망가뜨리지 못하게 합니다.
+ // - 이미 트랜잭션 안이면 그대로 쓰고, 아니면 BEGIN/COMMIT으로 묶습니다(실패 시 ROLLBACK).
+ // - hours: 그날 값이 몇 시간 분량의 시간별 예보에서 나왔는지(24면 하루 전체). 강수확률·상태는 시간 분량이 같거나 더 많을 때만 갱신합니다.
  saveDaily(id,days,now,source='기상청'){
   const stmt=this.db.prepare(`INSERT INTO weather_daily(location,date,min,max,rain,condition,hours,source,updated) VALUES(?,?,?,?,?,?,?,?,?)
    ON CONFLICT(location,date) DO UPDATE SET
@@ -115,11 +142,13 @@ export class WeatherDb{
   catch(error){if(own)this.db.exec('ROLLBACK');throw error;}
   this.prune(now);
  }
+ // 지역의 지정한 날짜들의 저장된 일별 기록(최저·최고가 모두 있는 것만, 날짜순). 지난 날짜 예보와 "어제" 비교에 씁니다.
  storedDays(id,dates){
   if(!dates.length)return [];
   return this.db.prepare(`SELECT date,min,max,rain,condition,hours,source FROM weather_daily WHERE location=? AND date IN (${dates.map(()=>'?').join(',')}) AND min IS NOT NULL AND max IS NOT NULL ORDER BY date`)
    .all(id,...dates).map(row=>({date:row.date,min:row.min,max:row.max,rain:row.rain,condition:row.condition||'확인 중',hours:row.hours,source:row.source}));
  }
+ // 하루에 한 번만 400일(KEEP_DAYS)보다 오래된 일별 기록을 지웁니다. 기준 날짜는 KST로 계산합니다.
  prune(now=Date.now()){
   if(now-this.prunedAt<86400000)return;this.prunedAt=now;
   this.db.prepare('DELETE FROM weather_daily WHERE date<?').run(new Date(now+9*3600000-KEEP_DAYS*86400000).toISOString().slice(0,10));

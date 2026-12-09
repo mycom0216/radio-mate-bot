@@ -1,3 +1,5 @@
+// [live-dining-check.mjs] 개발용 점검 스크립트: 실제 네이버 검색 키로 맛집/카페 장소 검색과 채팅 명령(!맛집추천 등)을 직접 호출해 봅니다.
+// 실행: node --env-file=.env live-dining-check.mjs (NAVER_CLIENT_ID/SECRET 필요). 운영 코드가 아니며 테스트 스위트(test/)에는 포함되지 않습니다. 키 값은 출력하지 않습니다.
 import assert from 'node:assert/strict';
 import {Store,Engine} from './core.mjs';
 import {Lifestyle} from './lifestyle.mjs';

@@ -1,4 +1,8 @@
+// public/youtube-player.mjs — YouTube IFrame 플레이어 래퍼(신청곡 재생용)
+// https://www.youtube.com/iframe_api 를 불러와 영상을 재생합니다. 서버 API 호출 없음. 연결: playback.mjs(진행 관리), playback-position.mjs(이어 듣기), app.js
+// YouTube IFrame API 스크립트를 한 번만 불러오기 위한 Promise 보관.
 let apiPromise;
+// YouTube IFrame API 를 동적으로 불러옵니다(15초 안에 못 불러오면 오류). 이미 있으면 바로 완료.
 function loadApi(){
   if(globalThis.YT?.Player)return Promise.resolve();
   if(apiPromise)return apiPromise;
@@ -10,8 +14,10 @@ function loadApi(){
     document.head.append(script);
   }).catch(error=>{apiPromise=null;throw error;});return apiPromise;
 }
+// YouTube 영상 재생기 래퍼. 인자: onEnd(곡 끝), onError, onStatus(문구), checkpoint(PlaybackPosition).
 export class YouTubePlayer {
   constructor({onEnd,onError,onStatus,checkpoint,readyTimeoutMs=15000}){Object.assign(this,{onEnd,onError,onStatus,checkpoint,readyTimeoutMs});this.player=null;this.ready=null;this.guard=()=>false;this.playing=false;this.playerVersion=0;}
+  // #youtube-player 자리에 YT.Player 를 만들고 준비될 때까지 기다립니다(readyTimeoutMs 초과 시 오류). 재생·종료·일시정지·오류 이벤트를 연결하며, 준비에 실패하면 자리를 원래대로 되돌려 다시 시도할 수 있게 합니다.
   prepare(){
     if(this.ready)return this.ready;
     const host=document.getElementById('youtube-player');if(!host)throw Error('플레이어 영역을 찾을 수 없습니다. 화면을 새로고침해 주세요.');
@@ -41,11 +47,13 @@ export class YouTubePlayer {
       throw error;
     });return this.ready;
   }
+  // 영상을 불러와 재생합니다. guard()가 false 면(그사이 멈췄거나 곡이 바뀜) 재생하지 않습니다. 저장된 위치가 있으면 이어서 재생합니다.
   async load(id,guard,songId){
     this.guard=guard;this.playing=false;await loadApi();if(!guard())return;
     await this.prepare();if(!guard())return;this.videoId=id;
     if(this.songId===songId&&this.player.getVideoData()?.video_id===id)this.player.playVideo();else{this.songId=songId;this.completed=false;const seconds=this.checkpoint?.read(songId,id)||0;this.player.loadVideoById(seconds?{videoId:id,startSeconds:seconds}:id);}
   }
+  // 현재 재생 위치를 checkpoint 에 저장합니다(5초마다·일시정지 때 호출).
   savePosition(){
     const player=this.player;
     if(this.completed||!player||!this.videoId||!this.songId)return;

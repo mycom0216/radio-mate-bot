@@ -1,5 +1,11 @@
+// [capture-extension-zip.mjs] 후원 화면 캡처 확장(extensions/donation-capture)을 ZIP 한 파일로 묶는 함수.
+// 주요 export: captureExtensionZip(root) -> ZIP Buffer.
+// 연결: server.mjs의 확장 다운로드 라우트가 호출합니다. profile-extension-zip.mjs와 거의 같은 구조입니다(폴더·파일 목록만 다름).
+// 주의: 확장에 새 파일을 추가하면 아래 files 목록에도 넣어야 합니다.
 import {readFileSync} from 'node:fs';import {join} from 'node:path';
+// ZIP에 넣을 확장 파일 목록(extensions/donation-capture/ 아래).
 const files=['manifest.json','worker.mjs','policy.mjs','offscreen.html','offscreen.mjs','popup.html','popup.mjs','popup.css','README.md'];
+// ZIP 항목 검증용 CRC-32 계산(표준 다항식 0xedb88320).
 function crc32(data){let crc=0xffffffff;for(const byte of data){crc^=byte;for(let bit=0;bit<8;bit++)crc=(crc>>>1)^((crc&1)?0xedb88320:0);}return (crc^0xffffffff)>>>0;}
 // A small, uncompressed ZIP keeps the extension download self-contained on fresh deployments.
 export function captureExtensionZip(root){

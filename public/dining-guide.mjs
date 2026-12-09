@@ -1,4 +1,7 @@
+// public/dining-guide.mjs — 전국 맛집·카페 탐색용 정적 데이터(지역·음식 종류)와 채팅 답장 문구
+// 서버(채팅 명령)와 브라우저(dining-ui.mjs) 양쪽에서 씁니다. 서버 API 호출 없음.
 // Search destinations, not a database of reviewed or verified restaurants.
+// 시·도(17곳)와 대표 탐색 지역 목록. 검증된 맛집 DB 가 아니라 '검색을 시작할 지점'일 뿐입니다. [이름, 지역들] 을 {name,areas[]} 로 바꿉니다.
 export const diningRegions = [
  ['서울','강남|홍대|성수|종로|을지로|이태원|망원|잠실'],
  ['부산','해운대|광안리|서면|남포동|기장|송정|동래|영도'],
@@ -18,12 +21,14 @@ export const diningRegions = [
  ['경남','창원|김해|진주|통영|거제|밀양|양산|남해'],
  ['제주','제주시|서귀포|애월|한림|성산|표선|중문|구좌'],
 ].map(([name,areas])=>({name,areas:areas.split('|')}));
+// 검색 필터용 음식 종류 / 카페 종류.
 export const foodTypes=['한식','국밥','백반','고기','해산물','중식','일식','양식','분식','면요리','돈까스','초밥','치킨','피자','샤브샤브','전골','채식','브런치','베이커리','디저트'];
 export const cafeTypes=['커피','디저트','베이커리','브런치','전통찻집'];
 export const diningAreaCount=diningRegions.reduce((n,x)=>n+x.areas.length,0);
 export const foodTourSource='https://www.korea.kr/news/policyNewsView.do?newsId=148931301';
 // Region-food examples explicitly named in the Ministry of Culture's 2024-07-10 release.
 export const foodTourIdeas=[{region:'부산',food:'돼지국밥'},{region:'경기 수원',food:'왕갈비'},{region:'경남 통영',food:'굴'},{region:'충남 홍성',food:'새조개'}];
+// 채팅 명령 !맛집 전국 [쪽] 의 답장 문구를 만듭니다(4개 시·도씩 쪽수로 나눠 보여 줌). 잘못된 쪽이면 사용법을 알려 줍니다.
 export function diningGuideReply(page=1){
  const pages=Math.ceil(diningRegions.length/4);
  if(!Number.isInteger(page)||page<1||page>pages)return `전국 맛집 안내는 1~${pages}쪽이에요. 예: !맛집 전국 2`;
