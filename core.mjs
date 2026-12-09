@@ -1,6 +1,6 @@
 import {setAutomation} from './automation.mjs';
 import {parseMenuPaste} from './public/menu-paste.mjs';
-import {parseDday,ddayLines,ddayLabel,parsePicks,DDAY_MAX,DDAY_NAME_MAX,INFO_CARDS,cleanInfo,lottoNumbers,parseRange,GOODNIGHTS,QUOTES,popularSongs,topRequesters,cleanTarget,compatibility,compatLabel,MOODS,moodIcon,moodTally,luckyToday,tarotToday,kstClock,kstDateLabel,daysToNewYear,nicknameToday,COMFORTS} from './broadcast-tools.mjs';
+import {parseDday,ddayLines,ddayLabel,parsePicks,DDAY_MAX,DDAY_NAME_MAX,INFO_CARDS,cleanInfo,lottoNumbers,parseRange,GOODNIGHTS,QUOTES,popularSongs,topRequesters,cleanTarget,compatibility,compatLabel,MOODS,moodIcon,moodTally,luckyToday,tarotToday,kstClock,kstDateLabel,daysToNewYear,nicknameToday,COMFORTS,LUCK_KINDS,luckScore,COFFEES} from './broadcast-tools.mjs';
 import {assistantRequest} from './lifestyle.mjs';
 import {Conversation,squash,callsBot,botNames,talkOf,fallbackChat} from './converse.mjs';
 import {diningQuery,diningPrompt,normalizeCommand} from './dining.mjs';
@@ -265,7 +265,7 @@ const n=x=>Number(x).toLocaleString('ko-KR');
 // 느낌표 뒤 첫 낱말이 이 목록에 있으면 진짜 명령어입니다. "!간호사"처럼 정답만 입력한 말과 구분하는 데 쓰며, 겹치면 명령어가 우선입니다.
 const KNOWN_COMMANDS=['봇상태','봇수다','봇이름','채팅순위','채팅랭킹','채팅왕','내채팅','칭찬','아재개그','끝말잇기','잇기','목표','추첨','뭐먹지','메뉴추천','밸런스','밸런스게임','사연','익명사연','타이머','휴방','방문','생일','다음방송','정규시간','채팅방','전국날씨','날씨','맛집','카페','채팅','대화','내정보','출석','낚시','홀','짝','홀짝','복권','랭킹','랭킹조회','애청랭킹','경험치랭킹','애청지수','애청온도','온도','라디오메이트','봇호출','랭크','랭크조회','랭킹등록','랭크등록','초이스','초이스조회','초이스안내','초이스등급','초이스기준','방송기록','신청곡','신청취소','신청곡취소','신청곡목록','현재곡','다음곡','이전곡','재생','멈춤','삭제','도감','아이템','가방','버프','킵','룰렛','가위바위보','묵찌빠','주사위','숫자맞히기','퀴즈','정답','보이스카드','운세','방송시간','출석랭킹','내순번','순번','투표','방송요약','스푼','도움말','공지','낚시정보'];
 // 여러 낱말로 된 명령도 퀴즈 정답보다 먼저 인식합니다.
-KNOWN_COMMANDS.push('메뉴판','전체','전체애청지수','실드','쉴드','선물','명령어','말투','말투학습','말투좋아','말투별로','말투목록','말투삭제','말투초기화','후원순위','내후원','주제','디데이','골라줘','동전','응원','신청접수','규칙','소개','링크','출석현황','로또','랜덤','건배','굿나잇','잘자','명언','인기곡','신청왕','하이파이브','축하','궁합','기분','추천곡','럭키','타로','몇시','날짜','새해','별명','위로');
+KNOWN_COMMANDS.push('메뉴판','전체','전체애청지수','실드','쉴드','선물','명령어','말투','말투학습','말투좋아','말투별로','말투목록','말투삭제','말투초기화','후원순위','내후원','주제','디데이','골라줘','동전','응원','신청접수','규칙','소개','링크','출석현황','로또','랜덤','건배','굿나잇','잘자','명언','인기곡','신청왕','하이파이브','축하','궁합','기분','추천곡','럭키','타로','몇시','날짜','새해','별명','위로','연애운','금전운','건강운','박수','커피');
 // DJ 상태(자리비움·화장실 등)입니다. DJ가 '!화장실'처럼 바로가기로 정하고, 청취자가 같은 말을 입력하면 지금 상태를 알려 줍니다.
 KNOWN_COMMANDS.push('상태','디제이상태','복귀',...Object.keys(DJ_STATUS_PRESETS));
 // 아래 설정은 해당 기능이 생기기 전에 저장된 방에는 없습니다. Store.load가 없는 값을 기본값으로 채워서,
@@ -1170,6 +1170,13 @@ ${top===0?'참여한 사람이 없어요.':winners.length>1?`동점: ${winners.m
     if(cmd==='새해'){const {days,year}=daysToNewYear(now);return answer(days===0?`🎆 새해 복 많이 받으세요! ${year}년이 밝았어요.`:`🎍 ${year}년 새해까지 D-${n(days)}!`);}
     if(cmd==='별명'){const who=u?.name||e.user?.nickname||'청취자';return answer(`🏷️ ${who}님의 오늘 별명: ${nicknameToday(e.user.id,dates(now).day)}`);}
     if(cmd==='위로')return answer(`🤍 ${COMFORTS[this.int(0,COMFORTS.length-1)]}`);
+    // 연애운·금전운·건강운(하루 고정 점수) · 박수(하루 누적) · 커피(랜덤 추천)
+    if(LUCK_KINDS[cmd]){const who=u?.name||e.user?.nickname||'청취자',l=luckScore(e.user.id,dates(now).day,cmd);return answer(`${LUCK_KINDS[cmd]} ${who}님의 오늘 ${cmd}: ${n(l.score)}점 — ${l.note}`);}
+    if(cmd==='박수'){
+      const who=u?.name||e.user?.nickname||'청취자',day=dates(now).day;if(r.clap?.day!==day)r.clap={day,total:0};
+      r.clap.total++;return answer(`👏 ${who}님이 박수! 오늘 박수 ${n(r.clap.total)}번 · 짝짝짝`);
+    }
+    if(cmd==='커피'){const who=u?.name||e.user?.nickname||'청취자';return answer(`☕ ${who}님께 오늘의 한 잔: ${COFFEES[this.int(0,COFFEES.length-1)]}`);}
     // 궁합(!궁합 바다): 나와 상대 이름, 그리고 오늘 날짜로 정해지는 재미용 점수예요. 하루 동안은 같은 값입니다.
     if(cmd==='궁합'){
       const who=u?.name||e.user?.nickname||'청취자',target=rule(()=>cleanTarget(bits[0]));
