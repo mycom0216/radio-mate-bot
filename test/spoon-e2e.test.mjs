@@ -72,6 +72,8 @@ test('OAuth login, SSE chat event and chat reply work end to end against a mock 
     });
     assert.equal((await fetch(address + '/api/donation-voice')).status, 401);
     assert.equal((await fetch(address + '/donation-voice.mjs')).status, 200);
+    assert.equal((await fetch(address + '/voice-alert')).status, 200);
+    assert.equal((await fetch(address + '/voice-alert.mjs')).status, 200);
     assert.equal((await fetch(address + '/oauth/start?handle=%40bad%21', {redirect:'manual'})).status,400);
     let res = await fetch(address + '/oauth/start?handle=%40radio_dj', { redirect: 'manual' });
     assert.equal(res.status, 302);

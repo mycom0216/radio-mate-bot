@@ -108,3 +108,18 @@ test('대시보드는 DJ가 버튼을 누르지 않아도 후원 낭독을 자�
   assert.doesNotMatch(app, /localStorage\.(get|set)Item\(VOICE_PREF/, '영구 저장소에 꺼 둔 설정을 남기지 않음');
   assert.match(app, /setInterval\(\(\)=>void autoStartDonationVoice\(\),20000\)/, '꺼져 있으면 20초마다 다시 켬');
 });
+
+test('낭독 전용 창: 같은 후원 소식을 읽고, 서버가 페이지와 스크립트를 내려 주며, 대시보드에 열기 버튼이 있다', () => {
+  const html = readFileSync(new URL('../public/voice-alert.html', import.meta.url), 'utf8');
+  const script = readFileSync(new URL('../public/voice-alert.mjs', import.meta.url), 'utf8');
+  const index = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
+  const server = readFileSync(new URL('../server.mjs', import.meta.url), 'utf8');
+  assert.match(html, /<script src="\/voice-alert\.mjs" type="module">/);
+  assert.doesNotMatch(html, /<script>[^<]/, '인라인 스크립트 없음(CSP)');
+  assert.match(script, /import \{DonationVoicePlayer\} from '\.\/donation-voice\.mjs'/);
+  assert.match(script, /\/api\/donation-voice\?/);
+  assert.match(script, /setInterval\(\(\) => void ensureStarted\(\), RETRY_MS\)/);
+  assert.match(index, /href="\/voice-alert" target="_blank" rel="noopener"/);
+  assert.match(server, /'\/voice-alert':'voice-alert\.html'/);
+  assert.match(server, /'\/voice-alert\.mjs':'voice-alert\.mjs'/);
+});
