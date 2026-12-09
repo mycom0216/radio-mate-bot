@@ -20,10 +20,11 @@ export class SpamGuard{
     const same=u.log.filter(x=>x.text===text).length,burst=u.log.filter(x=>now-x.t<=SPAM_BURST_WINDOW).length;
     if(same>=SPAM_SAME_COUNT||burst>=SPAM_BURST_COUNT){
       u.mutedUntil=now+SPAM_MUTE_MS;u.log=[];
-      return {block:true,warn:`⚠️ ${String(name).slice(0,20)}님, 채팅이 너무 빠르게 반복돼요. ${SPAM_MUTE_MS/60000}분 동안 봇이 응답하지 않아요. 천천히 이야기해요!`,mutedMs:SPAM_MUTE_MS};
+      return {block:true,reason:same>=SPAM_SAME_COUNT?'같은 말 반복':'너무 빠른 연속 채팅',warn:`⚠️ ${String(name).slice(0,20)}님, 채팅이 너무 빠르게 반복돼요. ${SPAM_MUTE_MS/60000}분 동안 봇이 응답하지 않아요. 천천히 이야기해요!`,mutedMs:SPAM_MUTE_MS};
     }
     return {block:false};
   }
+  release(roomId,userId){return this.users.delete(`${roomId}|${userId}`);}
   isMuted(roomId,userId,now){return (this.users.get(`${roomId}|${userId}`)?.mutedUntil||0)>now;}
   mutedCount(roomId,now){let c=0;for(const [k,u] of this.users)if(k.startsWith(roomId+'|')&&u.mutedUntil>now)c++;return c;}
   clear(roomId){for(const k of [...this.users.keys()])if(k.startsWith(roomId+'|'))this.users.delete(k);}

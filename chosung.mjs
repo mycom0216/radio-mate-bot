@@ -14,10 +14,32 @@ export function initials(word){return [...String(word)].map(ch=>{const c=ch.code
 const norm=text=>String(text||'').replace(/\s+/gu,'');
 const active=(r,now)=>r.chosung&&now-r.chosung.startedAt<=CHOSUNG_MS?r.chosung:null;
 
+// DJ가 방 전용 문제를 더하는 기능: !초성등록 단어 분류 / !초성삭제 단어 / !초성목록 (최대 30개)
+export const CHOSUNG_CUSTOM_MAX=30;
+export function addChosungWord(r,word,category){
+  const w=norm(word),c=String(category||'').replace(/\s+/gu,' ').trim()||'직접';
+  if(!/^[가-힣]{2,8}$/u.test(w))throw Error('사용법: !초성등록 단어 분류 (한글 2~8글자, 예: !초성등록 붕어빵 간식)');
+  if([...c].length>6)throw Error('분류는 6글자 이내로 적어 주세요. 예: !초성등록 붕어빵 간식');
+  const list=(r.chosungWords??=[]).filter(x=>x.word!==w);
+  if(list.length>=CHOSUNG_CUSTOM_MAX)throw Error(`방 전용 문제는 최대 ${CHOSUNG_CUSTOM_MAX}개까지예요. !초성삭제 단어 로 정리해 주세요.`);
+  r.chosungWords=[...list,{word:w,category:c}];
+  return `🔡 초성 문제를 더했어요: ${w}(${initials(w)}) · ${c} · 방 전용 ${r.chosungWords.length}개`;
+}
+export function removeChosungWord(r,word){
+  const w=norm(word),before=(r.chosungWords||[]).length;
+  r.chosungWords=(r.chosungWords||[]).filter(x=>x.word!==w);
+  if(r.chosungWords.length===before)throw Error('방 전용 문제에 없는 단어예요. !초성목록 으로 확인해 주세요.');
+  return `🔡 '${w}' 문제를 뺐어요. 방 전용 ${r.chosungWords.length}개`;
+}
+export function listChosungWords(r){
+  const list=r.chosungWords||[];
+  return list.length?`🔡 방 전용 초성 문제 ${list.length}개: ${list.map(x=>`${x.word}(${x.category})`).join(', ')}`.slice(0,200):'방 전용 초성 문제가 없어요. !초성등록 단어 분류 로 더해 보세요. (기본 문제 '+CHOSUNG_WORDS.length+'개는 항상 나와요)';
+}
 export function startChosung(r,now,int){
   const game=active(r,now);
   if(game)return `🔡 이미 초성 퀴즈 중이에요! ${game.initials} (${game.category}) · !초성 정답 으로 맞혀 보세요`;
-  const [word,category]=CHOSUNG_WORDS[int(0,CHOSUNG_WORDS.length-1)];
+  const pool=[...CHOSUNG_WORDS,...(r.chosungWords||[]).map(x=>[x.word,x.category])];
+  const [word,category]=pool[int(0,pool.length-1)];
   r.chosung={word,category,initials:initials(word),startedAt:now,hinted:false};
   return `🔡 초성 퀴즈! ${r.chosung.initials} (${category}, ${[...word].length}글자) · !초성 정답 으로 맞혀 보세요 (3분) · 힌트는 !초성 힌트`;
 }
