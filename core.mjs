@@ -1,6 +1,6 @@
 import {setAutomation} from './automation.mjs';
 import {parseMenuPaste} from './public/menu-paste.mjs';
-import {parseDday,ddayLines,ddayLabel,parsePicks,DDAY_MAX,DDAY_NAME_MAX,INFO_CARDS,cleanInfo,lottoNumbers,parseRange,GOODNIGHTS,QUOTES,popularSongs,topRequesters,cleanTarget,compatibility,compatLabel,MOODS,moodIcon,moodTally,luckyToday,tarotToday,kstClock,kstDateLabel,daysToNewYear,nicknameToday,COMFORTS,LUCK_KINDS,luckScore,COFFEES} from './broadcast-tools.mjs';
+import {parseDday,ddayLines,ddayLabel,parsePicks,DDAY_MAX,DDAY_NAME_MAX,INFO_CARDS,cleanInfo,lottoNumbers,parseRange,GOODNIGHTS,QUOTES,popularSongs,topRequesters,cleanTarget,compatibility,compatLabel,MOODS,moodIcon,moodTally,luckyToday,tarotToday,kstClock,kstDateLabel,daysToNewYear,nicknameToday,COMFORTS,LUCK_KINDS,luckScore,COFFEES,recentPlayNote,closingText,CLOSING_RE} from './broadcast-tools.mjs';
 import {assistantRequest} from './lifestyle.mjs';
 import {Conversation,squash,callsBot,botNames,talkOf,fallbackChat} from './converse.mjs';
 import {diningQuery,diningPrompt,normalizeCommand} from './dining.mjs';
@@ -11,7 +11,9 @@ import {rewardListening} from './listening.mjs';
 import {recordLiveSlot,autoRegularSchedule,nextRegularBroadcast,untilText} from './regular-schedule.mjs';
 import {pickBalance,BALANCE_MINUTES} from './balance.mjs';
 import {compliment,joke} from './cheer.mjs';
-import {startChain,chainStatus,stopChain,playChain,finishIdle} from './word-chain.mjs';
+import {startChain,chainStatus,stopChain,playChain,finishIdle,chainBoard} from './word-chain.mjs';
+import {SpamGuard,SPAM_SAME_COUNT,SPAM_BURST_COUNT,SPAM_MUTE_MS} from './spam-guard.mjs';
+import {startChosung,answerChosung,giveUpChosung,finishIdleChosung,chosungBoard} from './chosung.mjs';
 import {parseGoal,setGoal,clearGoal,goalText,addGoalDonation} from './goal.mjs';
 import {parseBotName} from './bot-tag.mjs';
 import {parseLevel,applyLevel,currentLevel,LEVEL_TEXT,botStatusText} from './chat-level.mjs';
@@ -28,7 +30,7 @@ import {affinityScore,affinityRank,creditChat,collectAffinityNotices} from './pu
 import {temperatureEvent,officialTemperature,temperatureSummary} from './public/affinity.mjs';
 import {savedSongVideo,rememberSongVideo} from './song-library.mjs';
 import {chatPage} from './pagination.mjs';
-import {DJ_STATUS_PRESETS,DJ_STATUS_CLEAR,DJ_STATUS_MAX,setDjStatus,djStatusLine,djElapsed} from './dj-status.mjs';
+import {DJ_STATUS_PRESETS,DJ_STATUS_CLEAR,DJ_STATUS_MAX,setDjStatus,djStatusLine,djElapsed,parseAway} from './dj-status.mjs';
 import {fortuneReply} from './fortune.mjs';
 import {shieldText,parseShield,applyShield,parseGift,giftPt} from './shield-gift.mjs';
 import {parseToneExample,addExample,addAvoid,listTone,removeExample,TONE_MAX,AVOID_MAX} from './tone-training.mjs';
@@ -265,7 +267,7 @@ const n=x=>Number(x).toLocaleString('ko-KR');
 // 느낌표 뒤 첫 낱말이 이 목록에 있으면 진짜 명령어입니다. "!간호사"처럼 정답만 입력한 말과 구분하는 데 쓰며, 겹치면 명령어가 우선입니다.
 const KNOWN_COMMANDS=['봇상태','봇수다','봇이름','채팅순위','채팅랭킹','채팅왕','내채팅','칭찬','아재개그','끝말잇기','잇기','목표','추첨','뭐먹지','메뉴추천','밸런스','밸런스게임','사연','익명사연','타이머','휴방','방문','생일','다음방송','정규시간','채팅방','전국날씨','날씨','맛집','카페','채팅','대화','내정보','출석','낚시','홀','짝','홀짝','복권','랭킹','랭킹조회','애청랭킹','경험치랭킹','애청지수','애청온도','온도','라디오메이트','봇호출','랭크','랭크조회','랭킹등록','랭크등록','초이스','초이스조회','초이스안내','초이스등급','초이스기준','방송기록','신청곡','신청취소','신청곡취소','신청곡목록','현재곡','다음곡','이전곡','재생','멈춤','삭제','도감','아이템','가방','버프','킵','룰렛','가위바위보','묵찌빠','주사위','숫자맞히기','퀴즈','정답','보이스카드','운세','방송시간','출석랭킹','내순번','순번','투표','방송요약','스푼','도움말','공지','낚시정보'];
 // 여러 낱말로 된 명령도 퀴즈 정답보다 먼저 인식합니다.
-KNOWN_COMMANDS.push('메뉴판','전체','전체애청지수','실드','쉴드','선물','명령어','말투','말투학습','말투좋아','말투별로','말투목록','말투삭제','말투초기화','후원순위','내후원','주제','디데이','골라줘','동전','응원','신청접수','규칙','소개','링크','출석현황','로또','랜덤','건배','굿나잇','잘자','명언','인기곡','신청왕','하이파이브','축하','궁합','기분','추천곡','럭키','타로','몇시','날짜','새해','별명','위로','연애운','금전운','건강운','박수','커피');
+KNOWN_COMMANDS.push('메뉴판','전체','전체애청지수','실드','쉴드','선물','명령어','말투','말투학습','말투좋아','말투별로','말투목록','말투삭제','말투초기화','후원순위','내후원','주제','디데이','골라줘','동전','응원','신청접수','규칙','소개','링크','출석현황','로또','랜덤','건배','굿나잇','잘자','명언','인기곡','신청왕','하이파이브','축하','궁합','기분','추천곡','럭키','타로','몇시','날짜','새해','별명','위로','연애운','금전운','건강운','박수','커피','봇점검','도배방지','초성','초성순위','끝말순위','언제','마무리');
 // DJ 상태(자리비움·화장실 등)입니다. DJ가 '!화장실'처럼 바로가기로 정하고, 청취자가 같은 말을 입력하면 지금 상태를 알려 줍니다.
 KNOWN_COMMANDS.push('상태','디제이상태','복귀',...Object.keys(DJ_STATUS_PRESETS));
 // 아래 설정은 해당 기능이 생기기 전에 저장된 방에는 없습니다. Store.load가 없는 값을 기본값으로 채워서,
@@ -335,7 +337,7 @@ export class Store {
 // 방송 주인(DJ)이 보낸 채팅은 isDj 필드가 없을 수 있어 delivery 이벤트의 사용자 ID가 방 ID와 같으면 DJ로 봅니다.
 function withDj(roomId,event){return event.isDj===true||!(event.delivery===true&&String(event.user?.id)===String(roomId))?event:{...event,isDj:true};}
 export class Engine {
-  constructor(store,{now=()=>Date.now(),int=(a,b)=>randomInt(a,b+1),region='kr',identityKey=randomBytes(32).toString('hex')}={}){this.store=store;this.now=now;this.int=int;this.region=region;this.identityKey=identityKey;this.diningPrompts=new Map();this.conversation=new Conversation({int});this.aiNotes=new Map();this.bulk=new Map();}
+  constructor(store,{now=()=>Date.now(),int=(a,b)=>randomInt(a,b+1),region='kr',identityKey=randomBytes(32).toString('hex')}={}){this.store=store;this.spam=new SpamGuard();this.now=now;this.int=int;this.region=region;this.identityKey=identityKey;this.diningPrompts=new Map();this.conversation=new Conversation({int});this.aiNotes=new Map();this.bulk=new Map();}
   // DJ가 입력한 메뉴판 항목을 넣습니다. 같은 금액이면 문구를 바꿉니다. 결과 안내 문장을 돌려줍니다.
   addMenuItems(r,e,items,now){
     const s=r.settings,reactions=s.donationReactions??={};
@@ -531,6 +533,20 @@ export class Engine {
     const parts=this.lifestyle.answerParts?await this.lifestyle.answerParts(request,context):[await this.lifestyle.answer(request,context)];
     return parts.length?parts:[''];
   }
+  // 방송 마무리 인사: 방송 시간·신청곡·후원·출석·인기곡을 짧게 모아 감사 인사와 함께 보냅니다.
+  closingText(r,now){
+    const rep=r.report,day=dates(now).day,parts=['🌙 오늘도 함께해 주셔서 고마워요! 💜'];
+    if(rep){
+      const end=r.live&&!rep.end?now:(rep.end||r.liveSession?.last||now),songs=(r.songHistory||[]).filter(x=>x.completedAt>=rep.since);
+      parts.push(`방송 ${minutesText((end-rep.since)/60000)}`);
+      if(rep.requests||songs.length)parts.push(`신청 ${rep.requests}곡 · 재생 ${songs.length}곡`);
+      const top=popularSongs(songs,1)[0];if(top)parts.push(`인기곡 ${[...top.title].slice(0,25).join('')}`);
+      if(rep.donations)parts.push(`후원 ${rep.donations}건 · ${n(rep.spoons)}스푼`);
+    }
+    const attended=Object.values(r.users||{}).filter(x=>x.attendance===day).length;if(attended)parts.push(`오늘 출석 ${n(attended)}명`);
+    parts.push('다음 방송은 !다음방송 으로 확인해요 · 잘 자요 🌙');
+    return closingText(parts);
+  }
   // 한 사람이 여러 쪽짜리 답(예: 이번주 지역별 날씨)을 연달아 요청해 채팅을 도배하지 못하게 합니다. DJ는 제외합니다.
   bulkBlocked(roomId,event,now){return event.isDj!==true&&(this.bulk.get(roomId+'|'+event.user?.id)??0)>now;}
   markBulk(roomId,event,now,seconds){if(this.bulk.size>=2000)this.bulk.delete(this.bulk.keys().next().value);this.bulk.set(roomId+'|'+event.user?.id,now+Math.max(30,seconds||0)*1000);}
@@ -663,11 +679,21 @@ export class Engine {
       if(s.botOff)return {text:null,suppressed:'bot-off'};
       fail('DJ 전용 명령어입니다.');
     }
+    // 채팅 도배 방지: 같은 말을 연달아 보내거나 너무 빨리 많이 보내는 청취자는 잠시 응답하지 않습니다. (DJ 제외, !도배방지 끄기 로 끌 수 있어요)
+    if(!r.spamOff&&!s.botOff&&e.isDj!==true&&String(e.user?.id)!==String(r.id)){
+      const verdict=this.spam.check(r.id,e.user?.id,text,now,e.user?.nickname);
+      if(verdict.block){
+        if(!verdict.warn)return {text:null,suppressed:'spam'};
+        this.store.log(r.id,e.user?.id,'spam-mute',{ms:verdict.mutedMs},now);r.lastResponse=now;return {text:verdict.warn};
+      }
+    }
     if(!text.startsWith('!')&&asksRegularSchedule(text)){r.lastResponse=now;return {text:this.regularScheduleReply(r,false,now)};}
     if(preparedLottery?.natural)return this.naturalCommand(r,e,now,preparedLottery);
     if(!text.startsWith('!')&&!request){
       // 메뉴판 입력 모드(!메뉴판 입력): DJ가 '1 힝구', '5스푼 구구까까'처럼 적으면 바로 메뉴판에 들어갑니다.
       const djTyping=e.isDj===true||(e.delivery===true&&String(e.user?.id)===String(r.id));
+      // DJ가 '오늘 방송은 여기까지' 처럼 마무리 인사를 하면 방송 요약을 곁들인 마무리 인사를 자동으로 보냅니다. (30분에 한 번)
+      if(djTyping&&!s.quiet&&CLOSING_RE.test(text)&&now-(r.closingAt||0)>1800000){r.closingAt=now;r.lastResponse=now;return {text:this.closingText(r,now)};}
       if(djTyping&&r.menuInput?.actor===e.user?.id){
         if(r.menuInput.expires<=now)delete r.menuInput;
         else if(/^[0-9][0-9,]*\s*(?:스푼)?\s*\S/u.test(text.trim())){
@@ -845,11 +871,11 @@ export class Engine {
         this.store.log(r.id,e.user?.id,'dj-status',{text:null},now);
         return answer(`DJ 복귀했습니다! (${prev.text} · ${djElapsed(now-prev.since)})`);
       }
-      const status=DJ_STATUS_PRESETS[cmd]||arg.replace(/\s+/gu,' ').trim();
-      if(!status||[...status].length>DJ_STATUS_MAX)fail('사용법: !상태 화장실 (30자 이내) / !자리비움 · !화장실 · !통화중 · !일중 · !식사중 / 해제: !복귀');
-      setDjStatus(r,status,now);
-      this.store.log(r.id,e.user?.id,'dj-status',{text:status},now);
-      return answer(`DJ 상태: ${status} · 잠시만 기다려 주세요! (돌아오면 !복귀)`);
+      const away=parseAway(arg),status=DJ_STATUS_PRESETS[cmd]||away.text.replace(/\s+/gu,' ').trim();
+      if(!status||[...status].length>DJ_STATUS_MAX)fail('사용법: !상태 화장실 (30자 이내) / !자리비움 10분 · !잠시 · !화장실 · !통화중 · !일중 · !식사중 (끝에 분을 적으면 복귀 예정 시간 안내) / 해제: !복귀');
+      setDjStatus(r,status,now,away.minutes);
+      this.store.log(r.id,e.user?.id,'dj-status',{text:status,minutes:away.minutes},now);
+      return answer(`DJ 상태: ${status}${away.minutes?` · ${away.minutes}분 뒤 복귀 예정`:''} · 잠시만 기다려 주세요! (돌아오면 !복귀)`);
     }
 
     const gameToggle=['게임','낚시','홀짝'].includes(cmd)&&['on','off'].includes(arg),gameStatus=cmd==='게임'&&arg==='상태';
@@ -869,7 +895,7 @@ export class Engine {
     }
 
     // 룰렛 게임이 꺼져 있으면 !룰렛은 게임이 아니라 메뉴판 보기이므로 조용 모드에서도 답합니다.
-    if(s.quiet&&['낚시','홀','짝','홀짝','복권','룰렛','가위바위보','묵찌빠','주사위','숫자맞히기','퀴즈','정답'].includes(cmd)&&!(cmd==='룰렛'&&!s.roulette))return {text:null,suppressed:'quiet'};
+    if(s.quiet&&['낚시','홀','짝','홀짝','복권','룰렛','가위바위보','묵찌빠','주사위','숫자맞히기','퀴즈','정답','초성'].includes(cmd)&&!(cmd==='룰렛'&&!s.roulette))return {text:null,suppressed:'quiet'};
     if(cmd==='낚시'&&!s.fishing||['홀','짝','홀짝'].includes(cmd)&&!s.odd)return {text:null,suppressed:'disabled'};
     // 스푼 채팅(delivery)은 응답 간격 안에 들어온 명령도 버리지 않고 대기열에서 차례로 보냅니다. (대기열이 가득 찼을 때만 건너뜀)
     if(!dj&&!preparedLottery?.followup&&(e.delivery?this.replyQueueFull(r.id):now-r.lastResponse<s.responseGap*1000))return {text:null,suppressed:'cooldown',retryAfterMs:Math.max(0,r.lastResponse+s.responseGap*1000-now)};
@@ -908,7 +934,7 @@ export class Engine {
     if(cmd==='애청온도'||cmd==='온도')return answer(temperatureSummary(r.users[e.user.id])+'\n'+(officialTemperature(r.users[e.user.id])?'마지막 입장 시 스푼이 제공한 값입니다. 이후 변동은 다음 입장 이벤트 수신 시 갱신됩니다.':'events.presence 권한과 봇 매니저 지정 후 입장 이벤트 수신 시 표시합니다.'));
     if(cmd==='공지')return answer(s.notice);
     // 청취자가 !상태(또는 !화장실 같은 상태 이름)를 입력하면 DJ의 지금 상태를 알려 줍니다.
-    if(cmd==='상태'||cmd==='디제이상태'||cmd==='복귀'||Object.hasOwn(DJ_STATUS_PRESETS,cmd)){
+    if(cmd==='상태'||cmd==='디제이상태'||cmd==='언제'||cmd==='복귀'||Object.hasOwn(DJ_STATUS_PRESETS,cmd)){
       return answer(djStatusLine(r,now));
     }
     // 룰렛 게임을 켜지 않은 방송에서는 !룰렛도 DJ가 등록한 리액션 메뉴판을 보여 줍니다('!룰렛 2'는 두 번째 페이지).
@@ -1219,6 +1245,31 @@ ${top===0?'참여한 사람이 없어요.':winners.length>1?`동점: ${winners.m
       if([...note].length>40)fail('축하 말은 40자 이내로 적어 주세요.');
       return answer(`🎉 ${who}님이 ${target}님을 축하해요!${note?` "${note}"`:''} 다 같이 짝짝짝!`);
     }
+    // 초성 퀴즈(!초성 · !초성 정답 · !초성 힌트 · !초성 포기[DJ] · !초성순위)
+    if(cmd==='초성'||cmd==='초성순위'){
+      if(cmd==='초성순위')return answer(chosungBoard(r));
+      const timedOut=finishIdleChosung(r,now),prefix=timedOut?timedOut+' · ':'';
+      if(!arg)return answer(prefix+startChosung(r,now,(a,b)=>this.int(a,b)));
+      if(timedOut)fail(timedOut+' · 새로 하려면 !초성');
+      if(arg==='포기'||arg==='종료'){if(!dj)fail('초성 퀴즈 종료는 DJ만 할 수 있어요.');return answer(rule(()=>giveUpChosung(r,now)));}
+      return answer(rule(()=>answerChosung(r,{id:e.user.id,name:e.user.nickname||u?.name},arg,now)));
+    }
+    if(cmd==='끝말순위')return answer(chainBoard(r));
+    // DJ 전용 점검·설정: !봇점검(연결·전송 상태 한눈에) · !도배방지 켜기/끄기/상태 · !마무리(방송 마무리 인사)
+    if(cmd==='봇점검'||cmd==='도배방지'||cmd==='마무리'){
+      if(!dj)fail('DJ 전용 명령어입니다.');
+      if(cmd==='마무리'){if(arg)fail('사용법: !마무리');r.closingAt=now;return answer(this.closingText(r,now));}
+      if(cmd==='도배방지'){
+        if(arg==='끄기'||arg==='켜기'){r.spamOff=arg==='끄기';if(r.spamOff)this.spam.clear(r.id);r.settingsRevision=(r.settingsRevision||0)+1;this.store.log(r.id,e.user.id,'spam-guard',{on:!r.spamOff},now);}
+        else if(arg&&arg!=='상태')fail('사용법: !도배방지 켜기 · 끄기 · 상태');
+        return answer(`🛡️ 도배 방지 ${r.spamOff?'꺼짐':'켜짐'} · 같은 말 ${SPAM_SAME_COUNT}번 또는 ${SPAM_BURST_COUNT}번 연속이면 ${SPAM_MUTE_MS/60000}분 동안 응답 중지 · 지금 제한 중 ${this.spam.mutedCount(r.id,now)}명`);
+      }
+      if(arg)fail('사용법: !봇점검');
+      const counts={};for(const row of this.store.db.prepare('SELECT status,COUNT(*) c FROM outbox WHERE room=? AND created>? GROUP BY status').all(r.id,now-1800000))counts[row.status]=row.c;
+      const waiting=(counts.pending||0)+(counts.sending||0),failed=(counts.failed||0)+(counts.uncertain||0)+(counts.expired||0);
+      const last=r.lastResponse?`${djElapsed(now-r.lastResponse)} 전`:'기록 없음';
+      return answer(`🩺 봇 점검: 방송 ${r.live?'연결됨':'연결 안 됨'} · 봇 ${s.botOff?'꺼짐':'켜짐'}${s.quiet?' · 조용 모드':''} · 전송 대기 ${waiting}건 · 최근 30분 실패 ${failed}건 · 마지막 응답 ${last} · 도배 방지 ${r.spamOff?'꺼짐':'켜짐'}${failed?' ⚠ 전송 기록을 확인하세요':''}`.slice(0,200));
+    }
     // 출석 현황(!출석현황): 오늘 출석한 청취자 수와 가장 길게 이어 간 연속 출석을 보여 줘요. (누구나)
     if(cmd==='출석현황'){
       const day=dates(now).day,all=Object.values(r.users||{}),today=all.filter(x=>x.attendance===day);
@@ -1527,7 +1578,8 @@ ${top===0?'참여한 사람이 없어요.':winners.length>1?`동점: ${winners.m
       if(r.songs.filter(x=>x.user===u.id).length>=s.requestMax)fail('1인당 대기열 한도에 도달했습니다.');
       if(!s.duplicateSongs&&[r.current,...r.songs].some(x=>x&&(x.title.toLowerCase()===song.title.toLowerCase()||song.videoId&&songVideoId(x)===song.videoId)))fail('이미 등록된 곡입니다.');
       if(song.videoId)rememberSongVideo(r,song,song.videoId);
-      r.streak=r.lastRequester===u.id?r.streak+1:1;r.lastRequester=u.id;touchQueue(r);r.songs.push({id:randomUUID(),user:u.id,name:u.name,...song});if(r.report)r.report.requests++;return answer(`신청 완료: ${song.title.slice(0,65)} · 대기 ${r.songs.length}번째. 열린 재생 기기의 자동재생 설정에 따라 순서대로 재생됩니다.${song.videoId?' https://youtu.be/'+song.videoId:''}`);
+      const recentNote=recentPlayNote(r.songHistory,song,now);
+      r.streak=r.lastRequester===u.id?r.streak+1:1;r.lastRequester=u.id;touchQueue(r);r.songs.push({id:randomUUID(),user:u.id,name:u.name,...song});if(r.report)r.report.requests++;return answer(`신청 완료: ${song.title.slice(0,65)} · 대기 ${r.songs.length}번째.${recentNote} 열린 재생 기기의 자동재생 설정에 따라 순서대로 재생됩니다.${song.videoId?' https://youtu.be/'+song.videoId:''}`);
     }
     return {text:null};
   }

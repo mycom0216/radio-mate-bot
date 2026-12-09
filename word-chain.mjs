@@ -23,10 +23,18 @@ const nextChars=game=>startChars(lastChar(game.words.at(-1))).map(c=>`'${c}'`).j
 const hint=game=>`${nextChars(game)}(으)로 시작하는 단어를 !잇기 단어 로 이어 주세요`;
 
 // 지난 게임이 시간 초과로 끝났으면 결과 문구를 돌려주고 정리합니다.
+// 끝말잇기 점수판: 이긴 판 수(wins)와 이은 단어 수(words)를 사람별로 쌓아 둡니다.
+const scoreRow=(r,id,name)=>{const board=r.chainScores??={};const row=board[id]??={name:'청취자',wins:0,words:0};if(name)row.name=String(name).slice(0,20);
+  const keys=Object.keys(board);if(keys.length>300)delete board[keys.sort((a,b)=>board[a].wins-board[b].wins||board[a].words-board[b].words)[0]];return row;};
+export function chainBoard(r,limit=5){
+  const rows=Object.values(r.chainScores||{}).sort((a,b)=>b.wins-a.wins||b.words-a.words||a.name.localeCompare(b.name)).slice(0,limit);
+  return rows.length?`🏆 끝말잇기 순위: ${rows.map((x,i)=>`${i+1}. ${x.name} ${x.wins}승(${x.words}단어)`).join(' · ')}`:'아직 끝말잇기 기록이 없어요. !끝말잇기 로 시작해 보세요!';
+}
+const creditWin=(r,game)=>{if(game.lastUser&&game.words.length>1)scoreRow(r,game.lastUser,game.lastName).wins++;};
 export function finishIdle(r,now){
   const game=r.wordChain;
   if(!game||now-game.lastAt<=CHAIN_IDLE_MS)return null;
-  delete r.wordChain;
+  delete r.wordChain;creditWin(r,game);
   const count=game.words.length-1;
   return count>0?`⏰ 지난 끝말잇기는 ${count}번 이어졌어요! 마지막 승자: ${game.lastName}님 🏆`:null;
 }
@@ -47,6 +55,7 @@ export function chainStatus(r,now){
 export function stopChain(r,now){
   const game=active(r,now);delete r.wordChain;
   if(!game)throw Error('진행 중인 끝말잇기가 없어요.');
+  creditWin(r,game);
   const count=game.words.length-1;
   return `🔤 끝말잇기 끝! ${count}번 이어졌어요.${game.lastName?` 마지막 승자: ${game.lastName}님 🏆`:''}`;
 }
@@ -61,6 +70,6 @@ export function playChain(r,{id,name},word,now){
   if(!allowed.includes(w[0]))throw Error(`${nextChars(game)}(으)로 시작해야 해요. 지금 단어: ${game.words.at(-1)}`);
   if(game.words.includes(w))throw Error(`'${w}'는 이미 나온 단어예요.`);
   game.words.push(w);if(game.words.length>300)game.words.splice(1,1);
-  game.lastUser=String(id);game.lastName=String(name||'청취자').slice(0,20);game.lastAt=now;
+  game.lastUser=String(id);game.lastName=String(name||'청취자').slice(0,20);game.lastAt=now;scoreRow(r,game.lastUser,game.lastName).words++;
   return `⭕ ${game.lastName}님 '${w}' (${game.words.length-1}번째) · 다음은 ${nextChars(game)}(으)로 시작!`;
 }

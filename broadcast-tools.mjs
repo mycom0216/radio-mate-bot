@@ -155,3 +155,20 @@ export function luckScore(userId,day,kind){
   return {score,note};
 }
 export const COFFEES=['아이스 아메리카노','따뜻한 라떼','카푸치노','바닐라 라떼','카라멜 마키아토','콜드브루','에스프레소','밀크티','녹차 라떼','유자차'];
+
+// ── 신청곡 중복 안내 · 방송 마무리 ──
+export const RECENT_SONG_MS=3*3600000;
+// 최근 3시간 안에 이미 재생된 곡이면 안내 문구(앞에 ' ⚠ '), 아니면 ''.
+export function recentPlayNote(history,song,now,windowMs=RECENT_SONG_MS){
+  const key=songKey({title:song?.title});if(!key)return '';
+  const hit=[...(history||[])].reverse().find(x=>songKey(x)===key&&Number.isFinite(x.completedAt)&&now-x.completedAt<=windowMs&&now>=x.completedAt);
+  if(!hit)return '';
+  const min=Math.max(1,Math.round((now-hit.completedAt)/60000));
+  return ` ⚠ 이 곡은 ${min<60?`${min}분`:`${Math.floor(min/60)}시간 ${min%60}분`} 전에 이미 나왔어요.`;
+}
+// 방송 마무리 인사: 중요한 순서대로 이어 붙이다가 길이 제한(200자)을 넘으면 뒤쪽을 뺍니다.
+export function closingText(parts,limit=200){
+  let out='';for(const p of parts.filter(Boolean)){const next=out?`${out} | ${p}`:p;if([...next].length>limit)break;out=next;}
+  return out;
+}
+export const CLOSING_RE=/(오늘\s*방송\s*(은|도)?\s*(여기까지|여기서\s*마칠|마칠게|마무리)|방송\s*(이제\s*)?(마칠게|마칠께|종료할게|끝낼게|끝낼께)|이만\s*방송\s*(마칠|종료|끝))/u;
