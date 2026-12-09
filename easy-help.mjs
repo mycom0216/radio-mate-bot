@@ -41,7 +41,7 @@ export function helpTopicName(arg){
 export function helpTopic(topic,s={}){
   if(topic==='신청곡')return '🎵 신청: !신청곡 제목 | 내 차례: !내순번 | 지금 곡: !현재곡 | 다음 곡: !다음곡';
   if(topic==='정보')return 'ℹ️ !내정보 | !랭킹 | !킵 | !운세 | !방송시간 | !출석랭킹 | !날짜 | !위로';
-  if(topic==='DJ')return '🎙 DJ 필수: !빠른설정(한 번에 세팅) | !설정점검 | !봇상태 | !봇통계 | !봇상한 20 | !조용 on | !봇수다 조용 | !귀염 약하게 | !자리비움 → !복귀';
+  if(topic==='DJ')return '🎙 DJ 필수: !빠른설정 | !설정점검 | !봇상태 | !봇통계 | !봇상한 20 | !사용현황 | !신규안내 | !조용 on | !봇수다 조용';
   const games=['!복권'];
   if(s.fishing)games.push('!낚시');
   if(s.odd)games.push('!홀','!짝');

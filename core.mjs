@@ -84,6 +84,9 @@ import {playQuiz,plainQuizAnswer,activeQuizRound} from './quiz.mjs';
 import {isHelpAsk,startText,helpTopic,helpTopicName,suggestCommand,suggestText} from './easy-help.mjs';
 import {quickSetup,setupChecklist} from './quick-setup.mjs';
 import {BOT_CAP_MIN,BOT_CAP_MAX,botStats,sentLastHour,capReached,statsText,keepResetWarning} from './bot-volume.mjs';
+import {recordUsage,usageText} from './command-usage.mjs';
+import {shouldGuide,markGuided,guideKey,guideText} from './newcomer-guide.mjs';
+import {backupLabel} from './backup-diff.mjs';
 import {extraDefaults,normalizeExtras,validateExtras,keywordReply,keywordMatches,playMiniGame} from './extras.mjs';
 import {parseSongRequest,songVideoId,youtubeId,musicPlatform,groupKeeps,keepName,keepExpiryLabel} from './public/song-utils.mjs';
 // ── Node 내장 모듈 ── (외부 패키지 없이 SQLite·암호·파일 기능을 씁니다)
@@ -359,7 +362,7 @@ KNOWN_COMMANDS.push('메뉴판','전체','전체애청지수','실드','쉴드',
 // DJ 상태(자리비움·화장실 등)입니다. DJ가 '!화장실'처럼 바로가기로 정하고, 청취자가 같은 말을 입력하면 지금 상태를 알려 줍니다.
 KNOWN_COMMANDS.push('상태','디제이상태','복귀',...Object.keys(DJ_STATUS_PRESETS));
 // 쉬운 도움말: !시작/!처음(3단계 안내), !DJ도움말(DJ 필수 명령)
-KNOWN_COMMANDS.push('시작','처음','DJ도움말','디제이도움말','빠른설정','설정점검','봇통계','봇상한');
+KNOWN_COMMANDS.push('시작','처음','DJ도움말','디제이도움말','빠른설정','설정점검','봇통계','봇상한','사용현황','신규안내');
 // 아래 설정은 해당 기능이 생기기 전에 저장된 방에는 없습니다. Store.load가 없는 값을 기본값으로 채워서,
 // 웹 관리 화면에서 설정을 한 번 저장하기 전에도 기능이 정상 동작하게 합니다.
 const NEW_SETTING_KEYS=['donationDonorTicketEvery','djRankDaily','djRankDailyDate','djRankMonthly','djRankMonthlyMonth','djRankPrevMonthly','djRankPrevMonth','battleTargetSpoons','battleTeamGiftSpoons','screenCaptureMin','fishingWho','fishingLuck','donationTicketEnabled','donationTicketMin','donationTicketCount','donationExpEnabled','donationExpMin','donationExpPerSpoon','donationDonorTicketEnabled','donationDonorTicketMin','donationDonorTicketCount','lotteryFirstExp','lotteryFirstPt','lotterySecondExp','lotterySecondPt','lotteryThirdExp','lotteryThirdPt','battleEnabled','battleMinutes','battleGiftSpoons','battleFirstPt','battleFirstExp','battleSecondPt','battleSecondExp','battleThirdPt','battleThirdExp'];
@@ -392,6 +395,8 @@ export class Store {
       CREATE TABLE IF NOT EXISTS audit(seq INTEGER PRIMARY KEY AUTOINCREMENT,room TEXT,time INTEGER,user TEXT,type TEXT,data TEXT);
       CREATE TABLE IF NOT EXISTS tokens(room TEXT PRIMARY KEY,data TEXT);
       CREATE TABLE IF NOT EXISTS backups(id TEXT PRIMARY KEY,room TEXT,time INTEGER,data TEXT);`);
+    // 백업 이름표(이유) 열 추가: 예전 데이터베이스에는 없으므로 한 번만 덧붙입니다. 기존 백업은 reason 이 비어 있고, 화면에서 '자동 백업'으로 보입니다.
+    if(!this.db.prepare("SELECT 1 FROM pragma_table_info('backups') WHERE name='reason'").get())this.db.exec('ALTER TABLE backups ADD COLUMN reason TEXT');
   }
   // 저장된 모든 방 ID 목록
   ids(){return this.db.prepare('SELECT id FROM rooms').all().map(r=>r.id);}
@@ -416,7 +421,8 @@ export class Store {
   // fn 안에서 예외가 나면 ROLLBACK 되어 아무것도 저장되지 않습니다. fn 의 반환값을 그대로 돌려줍니다.
   transaction(id,fn){this.db.exec('BEGIN IMMEDIATE');try{const room=this.load(id);if(!room)throw Error('방송을 찾을 수 없습니다.');const result=fn(room);this.save(room);this.db.exec('COMMIT');return result;}catch(e){this.db.exec('ROLLBACK');throw e;}}
   // 설정(settings)만 백업합니다. 메뉴판 초기화 같은 위험한 편집 직전에 호출해 되돌릴 수 있게 합니다. 백업 ID를 돌려줍니다.
-  backup(id){const r=this.load(id);if(!r)throw Error('방송이 없습니다.');const key=randomUUID();this.db.prepare('INSERT INTO backups VALUES(?,?,?,?)').run(key,id,Date.now(),JSON.stringify(r.settings));return key;}
+  // 설정 백업 1개를 만듭니다. reason 은 "왜 백업했는지"(예: '빠른 설정 직전')로, 복원 화면에서 어느 시점인지 알아보는 이름표입니다(40자 이내).
+  backup(id,reason=''){const r=this.load(id);if(!r)throw Error('방송이 없습니다.');const key=randomUUID();this.db.prepare('INSERT INTO backups(id,room,time,data,reason) VALUES(?,?,?,?,?)').run(key,id,Date.now(),JSON.stringify(r.settings),backupLabel(reason));return key;}
   // 오래된 데이터 정리(주기 실행). 보관 기준: 처리 이벤트 최근 20만 건 · 감사 로그 90일 · 설정 백업 방마다 50개 ·
   // 방 채팅 기록 7일 · 보낸 지 오래된 outbox 7일. 10분 넘게 못 보낸 대기 메시지는 'expired'(만료) 처리해 뒤늦게 엉뚱한 때 나가지 않게 합니다.
   prune({eventsKeep=200000,auditDays=90,backupsKeep=50}={},now=Date.now()){
@@ -468,7 +474,7 @@ export class Engine {
     const s=r.settings,reactions=s.donationReactions??={};
     const added=items.filter(x=>!Object.hasOwn(reactions,x.amount)).length;
     if(Object.keys(reactions).length+added>50)fail('메뉴판에는 리액션을 최대 50개 등록할 수 있습니다.');
-    this.store.backup(r.id);
+    this.store.backup(r.id,'메뉴판 추가 직전');
     for(const {amount,text} of items)reactions[amount]=text;
     r.settingsRevision=(r.settingsRevision||0)+1;
     this.store.log(r.id,e.user.id,'donation-menu-settings',{action:'추가',amounts:items.map(x=>Number(x.amount))},now);
@@ -544,7 +550,7 @@ export class Engine {
     if(first)return false;
     let held=0,history=0;
     for(const u of Object.values(r.users||{})){held+=(u.keeps||[]).length;history+=(u.keepHistory||[]).length;u.keeps=[];u.keepHistory=[];}
-    if(held||history){try{this.store.backup(r.id);}catch{}}
+    if(held||history){try{this.store.backup(r.id,'킵 월말 초기화 직전');}catch{}}
     this.store.log(r.id,'system','keep-reset',{month,held,history},this.now());
     return true;
   }
@@ -803,6 +809,8 @@ export class Engine {
       this.reset(r);
       if(!event.id||typeof event.id!=='string')throw Error('이벤트 ID가 필요합니다.');
       if(this.store.db.prepare('SELECT 1 FROM events WHERE room=? AND id=?').get(roomId,event.id))return {text:null,duplicate:true};
+      // 신규 청취자 안내(!신규안내)용: 이 메시지를 처리하기 "전"에 프로필이 있었는지 기억해 둡니다.
+      const hadProfile=Object.hasOwn(r.users,event.user?.id);
       if(Object.hasOwn(r.users,event.user?.id)){
         const actor=r.users[event.user.id];if(typeof event.user.nickname==='string'&&event.user.nickname.trim())actor.name=event.user.nickname;
         if(String(event.message||'').trim()&&creditChat(r,actor,now))this.store.log(r.id,actor.id,'affinity-chat',{points:5},now);
@@ -827,6 +835,10 @@ export class Engine {
         result={text:e.message};
       }
       this.syncBuffs(r,now);
+      // 명령어 사용 현황(!사용현황): 봇이 실제로 답한 "알려진 명령어"만 센다. 키워드 응답·모르는 말·막힌 요청은 제외.
+      {const used=normalizeCommand(event.message);if(result.text&&used.startsWith('!')){const word=used.slice(1).trim().split(/\s+/u)[0];if(word&&KNOWN_COMMANDS.includes(word))recordUsage(r,word,now);}}
+      // 신규 청취자 안내: 켜져 있고(!신규안내 켜기) 처음 채팅한 청취자에게 !시작 안내를 한 번만 쌓습니다. 스푼 실채팅(delivery)에서만 동작합니다.
+      if(event.delivery&&shouldGuide(r,{userId:event.user?.id,message:event.message,isDj:event.isDj===true||String(event.user?.id)===String(roomId),hadProfile})){markGuided(r,event.user.id,dates(now).day);new Outbox(this.store).enqueue(roomId,guideKey(event.user.id),guideText(),now);}
       if(result.text&&!preparedLottery?.assistantRequest&&normalizeCommand(event.message).startsWith('!'))this.diningPrompts.delete(JSON.stringify([roomId,event.user?.id]));
       // 실제 스푼 채팅(delivery)이면 응답을 outbox 에 쌓습니다. 키=event.id 라서 같은 이벤트가 다시 와도 중복 전송되지 않으며,
       // 여러 쪽 답(more)은 'event.id:2', ':3' … 키로 따로 쌓아 차례로 보냅니다. 봇 전원 명령은 별도 키 접두어('bot-power:')를 씁니다.
@@ -948,7 +960,7 @@ export class Engine {
     if(cmd==='메뉴판'&&bits[0]==='초기화'){
       if(!dj)fail('메뉴판 편집은 DJ 전용입니다.');
       if(bits[1]!=='확인')return answer('메뉴판의 리액션을 모두 지우려면 !메뉴판 초기화 확인 이라고 입력해 주세요. (제목은 그대로예요)');
-      this.store.backup(r.id);s.donationReactions={};r.settingsRevision=(r.settingsRevision||0)+1;
+      this.store.backup(r.id,'메뉴판 초기화 직전');s.donationReactions={};r.settingsRevision=(r.settingsRevision||0)+1;
       this.store.log(r.id,e.user.id,'donation-menu-settings',{action:'초기화'},now);
       return answer('메뉴판을 비웠어요. !메뉴판 입력 으로 다시 적어 주세요.');
     }
@@ -975,7 +987,7 @@ export class Engine {
       if(action==='삭제'&&!exists)return answer(`${amount}스푼에 등록된 리액션이 없습니다.`);
       if(action==='추가'&&!exists&&Object.keys(reactions).length>=50)fail('메뉴판에는 리액션을 최대 50개 등록할 수 있습니다.');
       // 잘못 바꿨을 때 돌아갈 수 있도록 편집하기 전에 현재 설정을 백업합니다.
-      this.store.backup(r.id);
+      this.store.backup(r.id,'메뉴판 수정 직전');
       if(action==='삭제')delete reactions[amount];
       else reactions[amount]=reaction;
       // 설정 버전을 올리면 이전 설정을 열어 둔 화면에서 방금 편집한 내용을 덮어쓰는 일을 막을 수 있습니다.
@@ -988,7 +1000,7 @@ export class Engine {
     if(cmd==='자동운영'){
       if(!dj)fail('자동 운영 설정은 DJ 전용입니다.');
       if(arg==='상태')return answer('자동 운영 '+(r.automation?.enabled?'ON':'OFF')+' · 퀴즈 '+(s.autoQuizEnabled?s.autoQuizMinutes+'분':'OFF')+' · 청취 복권 '+(s.listenRewards?s.listenMinutes+'분마다 '+s.listenTickets+'장':'OFF'));
-      if(!['on','off'].includes(arg))fail('사용법: !자동운영 on / off / 상태');this.store.backup(r.id);setAutomation(r,arg==='on',now);return answer(arg==='on'?'자동 운영 ON · 퀴즈 10분 · 청취 복권 5분마다 1장 · 출석·인사·신청곡 접수':'자동 운영 OFF · 프로필 적용 전 설정을 복원했습니다.');
+      if(!['on','off'].includes(arg))fail('사용법: !자동운영 on / off / 상태');this.store.backup(r.id,'자동 운영 변경 직전');setAutomation(r,arg==='on',now);return answer(arg==='on'?'자동 운영 ON · 퀴즈 10분 · 청취 복권 5분마다 1장 · 출석·인사·신청곡 접수':'자동 운영 OFF · 프로필 적용 전 설정을 복원했습니다.');
     }
     // ── 자동 퀴즈 (DJ 전용) ── 예: !자동퀴즈 on 10 (10분 간격) / !자동퀴즈 off / !자동퀴즈 상태   (퀴즈 문제가 먼저 등록돼 있어야 함)
     if(cmd==='자동퀴즈'){
@@ -1163,7 +1175,7 @@ export class Engine {
     if(cmd==='빠른설정'||cmd==='설정점검'){
       if(!dj)fail('DJ 전용 명령어입니다.');
       if(cmd==='설정점검')return answer(setupChecklist(s));
-      this.store.backup(r.id);
+      this.store.backup(r.id,'빠른 설정 직전');
       const result=quickSetup(s);
       if(result.changed.length){r.settingsRevision=(r.settingsRevision||0)+1;this.store.log(r.id,e.user?.id||'dj','quick-setup',{changed:result.changed},now);}
       return answer(result.text);
@@ -1560,6 +1572,14 @@ ${top===0?'참여한 사람이 없어요.':winners.length>1?`동점: ${winners.m
       return answer(released?`🛡️ ${hit.name}님의 도배 제한을 풀었어요.`:`${hit.name}님은 지금 제한 중이 아니에요.`);
     }
     // ── 귀여운 말투 (DJ 전용) ──
+    // 명령어 사용 현황 (DJ 전용): !사용현황 = 최근 7일 인기 명령 TOP5와 안 쓰인 기능 / !신규안내 켜기·끄기·상태 = 처음 온 청취자에게 !시작 안내를 한 번 자동 발송(기본 꺼짐)
+    if(cmd==='사용현황'||cmd==='신규안내'){
+      if(!dj)fail('DJ 전용 명령어입니다.');
+      if(cmd==='사용현황')return answer(usageText(r,now));
+      if(arg==='켜기'||arg==='끄기'){r.newcomerGuide=arg==='켜기';r.settingsRevision=(r.settingsRevision||0)+1;this.store.log(r.id,e.user.id,'newcomer-guide',{on:r.newcomerGuide},now);}
+      else if(arg&&arg!=='상태')fail('사용법: !신규안내 켜기 · 끄기 · 상태');
+      return answer(r.newcomerGuide?'신규 청취자 안내가 켜져 있어요. 처음 채팅한 분께 !시작 안내를 한 번만 보내요. 끄려면 !신규안내 끄기':'신규 청취자 안내가 꺼져 있어요. 켜면 처음 채팅한 분께 !시작 안내를 한 번만 보내요 (봇 말수가 조금 늘어요). 켜려면 !신규안내 켜기');
+    }
     // 봇 말수 관리 (DJ 전용): !봇통계 = 최근 1시간·24시간 발언 수 / !봇상한 N = 시간당 상한(5~500, 선택적 발언만 멈춤) · 끄기 · 상태
     if(cmd==='봇통계'||cmd==='봇상한'){
       if(!dj)fail('DJ 전용 명령어입니다.');
