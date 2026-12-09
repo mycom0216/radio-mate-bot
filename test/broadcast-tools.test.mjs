@@ -232,6 +232,7 @@ test('!추천곡: 최근 재생한 곡 중에서 하나를 골라 줍니다', ()
   assert.equal(f.say('!추천곡'), '🎵 오늘의 추천곡: 좋은 날', '중복·빈 제목 제외 후 마지막 곡');
 });
 
+import { kstDateLabel, daysToNewYear, nicknameToday, COMFORTS } from '../broadcast-tools.mjs';
 import { luckyToday, tarotToday, kstClock, LUCKY_COLORS, LUCKY_ITEMS, TAROT } from '../broadcast-tools.mjs';
 
 test('!럭키·!타로: 같은 사람은 같은 날 같은 결과, 값은 목록 안에서만', () => {
@@ -254,4 +255,25 @@ test('!몇시: 한국 시간을 오전/오후로 알려 줍니다', () => {
   assert.equal(kstClock(Date.UTC(2026, 11, 9, 15, 0)), '오전 12시 00분'); // 00:00 KST
   assert.equal(kstClock(Date.UTC(2026, 11, 9, 3, 30)), '오후 12시 30분'); // 12:30 KST
   assert.match(setup().say('!몇시'), /^🕒 지금은 한국 시간 (오전|오후) \d+시 \d{2}분이에요\.$/);
+});
+
+test('!날짜·!새해: 한국 시간 기준 날짜와 새해까지 남은 날수', () => {
+  assert.equal(kstDateLabel(NOW), '2026년 12월 9일 수요일');
+  assert.equal(kstDateLabel(Date.UTC(2026, 11, 31, 15, 0)), '2027년 1월 1일 금요일', '한국 시간 자정 넘김');
+  assert.deepEqual(daysToNewYear(NOW), { days: 23, year: 2027 });
+  assert.deepEqual(daysToNewYear(Date.UTC(2026, 11, 31, 3, 0)), { days: 1, year: 2027 });
+  assert.deepEqual(daysToNewYear(Date.UTC(2026, 11, 31, 15, 0)), { days: 0, year: 2027 });
+  assert.deepEqual(daysToNewYear(Date.UTC(2027, 0, 2, 3, 0)), { days: 364, year: 2028 });
+  const f = setup();
+  assert.equal(f.say('!날짜'), '📅 오늘은 2026년 12월 9일 수요일이에요.');
+  assert.equal(f.say('!새해'), '🎍 2027년 새해까지 D-23!');
+});
+
+test('!별명·!위로: 별명은 사람·날짜별로 고정, 위로는 목록에서 하나', () => {
+  assert.equal(nicknameToday('u1', '2026-12-09'), nicknameToday('u1', '2026-12-09'));
+  const f = setup();
+  const a = f.say('!별명');
+  assert.match(a, /^🏷️ 하늘님의 오늘 별명: \S+ \S+$/);
+  assert.equal(f.say('!별명'), a);
+  assert.equal(f.say('!위로'), `🤍 ${COMFORTS[0]}`);
 });
