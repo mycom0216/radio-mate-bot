@@ -57,6 +57,7 @@
 | `command-usage.mjs` | 명령어 사용 횟수 날짜별 집계(!사용현황, 기록 탭 카드) |
 | `newcomer-guide.mjs` | 신규 청취자 !시작 자동 안내(!신규안내) 조건·기억 |
 | `backup-diff.mjs` | 백업 이름표와 복원 미리보기 문장 |
+| `plans.mjs` | 요금제(무료·프로): 프로 기능 잠금, 부여·만료, 운영자 API가 쓰는 함수 |
 | `quick-setup.mjs` | 빠른 설정(!빠른설정·!설정점검, 관리 화면 "처음 시작" 카드) |
 | `dj-status.mjs`, `dj-tools.mjs`, `regular-schedule.mjs` | 자리비움·DJ 도구·정기 방송 |
 | `chat-level.mjs`, `visits.mjs`, `birthday.mjs`, `fortune.mjs` 등 | 레벨, 방문, 생일, 운세 등 |
