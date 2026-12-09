@@ -24,6 +24,12 @@ export const PRO_FEATURES={
   capAdvice:'봇 말수 상한 추천'
 };
 
+/** 무료 체험 기간(일). 방마다 딱 1번만 쓸 수 있습니다(r.trialUsed). */
+export const TRIAL_DAYS=7;
+
+/** 만료가 이 일수 이내로 남으면 안내에 "곧 끝나요"를 붙입니다. */
+export const EXPIRY_WARN_DAYS=7;
+
 /** 부여 기간 상한(일). 실수로 너무 큰 값을 넣는 것을 막습니다. */
 export const MAX_PLAN_DAYS=3650;
 
@@ -74,11 +80,35 @@ export function grantPlan(r,plan,days,now=Date.now()){
   return {plan:'pro',until:r.planUntil};
 }
 
+/** 프로의 남은 일수(올림). 무기한이거나 프로가 아니면 null. */
+export function daysLeft(r,now=Date.now()){
+  const until=Number(r.planUntil)||0;
+  return planOf(r,now)==='pro'&&until?Math.ceil((until-now)/86400000):null;
+}
+
+/**
+ * 무료 체험을 지금 시작할 수 없는 이유(없으면 빈 문자열).
+ * 잠금이 꺼져 있을 땐 체험이 필요 없고, 이미 프로이거나 예전에 체험을 썼다면 안 됩니다.
+ */
+export function trialBlock(r,now=Date.now()){
+  if(!enforced())return '지금은 잠금이 없어서 모든 기능을 이미 쓸 수 있어요.';
+  if(planOf(r,now)==='pro')return '이미 프로 플랜이에요.';
+  if(r.trialUsed)return '무료 체험은 방마다 한 번만 쓸 수 있어요. 프로 이용은 운영자에게 문의해 주세요.';
+  return '';
+}
+
+/** 무료 체험 시작: TRIAL_DAYS 일 동안 프로로 만들고 사용 표시를 남깁니다. 호출 전에 trialBlock 이 빈 문자열인지 확인하세요. */
+export function startTrial(r,now=Date.now()){
+  const granted=grantPlan(r,'pro',TRIAL_DAYS,now);
+  r.trialUsed=now;
+  return granted;
+}
+
 /** 관리 화면에 내려줄 요약. {enforced, plan, until, features:[{key,name,locked}]} */
 export function planSummary(r,now=Date.now()){
   const plan=planOf(r,now),on=enforced();
   return {
-    enforced:on,plan,name:PLAN_NAMES[plan],until:plan==='pro'?Number(r.planUntil)||0:0,
+    enforced:on,plan,name:PLAN_NAMES[plan],until:plan==='pro'?Number(r.planUntil)||0:0,daysLeft:daysLeft(r,now),canTrial:on&&!trialBlock(r,now),
     features:Object.entries(PRO_FEATURES).map(([key,name])=>({key,name,locked:on&&plan!=='pro'}))
   };
 }
@@ -87,6 +117,10 @@ export function planSummary(r,now=Date.now()){
 export function planText(r,now=Date.now()){
   const sum=planSummary(r,now),list=Object.values(PRO_FEATURES).join('·');
   if(!sum.enforced)return `💎 지금은 모든 기능을 무료로 쓸 수 있어요. 앞으로 프로 전용이 될 수 있는 기능: ${list}`.slice(0,200);
-  if(sum.plan==='pro')return `💎 현재 플랜: 프로 (${sum.until?kstDate(sum.until)+'까지':'기간 제한 없음'}). 프로 기능: ${list}`.slice(0,200);
+  if(sum.plan==='pro'){
+    const soon=sum.daysLeft!==null&&sum.daysLeft<=EXPIRY_WARN_DAYS?` ⏰ ${sum.daysLeft}일 남았어요`:'';
+    return `💎 현재 플랜: 프로 (${sum.until?kstDate(sum.until)+'까지':'기간 제한 없음'})${soon}. 프로 기능: ${list}`.slice(0,200);
+  }
+  if(sum.canTrial)return `💎 현재 플랜: 무료. 프로 기능(${list})을 ${TRIAL_DAYS}일 무료로 써 보려면 !플랜 체험 (방마다 1회)`.slice(0,200);
   return `💎 현재 플랜: 무료. 프로 전용 기능: ${list}. 프로 이용은 운영자에게 문의해 주세요.`.slice(0,200);
 }

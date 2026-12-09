@@ -87,7 +87,7 @@ import {BOT_CAP_MIN,BOT_CAP_MAX,botStats,sentLastHour,capReached,statsText,keepR
 import {recordUsage,usageText} from './command-usage.mjs';
 import {shouldGuide,markGuided,guideKey,guideText} from './newcomer-guide.mjs';
 import {backupLabel,historyText,diffMessage} from './backup-diff.mjs';
-import {hasFeature,lockedText,planText} from './plans.mjs';
+import {hasFeature,lockedText,planText,trialBlock,startTrial,TRIAL_DAYS} from './plans.mjs';
 import {extraDefaults,normalizeExtras,validateExtras,keywordReply,keywordMatches,playMiniGame} from './extras.mjs';
 import {parseSongRequest,songVideoId,youtubeId,musicPlatform,groupKeeps,keepName,keepExpiryLabel} from './public/song-utils.mjs';
 // ── Node 내장 모듈 ── (외부 패키지 없이 SQLite·암호·파일 기능을 씁니다)
@@ -1599,6 +1599,12 @@ ${top===0?'참여한 사람이 없어요.':winners.length>1?`동점: ${winners.m
     // 요금제 확인 (DJ 전용): !플랜 = 지금 플랜·만료일·프로 전용 기능 목록. 플랜 부여는 운영자 API(server.mjs POST /api/operator/plan)로만 합니다.
     if(cmd==='플랜'){
       if(!dj)fail('DJ 전용 명령어입니다.');
+      if(arg==='체험'){
+        const why=trialBlock(r,now);if(why)fail(why);
+        const granted=startTrial(r,now);r.settingsRevision=(r.settingsRevision||0)+1;
+        this.store.log(r.id,e.user.id,'plan-trial',{until:granted.until},now);
+        return answer(`🎁 프로 ${TRIAL_DAYS}일 무료 체험을 시작했어요! 끝나면 자동으로 무료로 돌아가요. 확인: !플랜`);
+      }
       return answer(planText(r,now));
     }
     // 설정 이력·되돌리기 (DJ 전용): !설정이력 = 최근 백업 목록 / !설정되돌리기 = 가장 최근 백업(마지막 변경 직전)으로 복원 미리보기, "확인"을 붙여야 실제 복원.
