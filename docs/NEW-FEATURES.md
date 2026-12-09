@@ -541,3 +541,14 @@ DJ: !도배해제 하늘
   `node tools/grant-plan.mjs https://서버주소 방ID pro 30` (일수를 비우면 무기한, `free`면 해제)
 
 코드: `plans.mjs`(체험·남은 일수), `core.mjs`(`!플랜 체험`), `public/app.js`(카드), `tools/grant-plan.mjs`.
+
+## 30. 운영자 방 목록 (플랜 한눈에 보기)
+
+운영자가 "어느 방이 프로이고 언제 끝나는지"를 한 번에 볼 수 있어요.
+
+- **API**: `GET /api/operator/plans` (인증은 플랜 부여와 같은 `OPERATOR_TOKEN`, 없으면 404). 데모를 뺀 모든 방의 방ID·이름·플랜·만료일·남은 일수·체험 사용 여부만 돌려줘요. 토큰이나 청취자 정보는 내보내지 않아요.
+- **정렬**: 만료가 가까운 프로 → 무기한 프로 → 무료(이름순). "곧 연락해야 할 방"이 맨 위에 와요. 만료된 프로는 무료로 보여요.
+- **도구**: `node tools/grant-plan.mjs list https://서버주소` (토큰은 환경변수 `OPERATOR_TOKEN`)
+  예) `r1 · 하늘 · 프로 2027-01-08까지(7일 남음)` / `r2 · 달빛 · 무료 (체험 사용함)`
+
+코드: `plans.mjs`(operatorRows), `server.mjs`(운영자 인증 공통 함수와 목록 API), `tools/grant-plan.mjs`(list).

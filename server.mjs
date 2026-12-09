@@ -35,7 +35,7 @@ import {connectionView,djLabel} from './connection-state.mjs';
 import {setDjStatus,activeDjStatus} from './dj-status.mjs';
 import {quickSetup,applySetupStep} from './quick-setup.mjs';
 import {backupLabel,diffMessage} from './backup-diff.mjs';
-import {grantPlan,planSummary} from './plans.mjs';
+import {grantPlan,planSummary,operatorRows,enforced as plansEnforced} from './plans.mjs';
 import {botStats} from './bot-volume.mjs';
 import {applySongAction} from './song-queue.mjs';
 import {AndroidAuth} from './android-auth.mjs';
@@ -287,17 +287,29 @@ const server=createServer(async(req,res)=>{
     if(path==='/privacy'&&req.method==='GET'){res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'});res.end(readFileSync(join(ROOT,'public','privacy.html'),'utf8').replaceAll('{{VOICE_DAYS}}',voiceRetention?String(voiceRetention)+'일':'DJ가 삭제할 때까지'));return;}
     // [공개] GET /health : 살아 있는지 확인(모니터링·터널 점검용).
     if(path==='/health'){reply(res,200,{ok:true});return;}
-    // [운영자 전용] POST /api/operator/plan {room, plan:'pro'|'free', days?} : 방에 프로 플랜을 주거나 거둡니다(days 비우면 무기한, 이미 프로면 만료일에서 연장).
-    // 인증: Authorization: Bearer <OPERATOR_TOKEN 환경변수>. 토큰이 없거나 24자 미만이면 이 주소 자체가 없는 것처럼(404) 동작합니다. 토큰은 해시로 비교하고 응답·로그에 남기지 않습니다.
-    if(path==='/api/operator/plan'&&req.method==='POST'){
+    // ===== 운영자 전용 (OPERATOR_TOKEN) =====
+    // 인증: Authorization: Bearer <OPERATOR_TOKEN 환경변수>. 토큰이 없거나 24자 미만이면 이 주소들 자체가 없는 것처럼(404) 동작합니다.
+    // 토큰은 해시로 비교하고 응답·로그에 남기지 않습니다. 인증을 통과하면 true, 아니면 알맞은 응답(404/401)을 보내고 false 를 돌려줍니다.
+    const operatorOk=()=>{
       const token=String(env.OPERATOR_TOKEN||'');
-      if(token.length<24){reply(res,404,{error:'없는 주소입니다.'});return;}
+      if(token.length<24){reply(res,404,{error:'없는 주소입니다.'});return false;}
       const given=/^Bearer (.+)$/.exec(req.headers.authorization||'')?.[1]||'',digest=x=>createHash('sha256').update(x).digest();
-      if(!timingSafeEqual(digest(given),digest(token))){reply(res,401,{error:'인증이 필요합니다.'});return;}
+      if(!timingSafeEqual(digest(given),digest(token))){reply(res,401,{error:'인증이 필요합니다.'});return false;}
+      return true;
+    };
+    // [운영자 전용] POST /api/operator/plan {room, plan:'pro'|'free', days?} : 방에 프로 플랜을 주거나 거둡니다(days 비우면 무기한, 이미 프로면 만료일에서 연장).
+    if(path==='/api/operator/plan'&&req.method==='POST'){
+      if(!operatorOk())return;
       const b=await readJSON(req,{limit:2000}),room=String(b.room||'');
       if(room===demoId||!liveServices.store.ids().includes(room))throw Error('방을 찾을 수 없습니다.');
       let result;liveServices.store.transaction(room,r=>{result=grantPlan(r,b.plan,b.days==null?null:Number(b.days));liveServices.store.log(room,'operator','plan-grant',{plan:result.plan,until:result.until},Date.now());});
       reply(res,200,{ok:true,...result});return;
+    }
+    // [운영자 전용] GET /api/operator/plans : 모든 방(데모 제외)의 방ID·이름·플랜·만료·남은 일수·체험 사용 여부를 만료 임박 순으로. 그 밖의 방 정보는 내보내지 않습니다.
+    if(path==='/api/operator/plans'&&req.method==='GET'){
+      if(!operatorOk())return;
+      const rooms=liveServices.store.ids().filter(id=>id!==demoId).map(id=>liveServices.store.load(id)).filter(Boolean);
+      reply(res,200,{ok:true,enforced:plansEnforced(),rooms:operatorRows(rooms,Date.now())});return;
     }
     // [공개] 후원 화면 캡처 확장 프로그램 ZIP 다운로드.
     if(path==='/extensions/donation-capture.zip'&&req.method==='GET'){

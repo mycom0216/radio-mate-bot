@@ -124,3 +124,14 @@ export function planText(r,now=Date.now()){
   if(sum.canTrial)return `💎 현재 플랜: 무료. 프로 기능(${list})을 ${TRIAL_DAYS}일 무료로 써 보려면 !플랜 체험 (방마다 1회)`.slice(0,200);
   return `💎 현재 플랜: 무료. 프로 전용 기능: ${list}. 프로 이용은 운영자에게 문의해 주세요.`.slice(0,200);
 }
+
+/**
+ * 운영자용 방 목록 한 줄씩. rooms: [{id,name,plan,planUntil,trialUsed}] (방 상태 그대로 넘기면 됨).
+ * 정렬: 만료가 가까운 프로 → 무기한 프로 → 무료(이름순). 운영자가 "누구에게 곧 연락해야 하나"를 한눈에 보게 하려는 순서입니다.
+ * 방 이름·플랜 정보 외에는 아무것도 내보내지 않습니다(토큰·청취자 정보 없음).
+ */
+export function operatorRows(rooms,now=Date.now()){
+  const rows=rooms.map(r=>({room:r.id,name:String(r.name||''),plan:planOf(r,now),until:planOf(r,now)==='pro'?Number(r.planUntil)||0:0,daysLeft:daysLeft(r,now),trialUsed:!!r.trialUsed}));
+  const rank=x=>x.plan==='pro'?(x.until?0:1):2;
+  return rows.sort((a,b)=>rank(a)-rank(b)||(a.until-b.until)||a.name.localeCompare(b.name,'ko'));
+}
