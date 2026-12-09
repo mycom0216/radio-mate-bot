@@ -121,3 +121,42 @@ test('!출석현황: 오늘 출석한 사람 수와 최장 연속 출석', () =>
   f.say('!내정보 생성', 'u3', '구름');
   assert.match(f.say('!출석현황', 'u3', '구름'), /!출석 으로 나도 출석해요/);
 });
+
+import { lottoNumbers, parseRange, QUOTES, GOODNIGHTS } from '../broadcast-tools.mjs';
+
+test('로또 번호: 6개, 1~45, 중복 없음, 작은 수부터 (어떤 난수가 와도)', () => {
+  for (const int of [(a, b) => a, (a, b) => b, (a, b) => Math.floor((a + b) / 2)]) {
+    const nums = lottoNumbers(int);
+    assert.equal(nums.length, 6); assert.equal(new Set(nums).size, 6);
+    assert.ok(nums.every(x => x >= 1 && x <= 45)); assert.deepEqual(nums, [...nums].sort((a, b) => a - b));
+  }
+  assert.deepEqual(lottoNumbers((a, b) => a), [1, 2, 3, 4, 5, 6]);
+  assert.match(setup((a, b) => a).say('!로또'), /하늘님의 행운 번호: 1 · 2 · 3 · 4 · 5 · 6/);
+});
+
+test('!랜덤: 1~N 또는 최소~최대, 잘못된 값은 사용법', () => {
+  assert.deepEqual(parseRange('100'), { min: 1, max: 100 });
+  assert.deepEqual(parseRange('5 10'), { min: 5, max: 10 });
+  assert.deepEqual(parseRange('5~10'), { min: 5, max: 10 });
+  assert.deepEqual(parseRange('5-10'), { min: 5, max: 10 });
+  for (const bad of ['', 'abc', '10 5', '5 5', '1 2 3', '1000000001']) assert.throws(() => parseRange(bad), /사용법|작아야|10억/, bad);
+  assert.match(setup((a, b) => b).say('!랜덤 100'), /하늘님, 1~100 중에서 100!/);
+  assert.match(setup((a, b) => a).say('!랜덤 5 10'), /5~10 중에서 5!/);
+  assert.match(setup().say('!랜덤 가나다'), /사용법/);
+});
+
+test('!건배: 하루 단위로 건배 횟수를 세고 다음 날 새로 시작', () => {
+  const f = setup();
+  assert.match(f.say('!건배'), /하늘님이 건배! 오늘 건배 1번/);
+  assert.match(f.say('!건배', 'u2', '바다'), /바다님이 건배! 오늘 건배 2번/);
+  f.advance(24 * 3600000);
+  assert.match(f.say('!건배'), /오늘 건배 1번/);
+});
+
+test('!굿나잇·!잘자·!명언: 준비된 문구 중에서 골라 줍니다', () => {
+  assert.equal(setup((a, b) => a).say('!굿나잇'), `🌙 하늘님, ${GOODNIGHTS[0]}`);
+  assert.equal(setup((a, b) => b).say('!잘자'), `🌙 하늘님, ${GOODNIGHTS.at(-1)}`);
+  assert.equal(setup((a, b) => a).say('!명언'), `💬 ${QUOTES[0]}`);
+  assert.equal(setup((a, b) => b).say('!명언'), `💬 ${QUOTES.at(-1)}`);
+  assert.ok(QUOTES.length >= 20 && new Set(QUOTES).size === QUOTES.length);
+});

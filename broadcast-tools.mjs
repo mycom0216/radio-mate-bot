@@ -42,3 +42,23 @@ export function cleanInfo(input){
   if([...text].length>INFO_MAX)throw Error(`내용은 ${INFO_MAX}자 이내로 적어 주세요. (지금 ${[...text].length}자)`);
   return text;
 }
+
+// ── 재미 명령: !로또 · !랜덤 · !건배 · !굿나잇 · !명언 ──
+// 로또 번호 6개(1~45, 중복 없음, 작은 수부터). int(a,b)는 a 이상 b 이하의 정수를 돌려주는 함수입니다.
+export function lottoNumbers(int){
+  const pool=Array.from({length:45},(_,i)=>i+1);
+  for(let i=0;i<6;i++){const j=int(i,44);[pool[i],pool[j]]=[pool[j],pool[i]];}
+  return pool.slice(0,6).sort((a,b)=>a-b);
+}
+// '!랜덤 100' → 1~100, '!랜덤 5 10' → 5~10
+export const RANDOM_LIMIT=1000000000;
+export function parseRange(input){
+  const nums=String(input||'').trim().split(/[\s~,-]+/u).filter(Boolean);
+  if(!nums.length||nums.length>2||!nums.every(x=>/^\d{1,10}$/u.test(x)))throw Error('사용법: !랜덤 100 (1~100) 또는 !랜덤 5 10 (5~10)');
+  const [min,max]=nums.length===1?[1,+nums[0]]:[+nums[0],+nums[1]];
+  if(min>=max)throw Error('앞 숫자가 뒤 숫자보다 작아야 해요. 예: !랜덤 5 10');
+  if(max>RANDOM_LIMIT)throw Error('숫자는 10억 이하로 정해 주세요.');
+  return {min,max};
+}
+export const GOODNIGHTS=['오늘도 수고했어요. 좋은 꿈 꿔요 🌙','푹 자고 내일 또 만나요 😴','따뜻한 이불 덮고 편히 쉬어요 🛌','오늘 하루도 고생 많았어요. 잘 자요 ⭐','꿈속에서도 라디오 들어 줄 거죠? 잘 자요 💤'];
+export const QUOTES=['천 리 길도 한 걸음부터예요.','오늘 할 수 있는 일을 내일로 미루지 말아요.','실패는 성공의 어머니라고 하잖아요.','웃는 얼굴에 복이 와요.','시작이 반이에요.','늦었다고 생각할 때가 가장 빠를 때예요.','작은 습관이 큰 변화를 만들어요.','쉬어 가도 괜찮아요. 멈추는 게 아니니까요.','오늘의 나는 어제의 나보다 한 뼘 더 자랐어요.','좋은 말 한마디가 천 냥 빚도 갚아요.','비 온 뒤에 땅이 굳어요.','포기하지 않으면 길이 보여요.','지금 이 순간이 가장 소중한 시간이에요.','모든 큰 나무도 작은 씨앗에서 시작했어요.','노력은 배신하지 않아요.','행복은 멀리 있지 않아요. 지금 듣는 노래 속에도 있어요.','힘들 땐 잠깐 하늘을 올려다봐요.','오늘 하루도 잘 버틴 당신, 정말 멋져요.','걱정의 대부분은 일어나지 않아요.','좋아하는 노래 한 곡이 하루를 바꿔요.'];

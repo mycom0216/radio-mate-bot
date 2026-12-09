@@ -1,6 +1,6 @@
 import {setAutomation} from './automation.mjs';
 import {parseMenuPaste} from './public/menu-paste.mjs';
-import {parseDday,ddayLines,ddayLabel,parsePicks,DDAY_MAX,DDAY_NAME_MAX,INFO_CARDS,cleanInfo} from './broadcast-tools.mjs';
+import {parseDday,ddayLines,ddayLabel,parsePicks,DDAY_MAX,DDAY_NAME_MAX,INFO_CARDS,cleanInfo,lottoNumbers,parseRange,GOODNIGHTS,QUOTES} from './broadcast-tools.mjs';
 import {assistantRequest} from './lifestyle.mjs';
 import {Conversation,squash,callsBot,botNames,talkOf,fallbackChat} from './converse.mjs';
 import {diningQuery,diningPrompt,normalizeCommand} from './dining.mjs';
@@ -265,7 +265,7 @@ const n=x=>Number(x).toLocaleString('ko-KR');
 // 느낌표 뒤 첫 낱말이 이 목록에 있으면 진짜 명령어입니다. "!간호사"처럼 정답만 입력한 말과 구분하는 데 쓰며, 겹치면 명령어가 우선입니다.
 const KNOWN_COMMANDS=['봇상태','봇수다','봇이름','채팅순위','채팅랭킹','채팅왕','내채팅','칭찬','아재개그','끝말잇기','잇기','목표','추첨','뭐먹지','메뉴추천','밸런스','밸런스게임','사연','익명사연','타이머','휴방','방문','생일','다음방송','정규시간','채팅방','전국날씨','날씨','맛집','카페','채팅','대화','내정보','출석','낚시','홀','짝','홀짝','복권','랭킹','랭킹조회','애청랭킹','경험치랭킹','애청지수','애청온도','온도','라디오메이트','봇호출','랭크','랭크조회','랭킹등록','랭크등록','초이스','초이스조회','초이스안내','초이스등급','초이스기준','방송기록','신청곡','신청취소','신청곡취소','신청곡목록','현재곡','다음곡','이전곡','재생','멈춤','삭제','도감','아이템','가방','버프','킵','룰렛','가위바위보','묵찌빠','주사위','숫자맞히기','퀴즈','정답','보이스카드','운세','방송시간','출석랭킹','내순번','순번','투표','방송요약','스푼','도움말','공지','낚시정보'];
 // 여러 낱말로 된 명령도 퀴즈 정답보다 먼저 인식합니다.
-KNOWN_COMMANDS.push('메뉴판','전체','전체애청지수','실드','쉴드','선물','명령어','말투','말투학습','말투좋아','말투별로','말투목록','말투삭제','말투초기화','후원순위','내후원','주제','디데이','골라줘','동전','응원','신청접수','규칙','소개','링크','출석현황');
+KNOWN_COMMANDS.push('메뉴판','전체','전체애청지수','실드','쉴드','선물','명령어','말투','말투학습','말투좋아','말투별로','말투목록','말투삭제','말투초기화','후원순위','내후원','주제','디데이','골라줘','동전','응원','신청접수','규칙','소개','링크','출석현황','로또','랜덤','건배','굿나잇','잘자','명언');
 // DJ 상태(자리비움·화장실 등)입니다. DJ가 '!화장실'처럼 바로가기로 정하고, 청취자가 같은 말을 입력하면 지금 상태를 알려 줍니다.
 KNOWN_COMMANDS.push('상태','디제이상태','복귀',...Object.keys(DJ_STATUS_PRESETS));
 // 아래 설정은 해당 기능이 생기기 전에 저장된 방에는 없습니다. Store.load가 없는 값을 기본값으로 채워서,
@@ -1145,6 +1145,18 @@ ${top===0?'참여한 사람이 없어요.':winners.length>1?`동점: ${winners.m
       if(before!==undefined)poll.options[before].votes--;
       poll.options[index].votes++;poll.votes[uid]=index;
       return answer(`${index+1}번 ${poll.options[index].text} ${before===undefined?'투표 완료':'로 투표를 바꿨어요'}! (현재 ${poll.options[index].votes}표)`);
+    }
+    // 재미 명령(누구나): !로또(번호 6개) · !랜덤 100 · !건배(오늘 건배 횟수) · !굿나잇 · !명언
+    {
+      const who=u?.name||e.user?.nickname||'청취자';
+      if(cmd==='로또')return answer(`🍀 ${who}님의 행운 번호: ${lottoNumbers(this.int).join(' · ')} (재미로만 봐 주세요!)`);
+      if(cmd==='랜덤'){const {min,max}=rule(()=>parseRange(arg));return answer(`🎲 ${who}님, ${n(min)}~${n(max)} 중에서 ${n(this.int(min,max))}!`);}
+      if(cmd==='건배'){
+        const day=dates(now).day;if(r.toast?.day!==day)r.toast={day,total:0};
+        r.toast.total++;return answer(`🥂 ${who}님이 건배! 오늘 건배 ${n(r.toast.total)}번 · 다 같이 짠~`);
+      }
+      if(cmd==='굿나잇'||cmd==='잘자')return answer(`🌙 ${who}님, ${GOODNIGHTS[this.int(0,GOODNIGHTS.length-1)]}`);
+      if(cmd==='명언')return answer(`💬 ${QUOTES[this.int(0,QUOTES.length-1)]}`);
     }
     // 출석 현황(!출석현황): 오늘 출석한 청취자 수와 가장 길게 이어 간 연속 출석을 보여 줘요. (누구나)
     if(cmd==='출석현황'){
