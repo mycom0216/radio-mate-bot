@@ -4,6 +4,10 @@
 //   · 방송 채팅 !빠른설정 (DJ 전용)  → core.mjs 의 command() 가 quickSetup() 호출
 //   · 방송 채팅 !설정점검 (DJ 전용)  → setupChecklist() 로 한 줄 점검
 //   · 관리 화면 대시보드 "처음 시작" 카드의 버튼 → server.mjs POST /api/quick-setup 이 quickSetup() 호출
+//   · 같은 카드의 단계별 마법사 버튼 → server.mjs POST /api/setup-step 이 applySetupStep() 호출 (한 단계씩 따로 적용)
+//
+// 구성: applyMenu / applyQuiz / applyGames 가 "한 단계"씩 처리하고, quickSetup() 은 그것들을 차례로 부르는 "한 번에" 버전입니다.
+//       마법사의 정규시간·말수 단계(applySchedule / applyTalk)는 값이 필요해서 quickSetup 에는 넣지 않았습니다.
 //
 // 원칙
 //   1) "비어 있는 것만" 채웁니다. 이미 DJ가 만든 메뉴판·퀴즈는 절대 지우거나 바꾸지 않습니다. (멱등: 여러 번 눌러도 같은 결과)
@@ -31,6 +35,8 @@ export const STARTER_QUIZ=[
   ['winter','눈이 내리고 추운 계절은 무엇일까요?',['겨울'],'상식'],
   ['dj','라디오 방송을 진행하는 사람을 영어 두 글자로 부르면?',['DJ','dj','디제이'],'방송']
 ].map(([id,question,answers,category])=>({id,question,answers,category}));
+
+import {CHAT_LEVELS,applyLevel} from './public/chat-levels.mjs';
 
 /** 빠른 설정이 켜 주는 게임 설정 키. (quiz 는 문제가 있어야 켜집니다) */
 const GAME_KEYS=['fishing','odd','rps','dice','numberGuess','quiz'];
@@ -64,22 +70,80 @@ export function setupChecklist(s){
   return `설정 점검: ${parts.join(' ')}${missing?' → 빠진 건 !빠른설정 으로 한 번에!':' 👍 준비 끝!'}${t.schedule?'':' (정규시간은 !정규시간 설정 매주 월 밤10시)'}`.slice(0,200);
 }
 
+// ───────── 한 단계씩 적용하는 함수들 (각각 바꾼 내용을 설명하는 문장을, 바꿀 게 없었으면 빈 문자열을 돌려줍니다) ─────────
+
+/** ① 메뉴판: 하나도 없을 때만 시작용 7개를 넣습니다. */
+export function applyMenu(s){
+  if(Object.keys(s.donationReactions||{}).length)return '';
+  s.donationReactions={...STARTER_MENU};
+  return `메뉴판 ${Object.keys(STARTER_MENU).length}개`;
+}
+
+/** ② 퀴즈: 방 전용 문제가 하나도 없을 때만 시작용 12문제를 넣습니다. (기본 문제 은행과 별개로 방 전용 문제가 생김) */
+export function applyQuiz(s){
+  if(Array.isArray(s.quizQuestions)&&s.quizQuestions.length)return '';
+  s.quizQuestions=STARTER_QUIZ.map(q=>({...q,answers:[...q.answers]}));
+  return `퀴즈 ${STARTER_QUIZ.length}문제`;
+}
+
+/** ③ 게임: 꺼져 있는 것만 켭니다. 퀴즈는 문제가 있어야 켜지므로 applyQuiz 를 먼저 부르세요. */
+export function applyGames(s){
+  const turnedOn=[];
+  for(const k of GAME_KEYS){
+    if(s[k])continue;
+    if(k==='quiz'&&!(s.quizQuestions||[]).length)continue; // 문제 없이 퀴즈만 켜면 설정 검사에서 거절되므로 건너뜀
+    s[k]=true;turnedOn.push(GAME_NAMES[k]);
+  }
+  return turnedOn.length?`게임 ${turnedOn.length}개 켬(${turnedOn.join('·')})`:'';
+}
+
+/** ④ 정규시간: 한 줄(100자 이내)로 적은 방송 시간. 비우면 지웁니다. 예) "매주 월·수·금 밤 10시~12시" */
+export function applySchedule(s,value){
+  const text=String(value??'').trim();
+  if([...text].length>100||/[\r\n]/.test(text))throw Error('정규시간은 100자 이내 한 줄로 입력하세요.');
+  if(text===String(s.regularSchedule||''))return '';
+  s.regularSchedule=text;
+  return text?`정규시간 "${text}"`:'정규시간 지움';
+}
+
+/** ⑤ 봇 말수 단계: 조용·보통·활발 (chat-levels.mjs 의 단계표를 그대로 적용). 이미 그 단계면 빈 문자열. */
+export function applyTalk(s,level){
+  if(!['조용','보통','활발'].includes(level))throw Error('말수 단계는 조용·보통·활발 중에서 고르세요.');
+  const before=JSON.stringify(Object.keys(CHAT_LEVELS[level]).map(k=>s[k]));
+  applyLevel(s,level);
+  return before===JSON.stringify(Object.keys(CHAT_LEVELS[level]).map(k=>s[k]))?'':`봇 말수 ${level}`;
+}
+
+/** 마법사 단계 이름 → 처리 함수. 'menu' | 'quiz' | 'games' | 'schedule' | 'talk' */
+export const SETUP_STEPS=['menu','quiz','games','schedule','talk'];
+
 /**
- * 시작 세트를 방 설정에 적용합니다. (비어 있는 것만 채움)
+ * 마법사의 "한 단계"만 적용합니다. (server.mjs POST /api/setup-step)
+ * @param {object} s     방 설정(r.settings, 직접 고칩니다)
+ * @param {string} step  SETUP_STEPS 중 하나
+ * @param {*} value      schedule(문장)·talk(단계 이름)에서만 사용
+ * @returns {{changed:string[], text:string}}
+ */
+export function applySetupStep(s,step,value){
+  if(!SETUP_STEPS.includes(step))throw Error('알 수 없는 설정 단계예요.');
+  let note='';
+  if(step==='menu')note=applyMenu(s);
+  else if(step==='quiz')note=applyQuiz(s);
+  else if(step==='games')note=applyGames(s);
+  else if(step==='schedule')note=applySchedule(s,value);
+  else note=applyTalk(s,value);
+  const changed=note?[note]:[];
+  return {changed,text:note?`✅ ${note} 적용했어요`:'이미 이 단계는 준비돼 있어요 👍'};
+}
+
+/**
+ * 시작 세트를 방 설정에 한 번에 적용합니다. (비어 있는 것만 채움) 메뉴판 → 퀴즈 → 게임 순서입니다.
  * @param {object} s 방 설정(r.settings). 이 객체를 직접 고칩니다.
  * @returns {{changed:string[], text:string}} changed=바꾼 항목 이름들(없으면 빈 배열), text=채팅에 보낼 한 줄
  */
 export function quickSetup(s){
-  const changed=[];
-  // ① 메뉴판: 하나도 없을 때만 시작용 7개를 넣습니다.
-  if(!Object.keys(s.donationReactions||{}).length){s.donationReactions={...STARTER_MENU};changed.push(`메뉴판 ${Object.keys(STARTER_MENU).length}개`);}
-  // ② 퀴즈: 문제가 하나도 없을 때만 시작용 12문제를 넣습니다. (기본 문제 은행과 별개로 방 전용 문제가 생김)
-  if(!Array.isArray(s.quizQuestions)||!s.quizQuestions.length){s.quizQuestions=STARTER_QUIZ.map(q=>({...q,answers:[...q.answers]}));changed.push(`퀴즈 ${STARTER_QUIZ.length}문제`);}
-  // ③ 게임: 꺼져 있는 것만 켭니다. 퀴즈는 위에서 문제가 생겼으니 함께 켜집니다.
-  const turnedOn=[];
-  for(const k of GAME_KEYS)if(!s[k]){s[k]=true;turnedOn.push(GAME_NAMES[k]);}
-  if(turnedOn.length)changed.push(`게임 ${turnedOn.length}개 켬(${turnedOn.join('·')})`);
-  // ④ 신청곡·출석은 기본이 켜져 있지만 혹시 꺼져 있으면 켭니다.
+  const changed=[applyMenu(s),applyQuiz(s),applyGames(s)].filter(Boolean);
+  // 신청곡·출석은 기본이 켜져 있지만 혹시 꺼져 있으면 켭니다.
   if(s.requests===false){s.requests=true;changed.push('신청곡 받기');}
   if(s.attendance===false){s.attendance=true;changed.push('출석');}
   const text=changed.length

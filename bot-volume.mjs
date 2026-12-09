@@ -15,8 +15,8 @@
 export const BOT_CAP_MIN=5;
 export const BOT_CAP_MAX=500;
 
-/** 상한이 차면 멈추는 "선택적" 발언의 outbox 키 접두어: 먼저 말 걸기·입장 환영·채팅 레이스 돌파/1위·애청지수 알림. */
-const OPTIONAL_PREFIXES=['chat-opener:','presence:','chat-race:','chat-leader:','affinity-notice:'];
+/** 상한이 차면 멈추는 "선택적" 발언의 outbox 키 접두어: 먼저 말 걸기·입장 환영·채팅 레이스 돌파/1위·애청지수 알림·신규 청취자 안내(guide:). */
+const OPTIONAL_PREFIXES=['chat-opener:','presence:','chat-race:','chat-leader:','affinity-notice:','guide:'];
 
 /** 이 outbox 키의 발언이 "선택적"(상한이 차면 건너뛰어도 되는 것)인가? */
 export function isOptionalKey(key){

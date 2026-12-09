@@ -33,7 +33,8 @@ import {WeatherDb} from './weather-db.mjs';
 import {RoomChat} from './chat-room.mjs';
 import {connectionView,djLabel} from './connection-state.mjs';
 import {setDjStatus,activeDjStatus} from './dj-status.mjs';
-import {quickSetup} from './quick-setup.mjs';
+import {quickSetup,applySetupStep} from './quick-setup.mjs';
+import {backupLabel,diffMessage} from './backup-diff.mjs';
 import {botStats} from './bot-volume.mjs';
 import {applySongAction} from './song-queue.mjs';
 import {AndroidAuth} from './android-auth.mjs';
@@ -169,7 +170,7 @@ function checkSettingsRevision(room,expected){
 // 자동 운영 관리자(외부 프로세스)가 남긴 상태 파일을 읽어 화면에 보여 줍니다. 오류 내용은 그대로 노출하지 않고 고정 문구로 바꿉니다.
 function automationRuntime(){try{const data=JSON.parse(readFileSync(join(STATE_DIR,'automation-status.json'),'utf8'));return {enabled:data.enabled===true,localHealthy:data.localHealthy===true,tunnelHealthy:data.tunnelHealthy===true,gatewayHealthy:data.gatewayHealthy===true,checkedAt:Number(data.checkedAt)||0,lastError:data.lastError?'복구 또는 연결 확인 중':null};}catch{return {enabled:false};}}
 // 화면에 내려줄 방 데이터 조립. 방 상태에 연결 요약·로그·대기열·백업 목록 등을 덧붙이며, 내부 비밀(토큰 등)은 포함하지 않습니다. 체험 방은 실제 연동 정보를 비활성 값으로 바꿉니다.
-function safeRoom(room){const {store,spoon,engine:roomEngine}=servicesFor(room);const r=store.load(room);return {...r,botApp:isDemo(room)?{saved:false,active:false,hint:''}:spoon.botAppStatus(room),profileSync:isDemo(room)?{enabled:false,online:false,state:'disabled'}:profileBridge.status(room),choiceProgress:roomEngine.liveSummary(r,Date.now()),captureStatus:isDemo(room)?null:spoon.captures.diagnostics(room),systemAutomation:isDemo(room)?{enabled:false}:automationRuntime(),id:isDemo(room)?'demo':r.id,connection:isDemo(room)?'테스트 모드 · 실제 방송 미연결':spoon.status.get(room)||'미연결',djStatus:activeDjStatus(r,Date.now()),djLabel:djLabel(r),connect:isDemo(room)?null:connectionView(r,spoon.connectionInfo(room)),logs:store.logs(room),botStats:botStats(store.db,room,Date.now()),outbox:spoon.outbox.list(room),backups:store.db.prepare('SELECT id,time FROM backups WHERE room=? ORDER BY time DESC LIMIT 20').all(room)};}
+function safeRoom(room){const {store,spoon,engine:roomEngine}=servicesFor(room);const r=store.load(room);return {...r,guided:undefined,botApp:isDemo(room)?{saved:false,active:false,hint:''}:spoon.botAppStatus(room),profileSync:isDemo(room)?{enabled:false,online:false,state:'disabled'}:profileBridge.status(room),choiceProgress:roomEngine.liveSummary(r,Date.now()),captureStatus:isDemo(room)?null:spoon.captures.diagnostics(room),systemAutomation:isDemo(room)?{enabled:false}:automationRuntime(),id:isDemo(room)?'demo':r.id,connection:isDemo(room)?'테스트 모드 · 실제 방송 미연결':spoon.status.get(room)||'미연결',djStatus:activeDjStatus(r,Date.now()),djLabel:djLabel(r),connect:isDemo(room)?null:connectionView(r,spoon.connectionInfo(room)),logs:store.logs(room),botStats:botStats(store.db,room,Date.now()),outbox:spoon.outbox.list(room),backups:store.db.prepare('SELECT id,time,reason FROM backups WHERE room=? ORDER BY time DESC LIMIT 20').all(room).map(x=>({...x,reason:backupLabel(x.reason)}))};}
 // HTTP 서버 본체. 모든 요청이 이 하나의 핸들러를 지나며, try 안에서 라우트를 위에서부터 차례로 검사합니다.
 const server=createServer(async(req,res)=>{
   res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','strict-origin-when-cross-origin');res.setHeader('X-Frame-Options','DENY');
@@ -474,7 +475,9 @@ const server=createServer(async(req,res)=>{
         throw Error('지원하지 않는 검색입니다.');
       }
       // [DJ] POST /api/quick-setup : 관리 화면 처음 시작 카드의 한 번에 시작 버튼. 비어 있는 메뉴판·퀴즈를 시작 세트로 채우고 꺼진 게임을 켭니다(이미 만든 것은 그대로). 저장 전 자동 백업.
-      if(path==='/api/quick-setup'){let result;store.transaction(roomId,r=>{store.backup(r.id);result=quickSetup(r.settings);if(result.changed.length){r.settingsRevision=(r.settingsRevision||0)+1;store.log(r.id,'dj','quick-setup',{changed:result.changed},Date.now());}});reply(res,200,{ok:true,changed:result.changed,text:result.text});return;}
+      if(path==='/api/quick-setup'){let result;store.transaction(roomId,r=>{store.backup(r.id,'빠른 설정 직전');result=quickSetup(r.settings);if(result.changed.length){r.settingsRevision=(r.settingsRevision||0)+1;store.log(r.id,'dj','quick-setup',{changed:result.changed},Date.now());}});reply(res,200,{ok:true,changed:result.changed,text:result.text});return;}
+      // [DJ] POST /api/setup-step {step:'menu'|'quiz'|'games'|'schedule'|'talk', value?} : 처음 시작 마법사의 "한 단계"만 적용합니다. 저장 전 자동 백업(이름표: 처음 시작 마법사 직전).
+      if(path==='/api/setup-step'){let result;store.transaction(roomId,r=>{store.backup(r.id,'처음 시작 마법사 직전');result=applySetupStep(r.settings,String(b.step||''),b.value);if(result.changed.length){r.settingsRevision=(r.settingsRevision||0)+1;store.log(r.id,'dj','setup-step',{step:b.step,changed:result.changed},Date.now());}});reply(res,200,{ok:true,changed:result.changed,text:result.text});return;}
       // 관리 화면의 DJ 상태 버튼: {status:'화장실'}로 설정, {status:null}로 해제합니다.
       if(path==='/api/dj-status'){let result;store.transaction(roomId,r=>{result=setDjStatus(r,b.status,Date.now());});store.log(roomId,'dj','dj-status',{text:result.cleared?null:result.status.text});reply(res,200,{ok:true,djStatus:result.cleared?null:result.status});return;}
       // DJ가 방송하는 스푼 @아이디를 적어 두면 연결 화면에 어떤 계정인지 보여 줍니다(표시용, 연결 권한과는 무관).
@@ -642,10 +645,12 @@ const server=createServer(async(req,res)=>{
         });reply(res,200,{ok:true});return;
       }
       // [DJ] POST /api/backup : 설정 백업 지금 만들기(청취자 잔액·음성은 포함되지 않음).
-      if(path==='/api/backup'){reply(res,200,{id:store.backup(roomId)});return;}
+      if(path==='/api/backup'){reply(res,200,{id:store.backup(roomId,'직접 백업')});return;}
+      // [DJ] POST /api/restore-preview {id} : 이 백업으로 복원하면 지금 설정에서 무엇이 바뀌는지 문장으로 미리 알려 줍니다(실제로는 아무것도 바꾸지 않음).
+      if(path==='/api/restore-preview'){const backup=store.db.prepare('SELECT data,reason,time FROM backups WHERE id=? AND room=?').get(b.id,roomId);if(!backup)throw Error('백업을 찾을 수 없습니다.');reply(res,200,{ok:true,label:backupLabel(backup.reason),time:backup.time,message:diffMessage(store.load(roomId).settings,JSON.parse(backup.data))});return;}
       // [DJ] POST /api/restore {id, expectedRevision} : 설정 백업에서 되돌리기(되돌리기 전 현재 설정도 백업).
       if(path==='/api/restore'){
-        const backup=store.db.prepare('SELECT data FROM backups WHERE id=? AND room=?').get(b.id,roomId);if(!backup)throw Error('백업을 찾을 수 없습니다.');const settings=validateSettings(JSON.parse(backup.data));store.transaction(roomId,r=>{checkSettingsRevision(r,b.expectedRevision);store.backup(roomId);engine.syncBuffs(r);r.settings=settings;engine.syncBuffs(r);r.settingsRevision=(r.settingsRevision||0)+1;store.log(roomId,'dj','settings-restore',{id:b.id});});reply(res,200,{ok:true});return;
+        const backup=store.db.prepare('SELECT data FROM backups WHERE id=? AND room=?').get(b.id,roomId);if(!backup)throw Error('백업을 찾을 수 없습니다.');const settings=validateSettings(JSON.parse(backup.data));store.transaction(roomId,r=>{checkSettingsRevision(r,b.expectedRevision);store.backup(roomId,'복원 직전');engine.syncBuffs(r);r.settings=settings;engine.syncBuffs(r);r.settingsRevision=(r.settingsRevision||0)+1;store.log(roomId,'dj','settings-restore',{id:b.id});});reply(res,200,{ok:true});return;
       }
       // [DJ] POST /api/notice-draft : 공지 문구 초안 만들기.
       if(path==='/api/notice-draft'){const settings=b.settings?validateSettings(b.settings):store.load(roomId).settings;reply(res,200,{text:`🎵 ${settings.playlistTitle}입니다. ${settings.requests?'신청곡은 !신청곡 가수 - 제목으로 남겨주세요.':'지금은 신청곡을 받지 않아요.'} 하트로 함께해주세요 ♥`.slice(0,200)});return;}
