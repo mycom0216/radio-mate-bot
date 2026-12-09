@@ -79,3 +79,24 @@ export function keepResetWarning(now=Date.now()){
   return n===0?'⏰ 오늘 밤 12시에 킵이 모두 초기화돼요! 지금 쓰세요'
     :`⏰ ${n}일 뒤 말일 밤 12시에 킵이 모두 초기화돼요! 미리 쓰세요`;
 }
+
+/**
+ * 상한 추천: 지난 24시간 중 "가장 바빴던 1시간"의 발언 수(peak)를 기준으로, 그보다 약간 낮은 값(약 70%, 5 단위 올림)을 권합니다.
+ * "평소엔 안 막히고 폭주할 때만 걸리는" 정도를 노린 값입니다. 기록이 거의 없으면 기본 20개를 권합니다.
+ * 반환: {peak, cap}  (cap 은 BOT_CAP_MIN~BOT_CAP_MAX 안)
+ */
+export function recommendCap(db,room,now=Date.now()){
+  const rows=db.prepare("SELECT created FROM outbox WHERE room=? AND created>=? AND status IN ('pending','sending','sent','uncertain')").all(room,now-86400000);
+  const perHour=new Map();
+  for(const {created} of rows){const slot=Math.floor((now-created)/3600000);perHour.set(slot,(perHour.get(slot)||0)+1);}
+  const peak=Math.max(0,...perHour.values());
+  const cap=peak<10?20:Math.min(BOT_CAP_MAX,Math.max(BOT_CAP_MIN,Math.ceil(peak*0.7/5)*5));
+  return {peak,cap};
+}
+
+/** !봇상한 추천 답변. 예) "💡 추천 상한: 시간당 35개 (지난 24시간 가장 바쁜 1시간에 48개 말함). 적용: !봇상한 35" */
+export function recommendText({peak,cap}){
+  return peak<10
+    ?`💡 아직 기록이 적어서 기본값을 권해요: 시간당 ${cap}개. 적용: !봇상한 ${cap}`
+    :`💡 추천 상한: 시간당 ${cap}개 (지난 24시간 가장 바쁜 1시간에 ${peak}개 말함). 적용: !봇상한 ${cap}`;
+}

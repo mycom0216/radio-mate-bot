@@ -5,7 +5,9 @@ import { Engine, Store } from '../core.mjs';
 import { recordUsage, usageTotals, unusedFeatures, usageText, USAGE_KEEP_DAYS } from '../command-usage.mjs';
 import { applySetupStep, applySchedule, applyTalk, SETUP_STEPS } from '../quick-setup.mjs';
 import { shouldGuide, markGuided, GUIDED_MAX } from '../newcomer-guide.mjs';
-import { backupLabel, describeDiff, diffMessage, DEFAULT_BACKUP_LABEL } from '../backup-diff.mjs';
+import { backupLabel, describeDiff, diffMessage, DEFAULT_BACKUP_LABEL, historyText } from '../backup-diff.mjs';
+import { Outbox } from '../outbox.mjs';
+import { recommendCap, recommendText } from '../bot-volume.mjs';
 
 const NOW = Date.parse('2026-12-09T03:00:00Z'); // 한국 시간 12월 9일 12:00
 function setup() {
@@ -119,4 +121,38 @@ test('복원 미리보기: 바뀌는 항목을 문장으로 알려 준다', () =
   assert.deepEqual(lines, ['메뉴판 1개 → 0개', '퀴즈 0문제 → 2문제', '켜진 게임 1개 → 0개', '신청곡 받기 켬 → 끔', '공지 문구 바뀜', '그 밖의 세부 설정 1곳']);
   assert.match(diffMessage(cur, old), /^복원하면 이렇게 바뀌어요: 메뉴판/);
   assert.match(diffMessage(cur, cur), /바뀌는 것이 없어요/);
+});
+
+test('!봇상한 추천: 기록이 적으면 20, 많으면 가장 바쁜 시간의 약 70%', () => {
+  const f = setup();
+  assert.match(f.say('!봇상한 추천'), /기본값을 권해요: 시간당 20개/);
+  const out = new Outbox(f.store);
+  for (let i = 0; i < 40; i++) out.enqueue('a', 'chat-opener:' + i, '말' + i, f.now() - 600000);   // 10분 전 1시간 칸에 40개
+  const rec = recommendCap(f.store.db, 'a', f.now());
+  assert.equal(rec.peak >= 40, true);
+  assert.equal(rec.cap % 5, 0);
+  assert.ok(rec.cap >= 5 && rec.cap <= 500);
+  assert.match(recommendText(rec), /추천 상한: 시간당/);
+  assert.match(f.say('!봇상한 추천', 'u1'), /DJ 전용/);
+  f.store.db.close();
+});
+
+test('!설정이력 · !설정되돌리기: 미리보기 → 확인 → 복원, 한 번 더 하면 원복', () => {
+  const f = setup();
+  assert.match(f.say('!설정되돌리기'), /되돌릴 백업이 아직 없어요/);
+  assert.match(f.say('!설정이력'), /기록이 없어요/);
+  f.say('!빠른설정');
+  assert.equal(Object.keys(f.store.load('a').settings.donationReactions).length, 7);
+  assert.match(f.say('!설정이력'), /빠른 설정 직전/);
+  assert.match(f.say('!설정되돌리기', 'u1'), /DJ 전용/);
+  const preview = f.say('!설정되돌리기');
+  assert.match(preview, /빠른 설정 직전.*메뉴판 7개 → 0개.*!설정되돌리기 확인/);
+  assert.equal(Object.keys(f.store.load('a').settings.donationReactions).length, 7, '미리보기만으로는 바뀌지 않음');
+  assert.match(f.say('!설정되돌리기 확인'), /되돌렸어요/);
+  assert.equal(Object.keys(f.store.load('a').settings.donationReactions).length, 0);
+  assert.match(f.say('!설정이력'), /되돌리기 직전/);
+  f.say('!설정되돌리기 확인');                                        // 다시 앞으로
+  assert.equal(Object.keys(f.store.load('a').settings.donationReactions).length, 7);
+  assert.match(historyText([{ time: NOW, reason: '' }]), /12\/9 12:00 자동 백업/);
+  f.store.db.close();
 });
