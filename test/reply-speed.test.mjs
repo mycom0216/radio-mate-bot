@@ -13,7 +13,7 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 test('전송 대기열: 기본은 한 번에 1개, max를 주면 쌓인 메시지를 이어서 보내고 실패하면 멈춥니다', async () => {
   const store = new Store(), outbox = new Outbox(store);
-  store.create('r', '방');
+  store.create('r', '방'); store.transaction('r', r => { r.cuteOff = true; });
   for (const n of [1, 2, 3, 4]) outbox.enqueue('r', 'k' + n, '메시지' + n, Date.now() - 1000);
   const sent = [];
   await outbox.flush('r', async text => { sent.push(text); return { kind: 'sent' }; });
@@ -32,7 +32,7 @@ test('스푼 채팅 명령은 응답 간격 안에 들어와도 버리지 않고
   const store = new Store();
   let time = Date.now();
   const engine = new Engine(store, { now: () => time, int: a => a });
-  store.create('r', '방');
+  store.create('r', '방'); store.transaction('r', r => { r.cuteOff = true; });
   const say = (id, message, delivery = true) => engine.handleAsync('r', { id: 'e' + id + message + time, user: { id: 'u' + id, nickname: '청취자' + id }, message, delivery });
   const first = await say(1, '!내정보 생성');
   time += 500; // 응답 간격(3초) 안

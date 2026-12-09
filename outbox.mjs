@@ -1,8 +1,12 @@
 import { randomUUID } from 'node:crypto';
+import { cuteText, aegyoText } from './cute-tone.mjs';
 export class Outbox {
   constructor(store) { this.store=store;this.db=store.db;this.locks=new Set(); }
   enqueue(room,key,text,now=Date.now()) {
     if(!text)return;
+    // 귀여운 말투: 방마다 !귀염 끄기 로 끌 수 있어요. 봇이 먼저 말 거는 글(chat-opener)은 매번 애교를 더해요. 봇 자신의 글이 되돌아와도 알아보도록 저장 문구를 바꿔서 보관해요.
+    const roomData=this.store.load(room);
+    if(roomData&&!roomData.cuteOff)text=String(key).startsWith('chat-opener:')?aegyoText(text):cuteText(text);
     this.db.prepare('INSERT OR IGNORE INTO outbox(id,room,event_key,text,created,due,attempts,status) VALUES(?,?,?,?,?,?,0,?)')
       .run(randomUUID(),room,key,[...text].slice(0,200).join(''),now,now,'pending');
   }

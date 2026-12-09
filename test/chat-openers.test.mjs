@@ -87,7 +87,7 @@ test('in a busy chat where nobody talks to the bot, it calls a recent listener b
  assert.equal(sent.length,0,'봇이 말한 지 1분이 안 됐으면 기다림 (첫 말은 1분, 그다음은 설정 간격)');
  now+=30_000;chatter();await tick();
  assert.equal(sent.length,1);
- assert.match(sent[0],/^하늘님/);
+ assert.match(sent[0],/하늘님/);
  // 봇이 방금 말했으니 2분 동안은 다시 끼어들지 않음
  for(let i=0;i<3;i++){now+=30_000;chatter();await tick();}
  assert.equal(sent.length,1);

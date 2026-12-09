@@ -135,7 +135,7 @@ test('OAuth login, SSE chat event and chat reply work end to end against a mock 
     await expectReply(5,/10스푼 리액션을 삭제/);
     await waitForSendGap();
     emit('gift-after-delete','donation',{user:listener,amount:10});
-    await expectReply(6,/^후원자님, 10 스푼 감사합니다!$/);
+    await expectReply(6,/^후원자님, 10 스푼 감사해요! \S+$/);
     // 큰 후원 복권 전체 지급: 설정에서 켠 뒤 기준(50스푼) 미만은 지급하지 않고, 기준 이상이면 모든 청취자에게 2장씩 지급해야 합니다.
     const roomBeforeBonus=await (await fetch(address+'/api/room',{headers:{Cookie:session}})).json();
     res=await fetch(address+'/api/settings',{method:'POST',headers:{Cookie:session,'Content-Type':'application/json','X-CSRF-Token':csrfToken},body:JSON.stringify({settings:{...roomBeforeBonus.settings,donationTicketEnabled:true,donationTicketMin:50,donationTicketCount:2,donationExpEnabled:false},expectedRevision:roomBeforeBonus.settingsRevision||0,name:roomBeforeBonus.name})});
@@ -143,11 +143,11 @@ test('OAuth login, SSE chat event and chat reply work end to end against a mock 
     const usersNow=async()=>(await (await fetch(address+'/api/room',{headers:{Cookie:session}})).json()).users;
     await waitForSendGap();
     emit('gift-small','donation',{user:listener,amount:30});
-    await expectReply(7,/^후원자님, 30 스푼 감사합니다!$/);
+    await expectReply(7,/^후원자님, 30 스푼 감사해요! \S+$/);
     assert.equal((await usersNow()).u1.tickets,0,'기준 미만 후원은 복권을 지급하면 안 됩니다');
     await waitForSendGap();
     emit('gift-big','donation',{user:listener,amount:60});
-    await expectReply(8,/^후원자님, 60 스푼 감사합니다!$/);
+    await expectReply(8,/^후원자님, 60 스푼 감사해요! \S+$/);
     // 복권 지급 안내는 감사 인사 다음 순서로 대기열에 들어가며, 봇의 전송 간격(몇 초) 때문에 잠시 뒤에 전송됩니다.
     for(let i=0;i<200&&seen.chat.length<=9;i++)await new Promise(resolve=>setTimeout(resolve,100));
     await expectReply(9,/모든 청취자 1명에게 복권 2장씩 지급/);
@@ -164,7 +164,7 @@ test('OAuth login, SSE chat event and chat reply work end to end against a mock 
     assert.equal(res.status,200);
     await waitForSendGap();
     emit('gift-exp','donation',{user:listener,amount:25});
-    await expectReply(10,/^후원자님, 25 스푼 감사합니다!$/);
+    await expectReply(10,/^후원자님, 25 스푼 감사해요! \S+$/);
     for(let i=0;i<200&&seen.chat.length<=11;i++)await new Promise(resolve=>setTimeout(resolve,100));
     await expectReply(11,/후원자님 25스푼 후원! \+500 EXP · Lv\.1 \(다음 레벨까지 9,500 EXP\)/);
     assert.equal((await usersNow()).u2.exp,500);
@@ -184,7 +184,7 @@ test('OAuth login, SSE chat event and chat reply work end to end against a mock 
     await expectReply(13,/후원자님 대결 참가/);
     await waitForSendGap();
     emit('gift-battle','donation',{user:listener,amount:30});
-    await expectReply(14,/^후원자님, 30 스푼 감사합니다!$/);
+    await expectReply(14,/^후원자님, 30 스푼 감사해요! \S+$/);
     await waitForSendGap();
     chat('battle-status',listener,'!대결 현황');
     await expectReply(15,/대결 진행 중 .*1위 후원자 30스푼/);

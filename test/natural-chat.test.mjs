@@ -94,7 +94,7 @@ test('one listener or one room cannot flood the chat and repeated text is ignore
 
 // ───── 엔진 통합: 가짜 lifestyle로 AI·날씨 호출 없이 흐름만 검증 ─────
 function chatRoom(extra={}){
- const store=new Store();store.create('room','방송');
+ const store=new Store();store.create('room','방송');store.transaction('room',r=>{r.cuteOff=true;}); // 이 파일은 말투 변환 없이 전달·대기열 동작을 검사해요
  store.transaction('room',r=>Object.assign(r.settings,{chatMode:'auto',chatTalk:'lively'},extra)); // 기본값은 이제 조용히지만, 이 파일의 기존 시험은 예전(활발) 동작을 검사합니다. 조용히·보통은 아래 새 시험에서 검사합니다.
  let now=FRIDAY;const engine=new Engine(store,{now:()=>now,int:a=>a}),calls={parts:[],converse:[]};
  engine.lifestyle={
