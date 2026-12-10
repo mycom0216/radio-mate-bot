@@ -88,7 +88,7 @@ import {recordUsage,usageText} from './command-usage.mjs';
 import {shouldGuide,markGuided,guideKey,guideText} from './newcomer-guide.mjs';
 import {backupLabel,historyText,diffMessage} from './backup-diff.mjs';
 import {hasFeature,lockedText,planText,trialBlock,startTrial,TRIAL_DAYS} from './plans.mjs';
-import {STYLES,styleStatusText} from './speech-style.mjs';
+import {STYLES,styleStatusText,styleSampleText,applyStyle} from './speech-style.mjs';
 import {extraDefaults,normalizeExtras,validateExtras,keywordReply,keywordMatches,playMiniGame} from './extras.mjs';
 import {parseSongRequest,songVideoId,youtubeId,musicPlatform,groupKeeps,keepName,keepExpiryLabel} from './public/song-utils.mjs';
 // ── Node 내장 모듈 ── (외부 패키지 없이 SQLite·암호·파일 기능을 씁니다)
@@ -364,7 +364,7 @@ KNOWN_COMMANDS.push('메뉴판','전체','전체애청지수','실드','쉴드',
 // DJ 상태(자리비움·화장실 등)입니다. DJ가 '!화장실'처럼 바로가기로 정하고, 청취자가 같은 말을 입력하면 지금 상태를 알려 줍니다.
 KNOWN_COMMANDS.push('상태','디제이상태','복귀',...Object.keys(DJ_STATUS_PRESETS));
 // 쉬운 도움말: !시작/!처음(3단계 안내), !DJ도움말(DJ 필수 명령)
-KNOWN_COMMANDS.push('시작','처음','DJ도움말','디제이도움말','빠른설정','설정점검','봇통계','봇상한','사용현황','신규안내','설정이력','설정되돌리기','플랜','말씨','반말','존댓말','반항');
+KNOWN_COMMANDS.push('시작','처음','DJ도움말','디제이도움말','빠른설정','설정점검','봇통계','봇상한','사용현황','신규안내','설정이력','설정되돌리기','플랜','말씨','반말','존댓말','반항','친해지기');
 // 아래 설정은 해당 기능이 생기기 전에 저장된 방에는 없습니다. Store.load가 없는 값을 기본값으로 채워서,
 // 웹 관리 화면에서 설정을 한 번 저장하기 전에도 기능이 정상 동작하게 합니다.
 const NEW_SETTING_KEYS=['donationDonorTicketEvery','djRankDaily','djRankDailyDate','djRankMonthly','djRankMonthlyMonth','djRankPrevMonthly','djRankPrevMonth','battleTargetSpoons','battleTeamGiftSpoons','screenCaptureMin','fishingWho','fishingLuck','donationTicketEnabled','donationTicketMin','donationTicketCount','donationExpEnabled','donationExpMin','donationExpPerSpoon','donationDonorTicketEnabled','donationDonorTicketMin','donationDonorTicketCount','lotteryFirstExp','lotteryFirstPt','lotterySecondExp','lotterySecondPt','lotteryThirdExp','lotteryThirdPt','battleEnabled','battleMinutes','battleGiftSpoons','battleFirstPt','battleFirstExp','battleSecondPt','battleSecondExp','battleThirdPt','battleThirdExp'];
@@ -1633,15 +1633,16 @@ ${top===0?'참여한 사람이 없어요.':winners.length>1?`동점: ${winners.m
     }
     // 봇 말씨 (DJ 전용): !말씨 존댓말|반말|반항|섞기|상태, 줄여서 !반말 · !존댓말 · !반항 도 같은 뜻. 기본은 존댓말(r.speechStyle 없음).
     // 실제 말끝 변환은 outbox.mjs → speech-style.mjs 가 보내기 직전에 합니다. (귀여운 말투 !귀염 과 함께 쓸 수 있음)
-    if(cmd==='말씨'||cmd==='반말'||cmd==='존댓말'||cmd==='반항'){
+    if(cmd==='말씨'||cmd==='반말'||cmd==='존댓말'||cmd==='반항'||cmd==='친해지기'){
       if(!dj)fail('DJ 전용 명령어입니다.');
       const wanted=cmd==='말씨'?arg:cmd;
+      if(wanted==='미리보기')return answer(styleSampleText());
       if(wanted&&wanted!=='상태'){
-        if(!STYLES.includes(wanted))fail('사용법: !말씨 존댓말 · 반말 · 반항 · 섞기 · 상태');
-        if(wanted==='존댓말')delete r.speechStyle;else r.speechStyle=wanted;
+        if(!STYLES.includes(wanted))fail('사용법: !말씨 존댓말 · 반말 · 반항 · 섞기 · 친해지기 · 상태 · 미리보기');
+        applyStyle(r,wanted,now);
         r.settingsRevision=(r.settingsRevision||0)+1;this.store.log(r.id,e.user.id,'speech-style',{style:wanted},now);
       }
-      return answer(styleStatusText(r.speechStyle));
+      return answer(styleStatusText(r.speechStyle,{now,since:r.speechSince||0}));
     }
     // ── 점검·마무리 (DJ 전용) ──
     // DJ 전용 점검·설정: !봇점검(연결·전송 상태 한눈에) · !도배방지 켜기/끄기/상태 · !마무리(방송 마무리 인사)

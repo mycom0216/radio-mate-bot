@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Engine, Store } from '../core.mjs';
 import { cuteText } from '../cute-tone.mjs';
-import { banmal, rebel, styleText, styleStatusText, STYLES, MIX_PERCENT, REBEL_PREFIX } from '../speech-style.mjs';
+import { banmal, rebel, styleText, styleStatusText, styleSampleText, applyStyle, warmPercent, STYLES, MIX_PERCENT, REBEL_PREFIX, WARM_RAMP_MIN, WARM_MAX_PERCENT } from '../speech-style.mjs';
 
 test('반말 변환: 해요체·합쇼체·특수형', () => {
   const cases = [
@@ -69,7 +69,7 @@ test('styleText: 존댓말은 그대로, URL 은 건드리지 않음, 섞기는 
     if (a.endsWith('이야')) banmalCount++;
   }
   assert.ok(banmalCount > 400 * (MIX_PERCENT - 10) / 100 && banmalCount < 400 * (MIX_PERCENT + 10) / 100, '반말 비율 ' + banmalCount);
-  assert.deepEqual(STYLES, ['존댓말', '반말', '반항', '섞기']);
+  assert.deepEqual(STYLES, ['존댓말', '반말', '반항', '섞기', '친해지기']);
   assert.match(styleStatusText(undefined), /존댓말/);
 });
 
@@ -117,5 +117,50 @@ test('실제 보내는 글에 적용: 반말·반항 모드에서 같은 답이 
   const rebellious = f.sent().at(-1);
   assert.ok(REBEL_PREFIX.some(p => rebellious.startsWith(p)), rebellious);
   assert.ok([...rebellious].length <= 200);
+  f.store.db.close();
+});
+
+test('친해지기: 반말 확률이 시간에 따라 0%에서 최대치까지 오르고 끝까지 존댓말이 남는다', () => {
+  const t0 = Date.parse('2026-12-09T03:00:00Z'), min = 60000;
+  assert.equal(warmPercent(t0, 0), 0, '시작 시각이 없으면 0');
+  assert.equal(warmPercent(t0, t0), 0);
+  assert.equal(warmPercent(t0 + 30 * min, t0), Math.floor(WARM_MAX_PERCENT / 2));
+  assert.equal(warmPercent(t0 + WARM_RAMP_MIN * min, t0), WARM_MAX_PERCENT);
+  assert.equal(warmPercent(t0 + 999 * min, t0), WARM_MAX_PERCENT, '최대치에서 멈춤');
+  assert.equal(warmPercent(t0 - 5 * min, t0), 0, '시계가 거꾸로 가도 0');
+  const share = (now) => { let n = 0; for (let i = 0; i < 400; i++) if (styleText('문장 ' + i + '번이에요', '친해지기', { key: 'k' + i, now, since: t0 }).endsWith('이야')) n++; return n / 400; };
+  assert.equal(share(t0), 0, '처음엔 전부 존댓말');
+  const mid = share(t0 + 30 * min), late = share(t0 + 90 * min);
+  assert.ok(mid > 0.2 && mid < 0.5, '중간 ' + mid);
+  assert.ok(late > 0.6 && late < 0.8, '끝 ' + late);
+  assert.ok(late < 1, '끝까지 존댓말이 섞임');
+  assert.match(styleStatusText('친해지기', { now: t0 + 30 * min, since: t0 }), /친해지기 \(지금 반말 확률 35%\)/);
+});
+
+test('applyStyle: 설정·삭제·친해지기 시작 시각·잘못된 값', () => {
+  const r = {};
+  applyStyle(r, '반말', 5);
+  assert.deepEqual(r, { speechStyle: '반말' });
+  applyStyle(r, '친해지기', 77);
+  assert.deepEqual(r, { speechStyle: '친해지기', speechSince: 77 });
+  applyStyle(r, '섞기', 99);
+  assert.deepEqual(r, { speechStyle: '섞기' }, '친해지기가 아니면 시작 시각을 지움');
+  applyStyle(r, '존댓말', 1);
+  assert.deepEqual(r, {});
+  assert.throws(() => applyStyle(r, '외계어', 1), /말씨는/);
+});
+
+test('!말씨 미리보기와 친해지기 명령', () => {
+  const f = setup();
+  const preview = f.say('!말씨 미리보기');
+  assert.match(preview, /존댓말:.*반말:.*반항:/);
+  assert.ok([...preview].length <= 200);
+  assert.ok([...styleSampleText()].length <= 200);
+  assert.match(f.say('!말씨 미리보기', 'u1'), /DJ 전용/);
+  assert.match(f.say('!친해지기'), /친해지기 \(지금 반말 확률 0%\)/);
+  assert.equal(f.store.load('a').speechStyle, '친해지기');
+  assert.ok(f.store.load('a').speechSince > 0);
+  assert.match(f.say('!말씨 존댓말'), /존댓말/);
+  assert.equal(f.store.load('a').speechSince, undefined);
   f.store.db.close();
 });
