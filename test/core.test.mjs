@@ -25,8 +25,10 @@ test('suppressed command metadata explains waiting and quiet mode without changi
   const f=setup();f.say('!내정보 생성');
   const out=f.say('!게임 on',{wait:1000});assert.equal(out.text,null);assert.equal(out.suppressed,'cooldown');assert.equal(out.retryAfterMs,19000);
   f.mutate((r,u)=>{r.settings.quiet=true;u.tickets=3;});
-  const quiet=f.say('!복권 자동');assert.equal(quiet.suppressed,'quiet');assert.equal(f.user().tickets,3);
-  assert.equal(f.user().exp,0);f.store.db.close();
+  const quiet=f.say('!주사위');assert.equal(quiet.suppressed,'quiet');assert.equal(f.user().tickets,3);
+  // 복권은 조용 모드에서도 답합니다(복권 3장 → 자동 사용).
+  const lot=f.say('!복권 자동');assert.notEqual(lot.suppressed,'quiet');assert.ok(lot.text);assert.equal(f.user().tickets,0);
+  f.store.db.close();
 });
 
 test('DJ ticket command accepts signed integers, zero and the default quantity',()=>{
