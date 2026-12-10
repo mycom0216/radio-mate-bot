@@ -10,7 +10,7 @@
 //  - 토큰 갱신은 방마다 한 번에 하나만(refreshes Map) 수행해, 갱신 토큰(refresh token)이 동시에 두 번 쓰여 무효화되는 사고를 막습니다.
 //  - 같은 방송에는 SSE 연결이 하나만 허용됩니다. 두 번째 연결이 생기면 스푼이 먼저 연결을 끊으므로(DUPLICATE_CONNECTION) 재연결을 멈춥니다.
 //  - 채팅 전송은 "중복 발송 방지"가 최우선입니다. 결과가 불확실하면 자동 재전송하지 않습니다(outbox.mjs 참고).
-import {hasScope,followResult,followDone} from './bot-follow.mjs';
+import {hasScope,followResult,followDone,oauthScope} from './bot-follow.mjs';
 import {fetchAllDonations,summarizeDonations,NO_SCOPE_MESSAGE} from './donation-stats.mjs';
 import {setAutomation} from './automation.mjs';
 import {Outbox} from './outbox.mjs';
@@ -291,7 +291,13 @@ export class Spoon {
   async ensureFollow(room){
     const r=this.store.load(room);if(!r||followDone(r.botFollow))return;
     const row=this.store.db.prepare('SELECT data FROM tokens WHERE room=?').get(room);if(!row)return;
-    if(!hasScope(unseal(row.data,this.env.TOKEN_KEY),'dj.follow'))return;
+    if(!hasScope(unseal(row.data,this.env.TOKEN_KEY),'dj.follow')){
+      // 서버는 dj.follow 를 요청하도록 설정돼 있는데(SPOON_EXTRA_SCOPES) 이 DJ 는 그 설정 전에 동의해서 토큰에 권한이 없는 경우:
+      // 'needs-consent' 로 기록해 화면이 "한 번 다시 연결해 주세요"라고 안내하게 합니다. 종료 상태가 아니라서 재동의 뒤 다음 연결 때 바로 팔로우해요.
+      // 서버에 dj.follow 설정이 없으면(기본) 아무것도 기록하지 않습니다. DJ 가 할 수 있는 일이 없기 때문이에요.
+      if(oauthScope(this.env).split(' ').includes('dj.follow')&&r.botFollow?.status!=='needs-consent')this.store.transaction(room,rr=>{rr.botFollow={status:'needs-consent',at:Date.now()};});
+      return;
+    }
     const token=await this.access(room),res=await fetch(`${this.base}/v1/live/follow`,{method:'POST',headers:{Authorization:`Bearer ${token}`},signal:AbortSignal.timeout(10000)});
     let body='';if(res.status!==204){try{body=(await res.text()).slice(0,500);}catch{}}
     const status=followResult(res.status,body);

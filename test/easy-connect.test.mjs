@@ -40,3 +40,15 @@ test('봇 팔로우 응답: 성공·차단·권한 없음은 다시 시도하지
   assert.equal(followDone({ status: 'not-live' }), false);
   assert.equal(followDone(undefined), false);
 });
+
+test('봇 자동 팔로우 재동의 안내: 예전에 동의한 DJ에게만 보이고, 완료되면 사라집니다', () => {
+  const view = connectionView({ live: true, botFollow: { status: 'needs-consent' } }, {});
+  assert.equal(view.followNeedsConsent, true); assert.equal(view.botFollowed, false);
+  assert.match(managerTip({ phase: 'connected', followNeedsConsent: true }), /한 번만 다시 동의/);
+  // 매니저 지정까지 끝났으면 재동의 안내보다 완료 문구가 우선입니다.
+  assert.match(managerTip({ phase: 'connected', followNeedsConsent: true, managerReady: true }), /모든 준비가 끝났어요/);
+  // 기본 연결/팔로우 완료 상태에는 안내가 없습니다.
+  assert.equal(connectionView({ live: true, botFollow: { status: 'followed' } }, {}).followNeedsConsent, false);
+  assert.equal(connectionView({ live: true }, {}).followNeedsConsent, false);
+  assert.equal(followDone({ status: 'needs-consent' }), false); // 재동의 뒤 다시 시도해야 하므로 종료 상태가 아님
+});
