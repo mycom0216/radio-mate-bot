@@ -26,6 +26,8 @@ import { createCipheriv, createDecipheriv, randomBytes, createHash } from 'node:
 // 방송 시작 전(404)에는 최대 10초 간격으로 다시 확인해 DJ가 방송을 켜면 10초 안에 연결합니다.
 // 오류로 실패한 경우에만 간격을 최대 60초까지 늘립니다.
 export const LIVE_WAIT_MAX=10000;
+// 사용 예: backoff(오류가 계속될수록 커지는 대기시간)가 30000이어도, 방송 대기 중(waitingForLive=true)이면 10000(=10초)으로 잘라 씁니다. 방송을 켠 DJ를 빨리 따라잡기 위함입니다.
+// (백오프 = 실패가 반복될 때 재시도 간격을 점점 늘려 서버·네트워크에 부담을 주지 않는 기법)
 export function liveRetryDelay(backoff,waitingForLive){return waitingForLive?Math.min(backoff,LIVE_WAIT_MAX):backoff;}
 // 스푼 OpenAPI 서버 주소(국가별). SPOON_REGION 환경값으로 선택합니다.
 const REGIONS={kr:'https://kr-openapi.spooncast.net',jp:'https://jp-openapi.spooncast.net'};
@@ -35,10 +37,15 @@ export function spoonRegion(env={}){const region=String(env.SPOON_REGION||'kr').
 // API 주소를 결정합니다. SPOON_API_BASE는 테스트에서 가짜 서버로 돌릴 때만 쓰며, 운영(production)에서는 무시해 실수·악용으로 토큰이 다른 서버로 가지 않게 합니다.
 export function apiBase(env={}){if(env.SPOON_API_BASE&&env.NODE_ENV!=='production')return String(env.SPOON_API_BASE).replace(/\/$/,'');return REGIONS[spoonRegion(env)];}
 // data(객체)를 JSON으로 만들어 AES-256-GCM으로 암호화하고 "IV(12)+인증태그(16)+암호문"을 base64 문자열로 돌려줍니다. key는 64자 hex(TOKEN_KEY). 호출마다 새 IV를 씁니다. 인증태그 덕분에 DB 값이 변조되면 unseal이 예외를 던집니다.
+// 용어: AES-256-GCM = 암호화와 변조 검출(인증태그)을 함께 하는 방식, IV(초기화 벡터) = 같은 키로 매번 다르게 암호화되도록 섞는 12바이트 난수(비밀은 아니며 값과 같이 저장).
+// 저장 형식 [IV 12B][태그 16B][암호문...]을 unseal이 subarray(0,12)/(12,28)/(28)로 그대로 나눠 읽습니다. Buffer.from(key,'hex')는 64자 hex → 32바이트(=256비트) 키입니다.
 export function seal(data,key){const iv=randomBytes(12),c=createCipheriv('aes-256-gcm',Buffer.from(key,'hex'),iv);const encrypted=Buffer.concat([c.update(JSON.stringify(data),'utf8'),c.final()]);return Buffer.concat([iv,c.getAuthTag(),encrypted]).toString('base64');}
 // seal의 반대. 키가 틀리거나 값이 변조되면 예외(복호화 실패)가 납니다. 호출하는 쪽은 try/catch로 "유효하지 않음"으로 처리해야 합니다.
 export function unseal(text,key){const b=Buffer.from(text,'base64'),c=createDecipheriv('aes-256-gcm',Buffer.from(key,'hex'),b.subarray(0,12));c.setAuthTag(b.subarray(12,28));return JSON.parse(Buffer.concat([c.update(b.subarray(28)),c.final()]).toString('utf8'));}
 // SSE(Server-Sent Events) 본문 스트림을 읽어 빈 줄로 구분된 프레임마다 {id, event, data}를 내보냅니다. ":"로 시작하는 줄은 keep-alive 주석이라 무시, data가 여러 줄이면 줄바꿈으로 이어 JSON 파싱합니다. 버퍼가 1MB를 넘으면 비정상 스트림으로 보고 중단합니다. 종료 시 reader를 반드시 정리합니다.
+// SSE(Server-Sent Events) = 서버가 연결을 열어 둔 채 이벤트를 계속 흘려 보내는 HTTP 방식. 한 이벤트는 "event: chat\n id: 1\n data: {...}" 같은 줄들이며 빈 줄(\n\n)이 이벤트의 끝입니다.
+// async function*(비동기 제너레이터)는 호출하는 쪽이 `for await (const f of frames(...))`로 프레임이 완성될 때마다 하나씩 받게 해 줍니다. 네트워크 조각(chunk)은 프레임 경계와 무관하게 잘려 오므로 buffer에 이어 붙이다가 빈 줄이 보이면 한 프레임으로 자릅니다.
+// 줄 해석: "field: value"에서 첫 ':' 앞이 필드 이름, 뒤의 맨 앞 공백 한 칸은 규격상 값에 포함하지 않아 제거합니다. event 기본값은 'message'입니다.
 export async function* frames(body){
   const reader=body.pipeThrough(new TextDecoderStream()).getReader();let buffer='';
   try{for(;;){const {value,done}=await reader.read();if(done)break;buffer+=value;let match;while((match=/\r?\n\r?\n/.exec(buffer))){const block=buffer.slice(0,match.index);buffer=buffer.slice(match.index+match[0].length);const frame={id:'',event:'message',data:[]};for(const line of block.split(/\r?\n/)){if(line.startsWith(':'))continue;const p=line.indexOf(':');if(p<0)continue;const field=line.slice(0,p),v=line.slice(p+1).replace(/^ /,'');if(field==='data')frame.data.push(v);else if(field==='event'||field==='id')frame[field]=v;}if(frame.data.length)yield {...frame,data:JSON.parse(frame.data.join('\n'))};}if(buffer.length>1000000)throw Error('SSE frame too large');}}
@@ -63,6 +70,8 @@ export class Spoon {
   // 화면 표시용 요약. Secret은 절대 내보내지 않고 Client ID 앞 4글자 힌트만 줍니다. active는 지금 연결이 개인 앱으로 된 것인지 여부.
   botAppStatus(room){const app=this.botApp(room);return {saved:!!app,hint:app?app.clientId.slice(0,4)+'…':'',active:this.usesOwnApp(room)};}
   // 스푼 /v1/oauth/token 호출(인증 코드 교환 또는 refresh_token 갱신). Basic 인증으로 Client ID:Secret을 보내며 15초 타임아웃. 실패 시 사용자에게 보일 안내 문구만 던지고 응답 본문(토큰 정보)은 에러에 싣지 않습니다.
+  // OAuth = 비밀번호를 넘기지 않고 "이 앱이 내 계정 일부에 접근해도 좋다"고 동의해 토큰(임시 출입증)을 받는 표준 절차. 두 가지 호출: grant_type=authorization_code(동의 직후 받은 일회용 code → 토큰) / refresh_token(만료된 access_token을 새로 교환).
+  // expiresAt=현재+3600000ms(1시간)은 응답에 만료 정보가 없을 때의 기본값이고, saveToken에서 응답의 expires_in(초)이 있으면 그것으로 다시 계산합니다.
   async tokenRequest(fields,creds={id:this.env.SPOON_CLIENT_ID,secret:this.env.SPOON_CLIENT_SECRET}){const res=await fetch(`${this.base}/v1/oauth/token`,{method:'POST',headers:{Authorization:`Basic ${Buffer.from(`${creds.id}:${creds.secret}`).toString('base64')}`,'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams(fields),signal:AbortSignal.timeout(15000)});if(!res.ok)throw Error(`Spoon 인증 실패 (${res.status}). 새로 연결해주세요.`);return {...await res.json(),expiresAt:Date.now()+3600000};}
   // 토큰을 지역·만료 시각과 함께 봉인해 tokens 테이블에 upsert 합니다. 진행 중이던 갱신 약속(refreshes)은 지워 새 값이 곧바로 쓰이게 합니다.
   saveToken(room,t){t.region=spoonRegion(this.env);t.expiresAt=Date.now()+(t.expires_in||3600)*1000;this.store.db.prepare('INSERT INTO tokens VALUES(?,?) ON CONFLICT(room) DO UPDATE SET data=excluded.data').run(room,seal(t,this.env.TOKEN_KEY));this.refreshes.delete(room);}
@@ -70,6 +79,10 @@ export class Spoon {
   async access(room){
     if(this.refreshes.has(room))return this.refreshes.get(room);
     const row=this.store.db.prepare('SELECT data FROM tokens WHERE room=?').get(room);if(!row)throw Error('스푼 연결이 필요합니다.');const t=unseal(row.data,this.env.TOKEN_KEY);const authEpoch=this.authEpochs.get(room)||0;if((t.region||'kr')!==spoonRegion(this.env))throw Error('스푼 지역이 변경되었습니다. 계정을 다시 연결하세요.');
+    // 300000ms = 5분: 만료 직전에 쓰다가 요청 도중 만료되는 일을 피하려고 "만료 5분 전"부터 미리 갱신합니다. 아직 여유가 있으면 DB의 토큰을 그대로 돌려줍니다.
+    // 이 아래는 갱신 절차(refresh): ① replacement = 내가 요청하는 동안 다른 곳이 먼저 새 토큰을 저장했는지 확인하는 함수(refresh_token은 한 번 쓰면 무효가 될 수 있어 충돌을 피함)
+    // ② tokenRequest 실패해도 replacement가 있으면 그것을 사용, 없으면 오류 ③ 갱신 중 disconnect가 일어났다면(authEpochs 변화 또는 tokens 행 삭제) 저장하지 않고 중단 ④ 성공하면 saveToken.
+    // 마지막 줄: 진행 중 Promise를 refreshes에 등록해 같은 방의 동시 호출이 이를 공유하게 하고, 끝나면(finally) 자기 것일 때만 지웁니다.
     if(Date.now()<t.expiresAt-300000)return t.access_token;
     const replacement=()=>{const current=this.store.db.prepare('SELECT data FROM tokens WHERE room=?').get(room);if(current&&current.data!==row.data){const newer=unseal(current.data,this.env.TOKEN_KEY);if(newer.expiresAt>Date.now())return newer.access_token;}return null;};
     const p=(async()=>{let next;try{next=await this.tokenRequest({grant_type:'refresh_token',refresh_token:t.refresh_token},this.creds(room,t.app==='own'));}catch(error){const newer=replacement();if(newer)return newer;throw error;}const newer=replacement();if(newer)return newer;if((this.authEpochs.get(room)||0)!==authEpoch||!this.store.db.prepare('SELECT 1 FROM tokens WHERE room=?').get(room))throw Error('스푼 연결이 해제되었습니다.');if(t.app)next.app=t.app;this.saveToken(room,next);return next.access_token;})();this.refreshes.set(room,p);try{return await p;}finally{if(this.refreshes.get(room)===p)this.refreshes.delete(room);}
@@ -169,6 +182,8 @@ export class Spoon {
     for(let guard=0;guard<6;guard++){
       now=Date.now();r=this.store.load(room);if(!r?.live)return {kind:'deferred'};
       // 앞 메시지와의 최소 간격(responseGap 설정)이 지나기까지 남은 시간(ms).
+      // responseGap은 초 단위 설정이라 *1000으로 ms로 바꿉니다. 이 for문은 최대 6번(guard) 다시 확인하며, 기다리지 않는 호출·남은 시간이 10초(10000ms) 초과·마지막 시도이면 보내지 않고 deferred(보류)로 돌려줍니다.
+      // setTimeout의 remain+15는 시계 오차로 간격이 아주 조금 모자라 다시 기다리게 되는 일을 줄이는 여유(15ms)입니다.
       const remain=(this.sendTimes.get(room)||0)+r.settings.responseGap*1000-now;
       if(remain<=0)break;
       if(!wait||remain>10000||guard===5){this.store.log(room,'system','chat-suppressed',{reason:'response-gap'});return {kind:'deferred'};}
@@ -206,11 +221,16 @@ export class Spoon {
   start(room){if(this.running.has(room)||!this.configured()||!this.store.db.prepare('SELECT 1 FROM tokens WHERE room=?').get(room))return;const controller=new AbortController();this.running.set(room,controller);void this.loop(room,controller).catch(()=>{});}
   // 방송 이벤트(SSE) 수신 루프. 연결이 끊기면 재시도하며, abort 신호가 오면 종료합니다. 한 번 연결의 최대 길이는 65분입니다. 오류 재시도 대기는 5초에서 시작해 1.5배씩 늘어 최대 60초입니다(방송 대기 중에는 최대 10초).
   async loop(room,controller){let backoff=5000;const signal=controller.signal;
+    // 전체 구조: 바깥 while이 "접속 → 이벤트 처리 → (끊기면) 대기 → 재접속"을 중지(abort) 신호가 올 때까지 반복합니다. signal은 stop()이 호출하는 AbortController의 신호입니다.
+    // status(화면 문구)와 phase(내부 단계)는 별개입니다. phase 종류: waiting(방송 시작 대기) / connected(연결됨) / reconsent(재동의·권한 필요) / blocked(봇 차단됨) / replaced(다른 서버가 연결을 가져감) / retrying(오류로 재시도 중).
+    // backoff: 오류 재시도 대기 시간(ms)이며 5000에서 시작해 실패마다 ×1.5(최대 60000), 연결에 성공하면 5000으로 되돌립니다. 맨 아래 finally는 루프가 끝날 때 방송 중 표시를 끄고 running 목록에서 자신을 지웁니다.
     try{while(!signal.aborted){
       let waitingForLive=false;
       try{
         this.status.set(room,'방송 대기 / 연결 중');
         const token=await this.access(room);if(signal.aborted)return;
+        // AbortSignal.any([...]): 둘 중 하나라도 발동하면 요청을 끊습니다 — stop()의 중지 신호 또는 65분(65*60*1000ms) 타임아웃. 스트림은 원래 오래 열어 두는 연결이라 요청 자체의 타임아웃은 길게 잡고, 끊기면 바깥 while이 자동으로 다시 연결합니다.
+        // Accept: text/event-stream은 "SSE로 보내 달라"는 헤더, Bearer는 access_token을 실어 보내는 인증 방식입니다.
         const res=await fetch(`${this.base}/v1/live/events`,{headers:{Authorization:`Bearer ${token}`,Accept:'text/event-stream'},signal:AbortSignal.any([signal,AbortSignal.timeout(65*60*1000)])});
         if(signal.aborted)return;
         // 404 = 아직 방송이 시작되지 않음. 오류가 아니므로 짧은 간격으로 다시 확인합니다.
@@ -241,6 +261,7 @@ export class Spoon {
                 if(cfg.chatOpenerEnabled&&(!fromDj||!this.engine.isBotEcho(room,data.message,Date.now())))this.engine.conversation.noteActivity(room,Date.now());
                 if(!fromDj)this.engine.conversation.noteSpeaker(room,data.user.id,data.user.nickname,Date.now());
                 if(!fromDj){this.queueBirthday(room,data.user);try{this.engine.visit(room,data.user,Date.now(),{greet:false});}catch{}}
+                // 해시(SHA-256) = 입력이 같으면 항상 같은 고정 길이 문자열이 나오는 단방향 변환. 여기서는 "스푼 이벤트 id(없으면 시각:사용자:내용)"를 해시해 채팅 한 건의 고유 번호로 쓰고, 같은 이벤트가 다시 와도 한 번만 처리되게 합니다.
                 const chat={...data,id:createHash('sha256').update(f.id||`${data.sentTime}:${data.user.id}:${data.message}`).digest('hex'),delivery:true};
                 this.donationVoice.chat(room,chat);
                 this.engine.noteSeen(room,data.user);if(fromDj)this.rememberDj(room,data.user);await this.runChatEvent(room,chat);
@@ -278,6 +299,7 @@ export class Spoon {
         }
       }catch(e){if(signal.aborted)return;this.setLive(room,false);this.status.set(room,'연결 재시도 중');this.setPhase(room,'retrying');this.store.log(room,'system','connection-error',{message:e.message});}
       // 다음 재시도까지 대기합니다. 중지(abort) 신호가 오면 타이머를 즉시 해제하고 깨어납니다.
+      // 순서 주의: 대기 시간은 "현재 backoff"로 계산한 뒤, 줄 끝에서 backoff를 ×1.5 올립니다(5000→7500→11250→…→60000). 정상 연결 때는 위에서 backoff=5000으로 초기화됩니다.
       const wait=liveRetryDelay(backoff,waitingForLive);
       await new Promise(resolve=>{const timer=setTimeout(done,wait);function done(){clearTimeout(timer);signal.removeEventListener('abort',done);resolve();}signal.addEventListener('abort',done,{once:true});});backoff=Math.min(60000,backoff*1.5);
     }}finally{if(this.running.get(room)===controller&&this.store.load(room)){this.setLive(room,false);this.running.delete(room);}}
@@ -346,10 +368,13 @@ export class Spoon {
         if(r.live&&!r.settings.quiet)for(const expired of expireQuizRounds(this.engine,r,Date.now()))this.outbox.enqueue(id,expired.key,expired.text);
         if(!r.live||!r.settings.quiz||!r.settings.autoQuizEnabled)autoQuizCandidate(this.engine,r,Date.now());
         if(!r.live||r.settings.quiet||r.settings.botOff||Date.now()-r.lastResponse<r.settings.responseGap*1000)return;
+        // 방송 소개(intro): introDueAt(ms 시각)에 도달하면 소개 문구를 보냅니다. 방송이 시작될 때 +10분(600000ms)으로 예약되고, 보낸 뒤에도 +10분으로 다시 잡습니다(맨 아래 isIntro 처리).
+        // 위 return 조건은 우선순위입니다: 방송 중이 아니거나 조용 모드·봇 꺼짐이거나 마지막 응답 후 responseGap(초) 안이면 이번 tick에서는 아무 공지도 고르지 않습니다.
         if(r.settings.introEnabled){if(!r.introDueAt)r.introDueAt=Date.now()+600000;if(Date.now()>=r.introDueAt){notice=r.settings.introText;isIntro=true;return;}}
         quiz=autoQuizCandidate(this.engine,r,Date.now());if(quiz)return;
         autoChat=autoChatCandidate(r,Date.now(),(min,max)=>this.engine.int(min,max));if(autoChat){notice=autoChat.text;return;}
         for(const a of r.settings.announcements){
+          // 주기 공지: timers Map(메모리)에 "마지막으로 보낸 시각"을 둡니다. 처음 보는 공지는 지금을 기준 시각으로 등록만 하고(서버 재시작 직후 한꺼번에 나가는 것 방지) 다음 주기부터 보냅니다. a.minutes는 분 단위라 *60000으로 ms로 바꿉니다.
           const key=`${id}:${a.id}`,last=this.timers.get(key);
           if(last===undefined){this.timers.set(key,Date.now());continue;}
           if(a.enabled&&Date.now()-last>=a.minutes*60000){notice=a.text;announcement={key,id:a.id,text:a.text,minutes:a.minutes};break;}

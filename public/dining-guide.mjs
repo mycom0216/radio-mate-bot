@@ -26,6 +26,7 @@ export const diningRegions = [
 export const foodTypes=['한식','국밥','백반','고기','해산물','중식','일식','양식','분식','면요리','돈까스','초밥','치킨','피자','샤브샤브','전골','채식','브런치','베이커리','디저트'];
 export const cafeTypes=['커피','디저트','베이커리','브런치','전통찻집'];
 // 전체 세부 지역 수(안내 문구에 'N개 지역'으로 표시).
+// (reduce: 배열을 돌며 누적값 n 에 각 시·도의 지역 수를 더해 총합을 만듭니다. 시작값은 0.)
 export const diningAreaCount=diningRegions.reduce((n,x)=>n+x.areas.length,0);
 // 음식 여행 아이디어의 출처 링크(정부 보도자료). 화면에서 '참고' 링크로 표시됩니다.
 export const foodTourSource='https://www.korea.kr/news/policyNewsView.do?newsId=148931301';
@@ -34,8 +35,10 @@ export const foodTourIdeas=[{region:'부산',food:'돼지국밥'},{region:'경�
 // 채팅 명령 !맛집 전국 [쪽] 의 답장 문구를 만듭니다(4개 시·도씩 쪽수로 나눠 보여 줌). 잘못된 쪽이면 사용법을 알려 줍니다.
 // page 는 1부터 시작하는 정수여야 하며(문자열이면 호출 쪽에서 숫자로 바꿔 넘길 것), 범위를 벗어나면 사용법 문구를 돌려줍니다. 마지막 쪽 다음은 1쪽으로 돌아갑니다(page%pages+1). 문구 안의 줄바꿈은 채팅 한 메시지 안의 여러 줄입니다.
 export function diningGuideReply(page=1){
+ // 17개 시·도를 4개씩 나눈 쪽수(17/4=4.25 를 올림해 5쪽).
  const pages=Math.ceil(diningRegions.length/4);
  if(!Number.isInteger(page)||page<1||page>pages)return `전국 맛집 안내는 1~${pages}쪽이에요. 예: !맛집 전국 2`;
+ // slice((page-1)*4, page*4): 해당 쪽의 4개 시·도. 각 줄은 '이름: 지역 앞 3개(·로 연결)' 이며 join('\n') 으로 줄바꿈해 합칩니다.
  const rows=diningRegions.slice((page-1)*4,page*4).map(x=>`${x.name}: ${x.areas.slice(0,3).join('·')}`).join('\n');
  return `전국 맛집 탐색 ${page}/${pages}\n${rows}\n!맛집 지역 음식 (예: !맛집 부산 국밥)\n다음: !맛집 전국 ${page%pages+1} · 앱에서 ${diningAreaCount}지역 탐색`;
 }

@@ -183,6 +183,8 @@ const server=createServer(async(req,res)=>{
     req.clientIp=clientIp(req);
     const url=new URL(req.url,env.PUBLIC_URL),path=url.pathname;
     // ===== 1) 확장 프로그램·외부 기기용 라우트 =====
+    // 라우팅 방식: Express 같은 프레임워크 없이 path(요청 주소)와 req.method(GET/POST 등)를 if문으로 차례로 비교합니다. 맞는 곳에서 reply(...)로 응답하고 return 하므로 아래 줄은 실행되지 않습니다.
+    // 정규식 {43}은 "43글자"라는 뜻입니다. 32바이트 난수를 base64url로 바꾸면 43자(영문·숫자·-·_)가 되어, 길이와 문자를 먼저 검사해 엉뚱한 주소를 빨리 걸러 냅니다.
     // [운영 PC의 프로필 연동 확장용] POST /api/profile-bridge/claim(작업 가져오기), /result(결과 보고). 인증: Authorization: Bearer <프로필 연동 키>. 키가 없거나 틀리면 401.
     if(path.startsWith('/api/profile-bridge/')){
       if(req.method!=='POST')throw Object.assign(Error('POST 요청이 필요합니다.'),{status:405});
@@ -248,6 +250,8 @@ const server=createServer(async(req,res)=>{
     if(path==='/api/bot-call-code'){
       if(req.method!=='POST')throw Object.assign(Error('허용되지 않은 요청입니다.'),{status:405});
       if(req.headers.origin!==env.PUBLIC_URL)throw Object.assign(Error('호출 코드 입력 화면에서 요청해주세요.'),{status:403});
+      // 속도 제한(rate limit) 패턴: attempts Map에 키(용도+IP)별 {time:구간 시작, count:횟수}를 둡니다. 60초(60000ms)가 지나면 0으로 리셋, 10회를 넘으면 429(Too Many Requests).
+      // attempts가 2000개 이상이면 새 키는 받지 않아 공격으로 메모리가 무한히 늘어나는 것을 막습니다(오래된 항목은 1분마다 cleanup이 삭제). 이 패턴은 아래 mobile·android·demo 라우트에서도 반복됩니다.
       const key='device-code:'+req.clientIp,now=Date.now(),rate=attempts.get(key)||{time:now,count:0};if(now-rate.time>=60000){rate.time=now;rate.count=0;}
       if(attempts.size>=2000&&!attempts.has(key))throw Object.assign(Error('잠시 후 다시 시도해주세요.'),{status:429});
       attempts.set(key,rate);if(++rate.count>10)throw Object.assign(Error('입력 횟수를 초과했습니다. 1분 뒤 다시 시도해주세요.'),{status:429});
@@ -375,6 +379,9 @@ const server=createServer(async(req,res)=>{
       const rawHandle=(url.searchParams.get('handle')||'').trim(),handle=spoonHandle(rawHandle);
       if(rawHandle&&!handle)throw Error('스푼 @아이디를 확인해주세요. 글자, 숫자, _, ., -를 사용할 수 있습니다.');
       if(oauth.size>=2000)throw Object.assign(Error('연결 요청이 많습니다. 잠시 후 다시 시도해주세요.'),{status:429});
+      // state = CSRF(다른 사이트가 사용자를 속여 연결을 시작시키는 공격) 방지용 난수. 같은 값이 (a) 스푼 동의 화면 주소와 (b) 브라우저 쿠키로 따로 가서, 콜백에서 둘이 일치해야 "이 브라우저에서 시작한 요청"임을 확인합니다.
+      // 서버 메모리(oauth Map)에는 digest(state)만 두고 10분(10*60000ms) 유효하며, 요청 정보(앱 연결 PKCE challenge·@아이디·내 봇 방·돌아갈 주소)를 함께 기억합니다. 쿠키 Max-Age=600은 초 단위 10분입니다.
+      // 마지막 줄: client_id는 내 봇 앱이면 DJ의 앱, 아니면 서버 공용 앱 ID. scope는 요청할 권한 목록. 302는 "다른 주소로 이동하라"는 응답 코드이며 Location이 스푼 동의 화면입니다.
       const state=randomBytes(32).toString('hex');oauth.set(digest(state),{expires:Date.now()+10*60000,appChallenge,handle,ownRoom,returnTo:url.searchParams.get('return_to')==='invite'?'/invite':'/'});res.setHeader('Set-Cookie',`${oauthCookieName(state)}=${state}; HttpOnly; SameSite=Lax; Path=/oauth; Max-Age=600${production?'; Secure':''}`);console.log('oauth: authorization-started');
       const q=new URLSearchParams({response_type:'code',client_id:ownRoom?spoon.botApp(ownRoom).clientId:env.SPOON_CLIENT_ID,redirect_uri:`${env.PUBLIC_URL}/oauth/callback`,scope:oauthScope(env),state});res.writeHead(302,{Location:`https://developers.spooncast.net/${spoonRegion(env)}/oauth/authorize?${q}`});res.end();return;
     }
@@ -411,6 +418,8 @@ const server=createServer(async(req,res)=>{
         if(isDemo(roomId))throw Object.assign(Error('공개 체험에는 보관된 캡처가 없습니다.'),{status:404});
         const {data,row,kind,mime}=spoon.captures.file(roomId,captureFile[1]),stamp=new Date(row.created+9*3600000).toISOString().slice(0,19).replace(/[-:T]/g,''),
           name=kind==='video'?`RadioMate_${row.amount}spoon_video_${stamp}.webm`:`RadioMate_${row.amount}spoon_frame${String(row.frame).padStart(2,'0')}_${stamp}.png`;
+        // Range 요청 = "파일의 일부 바이트만 달라"는 HTTP 기능(영상 탐색에 필수). 응답 코드: 200 전체, 206 일부(Partial Content, Content-Range에 구간 표시), 416 요청 구간이 잘못됨.
+        // Content-Disposition: ?download=1이면 attachment(내려받기), 아니면 inline(브라우저에서 바로 보기). Cache-Control private,no-store는 공유 캐시·브라우저에 저장하지 말라는 뜻입니다.
         const range=parseRange(req.headers.range,data.length),base={'Content-Type':mime,'Accept-Ranges':'bytes','Cache-Control':'private, no-store','Content-Disposition':`${url.searchParams.get('download')==='1'?'attachment':'inline'}; filename="${name}"`,'X-Content-Type-Options':'nosniff'};
         // 영상은 부분 요청(Range)을 지원해야 아이패드(사파리)에서 재생·건너뛰기가 됩니다.
         if(range?.invalid){res.writeHead(416,{'Content-Range':`bytes */${data.length}`});res.end();return;}
@@ -478,6 +487,7 @@ const server=createServer(async(req,res)=>{
       // 여기서부터는 변경(POST) 요청만 처리합니다. 같은 세션/IP가 1분에 180회(체험은 60회)를 넘기면 429로 거절하고, 본문은 JSON 객체여야 합니다(설정 저장만 512KB, 나머지 256KB 제한).
       // [POST 계열: 변경]
       if(req.method!=='POST')throw Object.assign(Error('지원하지 않는 요청입니다.'),{status:404});
+      // 여기 속도 제한의 키는 IP가 아니라 쿠키 해시입니다(로그인한 DJ 한 명 기준). 체험 방은 분당 60회, 실제 방은 180회까지.
       const key=digest(req.headers.cookie||'');const a=attempts.get(key)||{time:Date.now(),count:0};if(Date.now()-a.time>60000){a.time=Date.now();a.count=0;}if(++a.count>(sandbox?.has(roomId)?60:180))throw Object.assign(Error('요청이 너무 많습니다.'),{status:429});attempts.set(key,a);
       const b=await readJSON(req,{limit:path==='/api/settings'?512000:256000});
       // [DJ] POST /api/screen-capture {action:'issue'|'revoke'} : 캡처 확장 연결 토큰 발급(12시간)/해제. 체험 방에서는 사용 불가.
@@ -704,6 +714,7 @@ const server=createServer(async(req,res)=>{
     const files={'/start':'invite.html','/start/':'invite.html','/guide':'guide.pdf','/guide.pdf':'guide.pdf','/commands.pdf':'commands.pdf','/donation-voice.mjs':'donation-voice.mjs','/voice-alert':'voice-alert.html','/voice-alert/':'voice-alert.html','/voice-alert.mjs':'voice-alert.mjs','/bot-profile-ui.mjs':'bot-profile-ui.mjs','/mobile':'mobile.html','/mobile/':'mobile.html','/mobile.mjs':'mobile.mjs','/call':'invite.html','/call/':'invite.html','/invite.css':'invite.css','/invite-tools.mjs':'invite-tools.mjs','/connect-ui.mjs':'connect-ui.mjs','/menu-paste.mjs':'menu-paste.mjs','/invite/':'invite.html','/invite':'invite.html','/invite.mjs':'invite.mjs','/manifest.webmanifest':'manifest.webmanifest','/sw.js':'sw.js','/offline.html':'offline.html','/app-icon.svg':'app-icon.svg','/pwa.css':'pwa.css','/pwa.mjs':'pwa.mjs','/playback-position.mjs':'playback-position.mjs','/affinity.mjs':'affinity.mjs','/spoon-charge.mjs':'spoon-charge.mjs','/weather-ui.mjs':'weather-ui.mjs','/travel-ui.mjs':'travel-ui.mjs','/dining-ui.mjs':'dining-ui.mjs','/dining-guide.mjs':'dining-guide.mjs','/community.mjs':'community.mjs','/community.css':'community.css','/sugar.css':'sugar.css','/bloom.css':'bloom.css','/radio-bloom.webp':'radio-bloom.webp','/radio-bloom-mini.webp':'radio-bloom-mini.webp','/operations-ui.mjs':'operations-ui.mjs','/diagnostics-ui.mjs':'diagnostics-ui.mjs','/request-json.mjs':'request-json.mjs','/petal.css':'petal.css','/radio-petal.png':'radio-petal.png','/radio-mini.png':'radio-mini.png','/minimi.js':'minimi.js','/':'index.html','/player':'index.html','/app.js':'app.js','/studio-state.mjs':'studio-state.mjs','/style.css':'style.css','/workspace.css':'workspace.css','/song-utils.mjs':'song-utils.mjs','/playback.mjs':'playback.mjs','/youtube-player.mjs':'youtube-player.mjs','/voice.js':'voice.js','/extra-ui.mjs':'extra-ui.mjs','/chat-levels.mjs':'chat-levels.mjs','/studio.css':'studio.css','/studio-icons.mjs':'studio-icons.mjs'};if(req.method!=='GET'||!Object.hasOwn(files,path)){reply(res,404,{error:'페이지를 찾을 수 없습니다.'});return;}
     // 확장자별 Content-Type 결정 후 파일을 내려줍니다(no-cache: 갱신 확인은 하되 변경 없으면 재사용).
     res.writeHead(200,{'Content-Type':files[path].endsWith('.pdf')?'application/pdf':path.endsWith('.webmanifest')?'application/manifest+json; charset=utf-8':path.endsWith('.webp')?'image/webp':path.endsWith('.png')?'image/png':path.endsWith('.svg')?'image/svg+xml':(/\.m?js$/).test(path)?'text/javascript; charset=utf-8':path.endsWith('.css')?'text/css; charset=utf-8':'text/html; charset=utf-8','Cache-Control':'no-cache'});res.end(readFileSync(join(ROOT,'public',files[path])));
+  // 오류 던지는 두 가지 형태: throw Error('메시지') → 상태 코드 400, throw Object.assign(Error('메시지'),{status:404}) → 지정한 상태 코드. 사용자에게 보여도 되는 문장만 던지는 것이 이 서버의 규칙입니다.
   // 공통 오류 처리: OAuth 콜백 실패는 전용 안내 페이지(oauth-flow.mjs)로, 나머지는 {error: 메시지} JSON + e.status(기본 400). 413(너무 큰 요청)은 연결을 닫아 남은 업로드를 중단합니다. 내부 스택·비밀값은 응답하지 않습니다.
   }catch(e){
     if(req.url?.split('?')[0]==='/oauth/callback'){
@@ -719,6 +730,7 @@ server.headersTimeout=15000;server.requestTimeout=120000;server.keepAliveTimeout
 // 서버 시작 시 모든 방을 한 번 정비합니다: 자동 운영·규칙 버전 마이그레이션(변경 전 백업), 음성 접수 주소 복구, 방송 상태를 꺼짐으로 초기화한 뒤 스푼 이벤트 수신(spoon.start)을 재개합니다.
 for(const id of store.ids())if(id!==demoId){store.transaction(id,r=>{if(env.AUTO_OPERATIONS==='1'&&r.automation===undefined&&store.db.prepare('SELECT 1 FROM tokens WHERE room=?').get(id)){store.backup(id);setAutomation(r,true);}if((r.rulesVersion||0)<RULES_VERSION){store.backup(id);updateRequestedRules(r);}r.voiceInboxUrl=voice.url(id,env.PUBLIC_URL);if(r.settings.pauseItems){for(const u of Object.values(r.users)){u.buffPaused??={};for(const item of r.settings.items)u.buffPaused[item.id]??=r.itemCheckedAt||Date.now();}}r.live=false;r.listenerSnapshot={};engine.syncBuffs(r);});spoon.start(id);}
 // 5초마다 스케줄러(공지·퀴즈·대결·전송 대기열 등)를 돌립니다. 오류는 서버를 죽이지 않고 로그만 남깁니다.
+// (참고: spoon.mjs의 tick 설명에는 "1초 단위"라고 적혀 있으나 실제 호출 간격은 아래 5000ms = 5초입니다. 겹쳐 실행은 tick 안의 ticking 플래그가 막습니다.)
 const timer=setInterval(()=>spoon.tick().catch(e=>console.error('scheduler:',e.message)),5000);
 // 1분마다 메모리 정리: 체험 방 만료, 오래된 일회용 코드·세션·OAuth state·횟수 카운터 삭제.
 const cleanup=setInterval(()=>{sandbox?.expire();sandbox?.services.store.prune({eventsKeep:2000,backupsKeep:5,auditDays:1});sandbox?.services.spoon.donationVoice.prune();androidAuth.prune();mobileLink.prune();spoon.captures.prune();spoon.donationVoice.prune();const now=Date.now();for(const [k,s] of sessions)if(s.expires<now)sessions.delete(k);for(const [k,t]of oauth)if(t.expires<now)oauth.delete(k);for(const [k,a]of attempts)if(now-a.time>60000)attempts.delete(k);},60000);

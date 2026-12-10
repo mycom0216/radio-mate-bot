@@ -204,6 +204,7 @@ function saveButton(){return '<div class="actions"><button class="primary" data-
 function table(headers,rows){return `<div class="table-wrap"><table><thead><tr>${headers.map(h=>`<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div>`;}
 // ── DJ 상태 시작 ── 자리비움·화장실 등 DJ 상태를 버튼으로 정하고, 청취자 대화방·채팅 !상태에 함께 표시합니다.
 const DJ_STATUS_BUTTONS=['자리비움','화장실','통화 중','일하는 중','식사 중'];
+// 상태가 시작된 시각(since, ms)부터 지금까지 경과 시간을 '12분' 또는 '1시간 5분' 형태로 만듭니다. 60000ms = 1분이며 최소 1분으로 올려 보여 줍니다(0분 방지).
 function djStatusAgo(since){const m=Math.max(1,Math.round((Date.now()-since)/60000));return m<60?m+'분':Math.floor(m/60)+'시간'+(m%60?' '+m%60+'분':'');}
 // DJ 상태 카드(한 줄 길이 코드): DJ_STATUS_BUTTONS 버튼과 직접 입력칸을 보여 주고, 눌리면 클릭 처리기가 /api/dj-status 로 보냅니다.
 // 대시보드 맨 위 "처음 시작" 카드: 메뉴판·퀴즈·게임이 준비됐는지 ✅/⬜로 보여 주고, 빠진 게 있으면 버튼 한 번으로 시작 세트를 채웁니다(서버 /api/quick-setup).
@@ -211,7 +212,9 @@ function djStatusAgo(since){const m=Math.max(1,Math.round((Date.now()-since)/600
 // 처음 시작 마법사: "한 번에"가 부담스러우면 한 단계씩 누르며 진행합니다. 각 버튼은 data-setup 에 단계 이름을 담고,
 // 아래 click 핸들러가 POST /api/setup-step 으로 보냅니다(서버가 백업 후 그 단계만 적용). 값이 필요한 단계(정규시간·말수)는 입력칸/버튼의 값을 함께 보냅니다.
 function setupWizard(s,menu,quiz,games){const step=(n,t,ok,body)=>`<div class="check-row"><span class="status-dot ${ok?'':'warning'}"></span><div><strong>${n}. ${t} ${ok?'✅':''}</strong><div class="actions">${body}</div></div></div>`;const level=currentLevel(s);return `<details style="margin-top:12px"><summary>한 단계씩 따라 하기</summary>${step(1,'메뉴판',menu>0,menu>0?'<span class="small">이미 있어요</span>':'<button data-setup="menu">시작용 메뉴판 넣기</button>')}${step(2,'퀴즈',quiz>0,quiz>0?'<span class="small">이미 있어요</span>':'<button data-setup="quiz">퀴즈 12문제 넣기</button>')}${step(3,'게임 켜기',games>=6,games>=6?'<span class="small">모두 켜져 있어요</span>':'<button data-setup="games">꺼진 게임 켜기</button>')}${step(4,'정규시간',!!s.regularSchedule,`<input id="wizSchedule" type="text" maxlength="100" placeholder="예) 매주 월·수·금 밤 10시" value="${esc(s.regularSchedule||'')}"><button data-setup="schedule">저장</button>`)}${step(5,'봇 말수',['조용','보통','활발'].includes(level),['조용','보통','활발'].map(l=>`<button data-setup="talk" data-value="${l}"${level===l?' class="primary"':''}>${l}</button>`).join(''))}</details>`;}
+// (위 주석에서 설명한) 대시보드 '처음 시작' 카드 함수. 준비 여부 3가지(메뉴판 menu, 퀴즈 quiz, 게임 6종 games)를 세어 ready 를 정하고 setupWizard 를 안에 넣습니다.
 function quickStartPanel(){const s=room.settings||{},menu=Object.keys(s.donationReactions||{}).length,quiz=(s.quizQuestions||[]).length,games=['fishing','odd','rps','dice','numberGuess','quiz'].filter(k=>s[k]).length,ready=menu>0&&quiz>0&&games>=6;const row=(ok,t)=>`<div class="check-row"><span class="status-dot ${ok?'':'warning'}"></span><div><strong>${ok?'✅':'⬜'} ${t}</strong></div></div>`;return card('처음 시작',`<p>${ready?'기본 준비가 모두 끝났어요. 바꾸고 싶은 건 아래 메뉴에서 언제든 고칠 수 있어요.':'버튼 한 번이면 메뉴판·퀴즈·게임이 준비돼요. 이미 만든 건 그대로 두고, 비어 있는 것만 채워요.'}</p>${row(menu>0,'메뉴판 '+menu+'개')}${row(quiz>0,'퀴즈 '+quiz+'문제')}${row(games>=6,'게임 '+games+'/6개 켜짐')}${ready?'':'<div class="actions"><button data-action="quick-setup" class="primary">한 번에 시작하기</button></div>'}${setupWizard(s,menu,quiz,games)}`);}
+// DJ 상태 카드 함수(앞쪽 '── DJ 상태 시작 ──' 설명 참고). room.djStatus 가 있으면 '지금 상태: …' 와 경과 시간을, 없으면 '방송 중'을 보여 줍니다.
 function djStatusPanel(){const st=room.djStatus;return card('DJ 상태',`<div class="check-row"><span class="status-dot ${st?'warning':''}"></span><div><strong>${st?'지금 상태: '+esc(st.text):'방송 중'}</strong><p class="small">${st?esc(djStatusAgo(st.since))+' 전부터 · 청취자 대화방과 채팅 !상태에 표시됩니다.':'잠시 자리를 비울 때 누르면 청취자에게 알려 줍니다.'}</p></div>${st?'<button class="primary" data-action="dj-status-clear">복귀</button>':''}</div><div class="actions">${DJ_STATUS_BUTTONS.map(t=>`<button data-dj-status="${esc(t)}" ${st?.text===t?'aria-pressed="true" class="primary"':''}>${esc(t)}</button>`).join('')}</div><div class="actions"><label class="field" style="flex:1">직접 입력 (30자 이내)<input id="dj-status-text" maxlength="30" placeholder="예: 편의점 다녀올게요"></label><button data-action="dj-status-custom">상태 표시</button></div><p class="small">채팅에서도 !화장실 · !자리비움 · !통화중 · !일중 · !식사중 · !상태 문구 / !복귀 로 바꿀 수 있습니다. 해제하지 않으면 12시간 뒤 자동으로 사라집니다.</p>`);}
 // ── DJ 상태 끝 ──
 // ★ 화면 그리기의 중심. room·page 를 읽어 html 문자열을 만들고 마지막에 #content.innerHTML 에 한 번에 넣습니다.
@@ -387,13 +390,18 @@ function djRankPanel(){
 // 설정 탭 "내 플랜" 카드: 지금 플랜과 프로 전용 기능 목록(잠겨 있으면 🔒). 잠금이 꺼져 있으면(기본) "지금은 모두 무료"라고 알려 줍니다. 값은 서버(plans.mjs planSummary)가 계산해 room.plan 으로 줌.
 // 설정 탭 "봇 말씨" 카드: 존댓말·반말·반항·섞기·친해지기 버튼. 누르면 바로 적용(POST /api/speech-style). 지금 말씨는 room.speechStyle(없으면 존댓말).
 function speechPanel(){const now=room.speechStyle||'존댓말',items=[['존댓말','기본'],['반말','말끝을 반말로'],['반항','퉁명스러운 귀여운 반항'],['섞기','존댓말하다 가끔 반말'],['친해지기','처음엔 존댓말, 1시간 동안 점점 반말']];return card('봇 말씨',`<div class="actions">${items.map(([name])=>`<button type="button" data-speech="${name}" aria-pressed="${now===name}"${now===name?' class="primary"':''}>${name}</button>`).join('')}</div><p class="small">${esc(items.find(x=>x[0]===now)[1])} · 귀여운 말투(!귀염)와 함께 쓸 수 있어요. 채팅에서는 !말씨 (DJ 전용)</p>`);}
+// (위 '내 플랜' 설명에 해당하는 함수) 플랜 정보가 없으면 빈 문자열을 돌려줘 카드를 그리지 않습니다. 만료일은 한국 시간대(Asia/Seoul)로 표시하고 7일 이하로 남으면 ⏰ 로 알립니다.
 function planPanel(){const p=room.plan;if(!p)return '';const until=p.until?new Date(p.until).toLocaleDateString('ko-KR',{timeZone:'Asia/Seoul'})+'까지':'';return card('내 플랜',`<p><strong>${esc(p.name)}</strong>${p.plan==='pro'&&until?' · '+until:''}${p.daysLeft!==null&&p.daysLeft<=7?' · ⏰ '+p.daysLeft+'일 남았어요':''}${p.enforced?'':' · 지금은 모든 기능을 무료로 쓸 수 있어요'}</p>${p.canTrial?'<p class="small">🎁 채팅에서 !플랜 체험 을 치면 프로를 7일 무료로 써 볼 수 있어요 (방마다 1회).</p>':''}<ul>${p.features.map(f=>`<li>${f.locked?'🔒':'✅'} ${esc(f.name)} <span class="small">(프로)</span></li>`).join('')}</ul><p class="small">채팅에서는 !플랜 (DJ 전용). 프로 이용은 운영자에게 문의해 주세요.</p>`);}
 // 기록 탭 "이번 방송 후원" 카드: 스푼 공식 후원 API(donations.read 권한) 결과를 버튼으로 불러와 합계·상위 후원자·스티커별로 보여 줍니다. donationInfo = null(아직 안 불러옴) | {error} | {live:false} | 요약.
 function donationPanel(){if(room.id==='demo')return '';const d=donationInfo,rows=list=>list.map(x=>`<tr><td>${esc(x.name)}</td><td>${num(x.amount)} 스푼</td><td>${num(x.count)}회</td></tr>`).join('');let body='<p class="small">스푼 공식 API로 "지금 방송"의 후원을 읽어요(지난 방송은 볼 수 없어요). 읽기만 하고 아무것도 바꾸지 않아요.</p>';if(d?.error)body+=`<p class="small">⚠️ ${esc(d.error)}</p>`;else if(d&&d.live===false)body+='<p>지금 방송 중이 아니에요.</p>';else if(d)body+=`<p><strong>${num(d.total)} 스푼</strong> · ${num(d.count)}회${d.truncated?' · 너무 많아 일부만 집계했어요':''}</p>${d.count?`<h3>상위 후원자</h3><table>${rows(d.donors)}</table><h3>스티커별</h3><table>${rows(d.stickers)}</table>`:''}`;return card('이번 방송 후원',body+'<div class="actions"><button data-action="donation-summary">후원 불러오기</button></div>');}
+// (위 '명령어 사용 현황' 설명에 해당) 먼저 프로 전용 잠금 여부를 보고, 아니면 최근 7일 날짜 키(오늘 기준 6일 전부터, 한국 시간 = UTC+9)만 골라 합산합니다. 86400000ms = 1일.
 function commandUsagePanel(){if(room.plan?.features.find(f=>f.key==='usage')?.locked)return card('명령어 사용 현황','<p>🔒 프로 플랜 기능이에요. 설정 탭 "내 플랜"에서 확인하세요.</p>');const usage=room.cmdUsage||{},first=new Date(Date.now()+9*3600000-6*86400000).toISOString().slice(0,10),sums={};for(const [day,cmds] of Object.entries(usage)){if(day<first)continue;for(const [c,n] of Object.entries(cmds))sums[c]=(sums[c]||0)+n;}const list=Object.entries(sums).sort((a,b)=>b[1]-a[1]).slice(0,10),total=Object.values(sums).reduce((a,b)=>a+b,0),unused=[['출석','출석'],['신청곡','신청곡'],['퀴즈','퀴즈'],['초성','초성 퀴즈'],['낚시','낚시'],['복권','복권'],['메뉴판','메뉴판'],['운세','운세'],['끝말잇기','끝말잇기']].filter(([c])=>!sums[c]).map(x=>x[1]);return card('명령어 사용 현황',`<p class="small">최근 7일 · 청취자 개인 정보는 저장하지 않고 "어떤 명령이 몇 번"만 셉니다. 채팅에서는 !사용현황 (DJ 전용)</p>${list.length?`<table><tr><th>명령어</th><th>횟수</th></tr>${list.map(([c,n])=>`<tr><td>!${esc(c)}</td><td>${num(n)}회</td></tr>`).join('')}</table><p class="small">총 ${num(total)}회${unused.length?' · 아직 안 쓰인 기능: '+esc(unused.join(', ')):''}</p>`:empty('아직 기록이 없어요. 청취자가 명령어를 쓰면 쌓여요.')}`);}
+// '봇 말수' 카드: 서버가 센 봇 발언 통계(room.botStats)를 표로 보여 주고, 시간당 발언 상한(room.botCap, 0 이면 제한 없음)을 안내합니다. 통계가 없으면 카드를 그리지 않습니다.
 function botVolumePanel(){const st=room.botStats;if(!st)return '';const cap=Number(room.botCap)||0,row=(label,x)=>`<tr><td>${label}</td><td>${num(x.total)}개</td><td>${num(x.reply)}</td><td>${num(x.opener)}</td><td>${num(x.notice)}</td></tr>`;
 return card('봇 말수',`<p class="small">봇이 너무 말이 많다면 채팅에서 DJ가 <strong>!봇상한 20</strong>(한 시간에 20개까지)처럼 정할 수 있어요. 상한이 차면 먼저 말 걸기·끼어들기만 쉬고, 명령어 답과 봇을 부른 말에는 계속 답해요. 지금 상한: <strong>${cap>0?cap+'개/시간':'없음'}</strong></p>${table(['기간','전체','답변','먼저 말 걸기','안내'],[row('최근 1시간',st.hour),row('최근 24시간',st.day)])}`);}
+// 운영 로그 화면 조각: '지난 방송 요약'과 도배 기록 등 서버가 남긴 로그(room.broadcastLogs, room.spamLog)를 표로 그립니다. 시각은 한국 시간(UTC+9)으로 'MM/DD HH:mm' 로 맞춥니다.
 function opsLogPanel(){
+  // stamp: ms -> 'MM/DD HH:mm'. 9시간(9*3600000ms)을 더한 뒤 UTC getter 로 읽어 어느 PC 의 시간대든 한국 시간으로 보이게 합니다. padStart(2,'0') 은 한 자리 숫자 앞에 0 을 채웁니다.
   const stamp=ms=>{const d=new Date(ms+9*3600000),p=v=>String(v).padStart(2,'0');return `${p(d.getUTCMonth()+1)}/${p(d.getUTCDate())} ${p(d.getUTCHours())}:${p(d.getUTCMinutes())}`;};
   const logs=room.broadcastLogs||[],spam=room.spamLog||[];
   return `<div class="grid two">${card('지난 방송 요약',logs.length?table(['방송 시작','시간','신청 · 재생','후원','인기곡 · 출석','마무리 인사'],logs.map(l=>`<tr><td>${esc(stamp(l.start))}</td><td>${num(l.minutes)}분</td><td>${num(l.requests)}곡 · ${num(l.played)}곡</td><td>${num(l.donations)}건 · ${num(l.spoons)}스푼</td><td>${esc(l.topSong||'-')} · ${num(l.attended)}명</td><td class="small">${esc(l.text)}</td></tr>`)):empty('방송이 끝나면 요약이 자동으로 남아요. 채팅에서는 !지난방송 으로도 볼 수 있어요.'))}${card('최근 도배 제한',spam.length?table(['시각','청취자','이유'],spam.map(x=>`<tr><td>${esc(stamp(x.at))}</td><td>${esc(x.name)}<br><span class="small mono">${esc(x.id)}</span></td><td>${esc(x.reason)}</td></tr>`))+'<p class="small">풀어 주려면 채팅에서 !도배해제 닉네임 (또는 !도배해제 전체)을 입력하세요.</p>':empty('도배로 제한된 청취자가 없어요. (기준: 같은 말 5번 또는 5초에 8번)'))}</div>`;
@@ -478,10 +486,16 @@ document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)r
  if(b.dataset.page){if(busy){toast('처리 중입니다. 완료된 뒤 메뉴를 이동해 주세요.');return;}if(!mayLeave())return;const version=++navigationVersion,nextRoom=await api('/api/room'),nextVoice=b.dataset.page==='voice'?await api('/api/voice-inbox'):voiceInbox;if(version!==navigationVersion)return;voiceInbox=nextVoice;page=b.dataset.page;room=nextRoom;savedRoom=structuredClone(room);setDirty(false);render();void playback.sync(room);if(b.dataset.testCommand&&$('#test-form'))$('#test-form').message.value=b.dataset.testCommand;window.scrollTo({top:0,behavior:'instant'});return;}
  // a = 버튼의 data-action 값. 아래 if(a===...) 블록들이 동작별 처리기입니다.
  const a=b.dataset.action;
+ // 자동 운영 켜기/끄기: 저장본의 설정 버전(settingsRevision)을 함께 보내 다른 기기에서 먼저 바뀐 경우 서버가 충돌로 거절하게 합니다(낙관적 잠금). finally 는 성공·실패와 상관없이 버튼을 다시 누를 수 있게 되돌립니다.
+ // b.isConnected 는 버튼이 아직 화면(DOM)에 붙어 있는지 확인합니다(render() 로 지워졌다면 건드리지 않음).
  if(a==='automation-enable'||a==='automation-disable'){if(!mayLeave())return;b.disabled=true;try{await api('/api/automation',{enabled:a==='automation-enable',expectedRevision:savedRoom.settingsRevision||0});await reload();toast('자동 운영 설정을 반영했습니다.');}finally{if(b.isConnected)b.disabled=false;}return;}
+ // 운영 점검 새로 고침: 서버 점검 결과를 받아 #diagnostics-panel 안만 innerHTML 로 바꿉니다(전체 render 를 하지 않아 입력 중인 값이 유지됨).
  if(a==='diagnostics-refresh'){b.disabled=true;try{diagnostics=await api('/api/diagnostics');const host=$('#diagnostics-panel');if(host)host.innerHTML=diagnosticsHTML(diagnostics,esc);}finally{if(b.isConnected)b.disabled=false;}return;}
+ // 아래 동작들은 현재 화면의 입력을 덮어쓰거나 서버 데이터를 바꾸므로, 저장 안 한 변경이 있으면 먼저 사용자에게 확인합니다(취소하면 즉시 중단).
  if((['song-next','song-finish','song-undo','backup','reconnect'].includes(a)||b.dataset.removeSong||b.dataset.moveSong||b.dataset.restore||b.dataset.special||b.dataset.reject||b.dataset.keepUser)&&!mayLeave())return;
+ // 말씨 버튼(data-speech=존댓말 등): 즉시 /api/speech-style 로 저장하고 다시 읽습니다. busy 로 중복 클릭을 막고 finally 에서 해제합니다.
  if(b.dataset.speech){if(!mayLeave()||busy)return;busy=true;b.disabled=true;try{await api('/api/speech-style',{style:b.dataset.speech});await reload();toast(`봇 말씨를 '${b.dataset.speech}'(으)로 바꿨어요.`);}finally{busy=false;}return;}
+ // 처음 시작 마법사 단계 버튼(data-setup=단계 이름): 'schedule' 단계는 입력칸(#wizSchedule)의 글자를, 나머지는 버튼의 data-value 를 값으로 보냅니다.
  if(b.dataset.setup){if(!mayLeave()||busy)return;busy=true;b.disabled=true;try{const step=b.dataset.setup,value=step==='schedule'?$('#wizSchedule').value:b.dataset.value;const result=await api('/api/setup-step',{step,value});await reload();toast(result.text);}finally{busy=false;}return;}
  if(b.dataset.chatLevel){
   const level=b.dataset.chatLevel;if(!Object.hasOwn(CHAT_LEVELS,level)||busy||!mayLeave())return;
@@ -492,11 +506,13 @@ document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)r
   if(a==='dj-status-custom'&&!text){toast('표시할 상태 문구를 입력하세요.');return;}
   b.disabled=true;try{await api('/api/dj-status',{status:text});await reload();toast(text?`DJ 상태를 '${text}'(으)로 표시합니다.`:'복귀했습니다. 방송 중으로 표시합니다.');}finally{if(b.isConnected)b.disabled=false;}return;
  }
+ // 로그인이 풀렸을 때 '다시 연결' 버튼: 테스트(데모) 모드면 바로 데모 세션을 다시 만들고, 실제 모드면 스푼 로그인(/oauth/start)으로 이동합니다(location.assign 은 주소를 바꿔 이동).
  if(a==='reauth'){if(session.testing){await api('/api/demo',{});session=await api('/api/session');$('#session-alert').hidden=true;toast('다시 연결했습니다. 입력한 내용을 확인한 뒤 작업을 다시 실행해 주세요.');}else location.assign('/oauth/start');return;}
  if(a==='clear-test'){chats=[];renderChats();return;}
  if(a==='sync-settings'){if(busy)return;if(mayLeave())await reload();return;}
  // 설정 저장: collect() 결과를 /api/settings 로 보냅니다. (봇 프로필 화면이면 그 폼을 대신 제출)
  if(a==='save'){if($('#bot-profile-form')){$('#bot-profile-form').requestSubmit();return;}if(busy)return;const menuError=menuProblem();if(menuError)throw Error(menuError);busy=true;b.disabled=true;try{await api('/api/settings',{settings:collect(),expectedRevision:savedRoom.settingsRevision||0,name:$('[data-field="roomName"]')?.value||room.name});await reload();toast('설정을 저장했습니다. PC·모바일에서 같은 DJ 설정을 사용합니다.');}finally{busy=false;if(b.isConnected)b.disabled=false;}return;}
+ // 변경 취소: 확인 후 마지막 저장본(savedRoom)의 복사본으로 room 을 되돌리고 dirty 를 해제한 뒤 화면을 다시 그립니다.
  if(a==='discard'){if(confirm('저장하지 않은 변경사항을 취소할까요?')){room=structuredClone(savedRoom);setDirty(false);render();}return;}
  if(b.dataset.testCommand){$('#test-form').message.value=b.dataset.testCommand;$('#test-form').message.focus();return;}
  if(a==='test-like'){await sendTest('좋아요 이벤트',true);return;}
@@ -562,6 +578,7 @@ document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)r
  if(a==='operations-refresh'){if(mayLeave())await reload();return;}
  if(b.dataset.outboxCancel){await api('/api/outbox-cancel',{id:b.dataset.outboxCancel});await reload();return;}
  if(b.dataset.outboxRetry){if(!confirm('이미 채팅이 전달되었는지 확인했나요? 재전송하면 같은 메시지가 두 번 표시될 수 있습니다. 보상은 다시 지급하지 않습니다.'))return;await api('/api/outbox-retry',{id:b.dataset.outboxRetry,confirm:'중복 가능성 확인'});await reload();return;}
+ // 위험한 동작(연결 해제·봇 앱 제거·청취자/계정 삭제): 모두 confirm()/prompt() 로 사용자에게 한 번 더 확인합니다. 계정 삭제는 확인 문구를 정확히 입력해야 진행됩니다.
  if(a==='disconnect'){if(!confirm('스푼 자동 연결과 대기 중인 메시지를 중지할까요?'))return;const result=await api('/api/disconnect',{});await reload();toast(result.revoked?'스푼 연결을 해제했습니다.':'로컬 연결을 해제했습니다. 스푼 계정에서도 앱 동의를 해제하세요.');return;}
  if(a==='bot-app-remove'){if(!confirm('공용 봇 계정으로 되돌릴까요? 내 봇 계정으로 연결돼 있으면 연결이 끊겨서 다시 연결해야 해요.'))return;await run(async()=>{const r=await api('/api/bot-app',{remove:true});await reload();toast(r.disconnected?'되돌렸어요. 연결이 끊겼으니 다시 연결해 주세요.':'되돌렸어요.');});return;}
  if(a==='listener-delete'){if(!mayLeave())return;const user=prompt('삭제할 청취자의 고유 ID를 입력하세요.');if(!user)return;if(!confirm('청취자 프로필·보상·신청곡과 방송의 활동 기록·대기 메시지를 삭제합니다. 기존 백업은 보관 기간까지 남습니다. 계속할까요?'))return;await api('/api/listener-delete',{user,confirm:'청취자 삭제'});await reload();toast('청취자 데이터를 삭제했습니다.');return;}
@@ -573,6 +590,7 @@ document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)r
   if(a==='capture-file-delete'){if(!confirm('이 캡처 1장을 서버에서 지울까요? 이미 내려받은 파일은 지워지지 않습니다.'))return;const out=await api('/api/screen-capture/files/delete',{ids:[b.dataset.id]});await loadCaptureFiles();toast(out.removed+'장을 서버에서 지웠습니다.');return;}
   if(a==='capture-files-clear'){if(!confirm('서버에 보관된 후원 캡처를 모두 지울까요? 이미 내려받은 파일은 지워지지 않고, 되돌릴 수 없습니다.'))return;const out=await api('/api/screen-capture/files/delete',{all:true});await loadCaptureFiles();toast(out.removed+'장을 서버에서 지웠습니다.');return;}
   if(a==='capture-revoke'){await api('/api/screen-capture',{action:'revoke'});await reload();toast('후원 감지 연결을 해제했습니다. 이미 저장한 PNG(이 PC·서버)는 그대로이니 필요 없으면 직접 지워주세요.');return;}
+ // 백업 만들기 / 백업 시점으로 복원(복원 전 미리보기 문구를 보여 주고 확인받음) / 특별 보상 지급·제외 / 킵 1개 사용 처리.
  if(a==='backup'){
 await api('/api/backup',{});await reload();toast('백업했습니다.');}
  if(b.dataset.restore){const preview=await api('/api/restore-preview',{id:b.dataset.restore});if(!confirm(preview.label+' 시점으로 복원할까요?'+'\n'+preview.message+'\n'+'(복원 전 현재 설정도 자동 백업돼요)'))return;await api('/api/restore',{id:b.dataset.restore,expectedRevision:savedRoom.settingsRevision||0});await reload();toast('복원했습니다.');}
@@ -583,12 +601,16 @@ await api('/api/backup',{});await reload();toast('백업했습니다.');}
  if(a==='copy-invite'){const link=new URL('/invite',location.origin).href;try{await navigator.clipboard.writeText(link);toast('다른 DJ에게 보낼 호출 링크를 복사했습니다.');}catch{toast('호출 링크: '+link);}return;}
  // 한 번에 시작하기: 서버가 비어 있는 메뉴판·퀴즈를 채우고 꺼진 게임을 켠 뒤 화면을 새로 읽습니다. 저장 안 한 변경이 있으면 먼저 물어봅니다.
  if(a==='quick-setup'){if(!mayLeave())return;const result=await api('/api/quick-setup',{});await reload();toast(result.changed.length?'시작 세트를 적용했어요: '+result.changed.join(' · '):'이미 다 준비돼 있어요.');return;}
+ // 이번 방송 후원 불러오기(실패하면 오류 문구를 donationInfo 에 담아 카드에 표시) / 봇 재연결 요청(서버가 돌려준 상태에 따라 안내 문구를 고름).
  if(a==='donation-summary'){try{donationInfo=await api('/api/donation-summary');}catch(error){donationInfo={error:error.message};}render();return;}
  if(a==='reconnect'){const result=await api('/api/reconnect',{});toast(result.preview?'테스트 공간입니다. 실제 방송에는 호출되지 않습니다.':result.connected?'이미 방송에 연결되어 있습니다.':'봇 연결을 요청했습니다. 방송 중이면 연결을 시도합니다.');}
 });});
 // 상단 고정 버튼들: 데모 시작, 새로 고침, 로그아웃.
+// 'onclick = 함수' 는 요소 하나에 클릭 처리기를 직접 지정하는 방식입니다(addEventListener 와 달리 하나만 지정 가능). run() 은 busy 표시·오류 알림을 대신 처리하는 공용 실행기입니다.
+// 데모 시작은 /api/demo 를 부른 뒤 init() 으로 화면을 다시 시작하고, 새로 고침은 저장 안 한 변경을 확인(mayLeave)한 뒤 reload 합니다.
 $('#demo-login').onclick=()=>void run(async()=>{await api('/api/demo',{});await init();});
 $('#refresh').onclick=()=>{if(mayLeave())void run(reload);};
+// 로그아웃: 변경 확인 -> 낭독·재생 정지 -> 저장해 둔 재생 위치 삭제 -> 서버 로그아웃 -> location.reload()(페이지 전체를 새로 읽어 메모리의 상태를 비움). `a&&b` 는 a 가 true 일 때만 b 를 실행하는 단축 표기입니다.
 $('#logout').onclick=()=>mayLeave()&&void run(async()=>{donationVoice.stop();playback.stop();checkpoint.clear();await api('/api/logout',{});location.reload();});
 // ★ 시작 함수: /api/session 으로 로그인 여부를 확인해 로그인/대시보드 껍데기를 보여 주고, 로그인돼 있으면 방 정보를 읽어 render()합니다. 파일 아래쪽 `void run(init)` 이 호출합니다. (한 줄 길이 코드)
 async function init(){session=await api('/api/session');$('#login').hidden=session.loggedIn;$('#shell').hidden=!session.loggedIn;$('#demo-login').hidden=!session.demo;$('#connect-login').disabled=!session.configured;$('#demo-login').classList.toggle('primary',!session.configured);$('#demo-login').classList.toggle('secondary',session.configured);$('#connect-login').classList.toggle('primary',session.configured);$('#connect-login').classList.toggle('secondary',!session.configured);$('#login').classList.toggle('demo-first',!session.configured);$('#login-note').textContent=session.publicDemo?'테스트는 방문자별 독립 공간에서 진행돼요. 1시간 후 또는 서버 재시작 시 초기화됩니다. 실제 방송에는 연결되지 않아요.':session.configured?'방송 중에도 DJ 본인 계정으로 동의하면 봇 연결을 시도합니다. 다른 DJ는 호출 안내 링크를 이용하세요.':'방송 연결 설정이 아직 완료되지 않았습니다. 테스트 화면은 바로 사용할 수 있어요.';if(session.loggedIn){await reload();void autoStartDonationVoice();}}
@@ -599,6 +621,13 @@ const descriptions={ai:'OpenAI와 자유롭게 대화하고 앞선 이야기를 
 // ★ 명령어 안내 데이터: [그룹 제목, [[명령어, 설명], …]] 의 배열. '명령어 안내(help)' 화면과 docs/COMMANDS.md 의 원본입니다.
 // - docs/build-commands.mjs 가 이 구간(선언 시작부터 줄 맨 앞의 닫는 대괄호까지)을 잘라 COMMANDS.md 를 생성하고, test/guide-commands.test.mjs 가 일치를 검사합니다.
 // - 그래서 이 배열 안에는 주석을 넣지 말고, 내용을 바꾸면 docs/build-commands.mjs 로 문서도 다시 만드세요.
+// [배열 모양 읽는 법] 바깥 배열 = 그룹들의 목록. 그룹 하나는 ['그룹 제목', [ ['명령어 모양','설명'], ['명령어 모양','설명'], … ]] 입니다.
+//   즉 [제목, 항목배열] 두 칸짜리 배열이고, 항목 하나는 [명령어, 설명] 두 칸짜리 배열입니다(JS 배열 안에 배열이 두 겹 들어간 구조).
+//   명령어 글자의 '|' 는 "또는"(예: 신청곡|게임), [대괄호] 는 생략 가능한 값이라는 안내용 표기이며 코드가 해석하는 문법이 아닙니다.
+// [페이지가 쓰는 방법] 아래 helpWorkspace() 가 이 배열을 commandGroups.map(([title,commands]) => …) 로 돌며 그룹마다 카드 한 장을 그리고,
+//   항목마다 한 줄(.command-entry)을 만듭니다. 각 줄의 data-search 속성에 '명령어 + 설명' 글자를 넣어 두면 검색창(applyFilter)이 그 속성만 비교해 줄을 숨기고 보입니다.
+//   화면에 넣는 글자는 esc() 로 이스케이프하므로 설명 문구에 < > & 가 들어 있어도 HTML 로 해석되지 않습니다.
+// [수정할 때 주의] 따옴표는 홑따옴표(')로 감싼 문자열이므로 글자 안에 ' 가 필요하면 \' 로 쓰거나 다른 따옴표를 쓰세요. 항목 끝의 쉼표를 빠뜨리면 문법 오류로 앱 전체가 멈춥니다.
 const commandGroups=[
  ['쉬운 시작 · 도움말 (처음이면 여기부터)',[['!시작','처음 온 사람용 3단계 안내 (출석 → 내정보 → 신청곡) · 느낌표 없이 "도움말"만 쳐도 같은 안내'],['!도움말 신청곡|게임|정보|DJ','주제별 한 줄 안내 (!도움말, !도움말 2 는 그대로)'],['!DJ도움말','DJ 필수 명령 한 줄 요약 · 점검·조용·말 줄이기·말투·자리비움'],['!빠른설정','메뉴판·퀴즈·게임을 시작 세트로 한 번에 준비 (이미 만든 건 그대로, 빈 것만 채움) · DJ 전용 · 관리 화면 대시보드 "처음 시작" 카드의 버튼과 같음'],['!설정점검','메뉴판·퀴즈·게임·신청곡·정규시간이 준비됐는지 한 줄 점검 · DJ 전용'],['!봇통계','봇이 최근 1시간·24시간에 몇 번 말했는지 종류별로(답변·먼저 말 걸기·안내) · DJ 전용 · 관리 화면 기록 탭 "봇 말수" 카드와 같음'],['!봇상한 [숫자|추천|끄기|상태]','봇이 한 시간에 말할 수 있는 양의 상한 (5~500). 추천은 지난 24시간 기록으로 알맞은 값을 알려 줘요. 차면 먼저 말 걸기·끼어들기만 쉬고 명령어 답과 봇을 부른 말에는 계속 답해요 · DJ 전용'],['!사용현황','최근 7일 많이 쓰인 명령어 TOP5와 아직 안 쓰인 기능 · DJ 전용 · 관리 화면 기록 탭 "명령어 사용 현황" 카드와 같음'],['!신규안내 [켜기|끄기|상태]','처음 채팅한 청취자에게 !시작 안내를 딱 한 번 자동으로 보내요 (기본 꺼짐, 봇 말수 상한에 포함) · DJ 전용'],['!플랜 [체험]','내 플랜(무료·프로)과 프로 전용 기능 목록, 만료가 7일 이내면 남은 일수 · 체험은 프로 7일 무료 (방마다 1회) · DJ 전용 · 관리 화면 설정 탭 "내 플랜" 카드와 같음'],['!설정이력','최근 설정 변경(직전 상태 백업) 5개를 시각·이유와 함께 · DJ 전용'],['!설정되돌리기 [확인]','마지막 변경 직전 설정으로 되돌리기. 먼저 바뀌는 내용을 보여 주고 "확인"을 붙이면 실제로 복원 (한 번 더 하면 다시 앞으로) · DJ 전용'],['!출선 처럼 틀리게 입력','비슷한 명령어가 있으면 "혹시 !출석 인가요?"로 알려 줘요']]],
  ['지난 방송 · 도배 기록 · 초성 문제 관리',[['!지난방송 [번호]','방송이 끝날 때 자동으로 남긴 요약 목록·자세히 보기 · DJ 전용'],['!도배기록','최근 도배로 제한된 청취자 · DJ 전용'],['!도배해제 닉네임|전체','도배 제한 풀어 주기 · DJ 전용'],['!초성등록 단어 분류','방 전용 초성 문제 더하기 (최대 30개) · DJ 전용'],['!초성삭제 단어','방 전용 초성 문제 빼기 · DJ 전용'],['!초성목록','방 전용 초성 문제 보기 · 누구나']]],
@@ -643,9 +672,15 @@ const commandGroups=[
  ['신청곡과 안내',[['!신청곡 가수 - 제목','신청곡 접수'],['!신청취소','마지막으로 신청한 본인 대기곡 취소'],['!신청취소 2','전체 대기열 2번 곡이 본인 신청곡일 때 취소'],['!신청곡목록 [페이지]','대기 중인 신청곡 확인'],['!이전곡','DJ: 이전곡 선택 → !재생 / 청취자: 제목 조회'],['!현재곡','현재곡 확인'],['!다음곡','DJ: 다음 대기곡 선택 → !재생 / 청취자: 제목 조회'],['!재생','DJ 전용 · 선택곡 재생 또는 현재곡 이어서 재생'],['!멈춤','DJ 전용 · 현재 재생 일시정지'],['!삭제 [번호]','DJ 전용 · !삭제 후 번호 입력 또는 !삭제 2'],['!이전곡 삭제','가수·곡명 입력 → 이전곡·완료 기록 삭제'],['!다음곡 삭제','가수·곡명 입력 → 대기곡 삭제'],['!보이스카드','DJ의 별도 음성메시지 접수 링크'],['!스푼','충전 안내와 공식 링크 · 링크를 눌러 이동'],['!공지','DJ 공지 확인'],['!도움말','사용 가능한 명령 확인 (!명령어 도 같아요)']]],
  ['DJ 전용',[['!정규시간 설정 매주 월·수·금 밤 10시','정규 방송 시간 등록 (!정규시간 지우기)'],['!타이머 10분 노래 끝','30초~3시간 뒤 봇이 "⏰ 타이머 끝!" 알림 · !타이머 취소 (최대 5개)'],['!사연','다음 사연을 채팅에 띄워 읽기 · !사연 목록 · !사연 비우기'],['!밸런스','둘 중 하나 고르는 질문으로 10분 투표 시작 · !투표 종료로 결과 발표'],['!봇상태','봇이 대화하는지, 안 한다면 왜인지와 켜는 방법을 한 줄로 (누구나)'],['!봇수다 조용','봇이 얼마나 말할지 한 번에 바꾸기 · 끄기(명령어만) / 조용 / 보통 / 활발(기본) / 최고(활발보다 더 자주·길게) · !봇수다 로 지금 단계 보기'],['!봇이름 별이봇','이 방송의 봇 이름 바꾸기 · !봇이름 표시 on 이면 봇 채팅 앞에 [별이봇]이 붙어요'],['!채팅왕','이번 방송 채팅 1위 발표 + 룰렛 찬스 (룰렛 켜짐) · !채팅순위 초기화'],['!목표 1000 생일 케이크','스푼 목표 게이지 시작 · 50%·100%에 채팅 알림 · !목표 끝'],['!추첨 2 10분','최근 10분 채팅한 청취자 중 2명 무작위 당첨 (기본: 30분 · 1명)'],['!휴방 12-10 / !휴방 내일','휴방일 등록 · !다음방송·!정규시간에 함께 안내 · !휴방 취소 12-10'],['!봇끄기 (!강퇴) / !봇켜기','봇을 잠시 끄거나 다시 켜기 (DJ만 가능)'],['!게임 off','게임 끄기는 DJ만 가능'],['!낚시 off','낚시 끄기는 DJ만 가능'],['!홀짝 off','홀짝 끄기는 DJ만 가능'],['!복권지급 닉네임 3','@닉네임 일부·ID·비공개 연결 이메일로 지급 · 여러 명 일치 시 더 구체적으로 입력 · 음수 회수'],['!복권지급 전체 3','등록된 모든 청취자에게 3장씩 지급 · 1~1,000장 · 수량 필수 · 회수는 불가'],['!계정연결 닉네임 @스푼아이디','스푼 프로필의 @아이디를 청취자와 한 번 연결 · 이후 !복권지급 @스푼아이디 3 으로 지급'],['!대결 청 / !대결 백','팀 대결 참가 · 참가 후 후원한 스푼이 팀 합계에 더해지고 목표 스푼(기본 100)을 먼저 모은 팀이 승리 · !대결 현황으로 확인'],['!대결 시작 5','DJ 전용 · 5분 청팀 vs 백팀 대결 시작 (!대결 시작 5 200처럼 목표 스푼 지정 가능) · !대결 종료 / !대결 취소 · !대결 개인 시작 5는 개인 순위 대결'],['!랭킹등록 월 45','DJ 전용 · 일라디·월라디·지난달 순위 입력 (!랭킹등록 일 12 · 지난달 85 · 초기화) · 초이스 등급은 월라디 순위로 자동 계산'],['!복권 초기화 @고유ID','지정 청취자의 복권을 0장으로 초기화 · EXP·PT 유지'],['!조용 on','조용 모드 켜기'],['!조용 off','조용 모드 끄기']]]
 ];
+// (위 명령어 배열 끝. 이 아래부터는 검색·저장 안 한 변경 표시·명령어 안내 화면 같은 일반 코드입니다.)
 // 검색창 HTML. key 별로 입력값을 filters 에 보관합니다.
+// data-filter 속성 값(fans/records/help)이 filters 의 키이며, 입력할 때마다 아래 'input' 이벤트 위임에서 filters 값을 갱신하고 applyFilter() 를 부릅니다.
+// #filter-count 는 'N / 전체건수' 를, #filter-empty 는 결과가 없을 때의 안내 문구(hidden 속성으로 숨김/표시)를 담는 자리입니다.
 function searchBox(key,label){return `<div class="search-toolbar"><label class="search-field">검색<input type="search" data-filter="${key}" value="${esc(filters[key])}" placeholder="${label}" aria-label="${label}"></label><span id="filter-count" class="small"></span></div><p id="filter-empty" class="empty" hidden>검색 결과가 없습니다. 다른 검색어를 입력하세요.</p>`;}
 // 검색어로 [data-search] 줄을 숨기고/보이고, 그룹 카드가 통째로 비면 카드도 숨깁니다. 'N / 전체' 건수 표시도 갱신합니다.
+// 동작 순서: (1) 검색어 q 를 앞뒤 공백 제거·소문자(한국어 로케일) 로 바꿈 (2) data-search 가 있는 모든 줄(rows)을 돌며 q 를 포함하지 않으면 hidden=true
+// (3) 보이는 줄이 하나도 없는 그룹(data-command-group)은 가장 가까운 .card 를 통째로 숨김 (4) 보이는 건수/전체 건수와 '결과 없음' 문구를 갱신. 검색창이 없는 화면이면 첫 줄에서 바로 return 합니다.
+// hidden 은 HTML 의 기본 속성으로, true 이면 화면에서 사라지지만 DOM 에는 남아 있어 검색어를 지우면 바로 다시 나타납니다.
 function applyFilter(){const input=$('[data-filter]');if(!input)return;const q=input.value.trim().toLocaleLowerCase('ko-KR');let count=0;const rows=[...document.querySelectorAll('[data-search]')];rows.forEach(row=>{row.hidden=!row.dataset.search.toLocaleLowerCase('ko-KR').includes(q);if(!row.hidden)count++;});document.querySelectorAll('[data-command-group]').forEach(group=>group.closest('.card').hidden=![...group.querySelectorAll('[data-search]')].some(row=>!row.hidden));$('#filter-count').textContent=`${count} / ${rows.length}건`;$('#filter-empty').hidden=!q||count>0;}
 // 저장 안 한 변경 표시(dirty)를 바꾸고 저장 바를 갱신합니다.
 function setDirty(value){dirty=value;updateDirty();}
@@ -742,18 +777,24 @@ const checkpoint=new PlaybackPosition({storage:()=>localStorage,room:()=>room?.i
 // YouTube 재생기 래퍼. 곡이 끝나면 playback.ended(), 오류면 playback.stop() 을 부릅니다.
 const youtube=new YouTubePlayer({checkpoint,onEnd:()=>void playback.ended(playback.song?.id),onError:message=>playback.stop(message),onStatus:message=>$('#playback-status').textContent=message});
 // 재생 진행 관리자(playback.mjs). 서버 대기열과 비교해 중복 '끝남' 이벤트를 막고, 서버에서 방이 바뀌면 onRoom 으로 받아 작성 중인 설정(draft)을 보존한 채 화면을 갱신합니다.
+// 옵션 설명: api=서버 호출 함수, mayPlay=지금 재생해도 되는가(탭이 숨겨져 있으면 false), load/pause=youtube 객체에 위임, onStatus=상태 문구 표시.
+// onRoom(next): 서버에서 새 방 상태가 오면 호출됩니다. 입력 중이던 설정(draft = dirty 일 때 collect() 결과)과 방 이름 입력값을 새 상태 위에 다시 덮어 쓴 뒤 render() 합니다. 그래서 곡 상태가 바뀌어도 DJ가 쓰던 설정이 사라지지 않습니다.
+// structuredClone(next) 는 객체를 깊게 복사합니다(복사본 savedRoom 을 고쳐도 room 이 바뀌지 않게 하려는 것).
 const playback=new Playback({api,mayPlay:()=>!document.hidden,load:(id,guard,songId)=>youtube.load(id,guard,songId),pause:()=>youtube.pause(),onStatus:message=>$('#playback-status').textContent=message,onRoom:next=>{
  const draftBase=savedRoom,draft=dirty?collect():null,draftName=$('[data-field="roomName"]')?.value;room=next;savedRoom=draft?draftBase:structuredClone(next);if(draft){room.settings=draft;room.settingsRevision=draftBase.settingsRevision;if(draftName!==undefined)room.name=draftName;}render();
 }});
 // '새 신청곡 자동 재생' 체크 상태(localStorage 에 기억).
 let requestAutoplay=true;try{requestAutoplay=localStorage.getItem('radiomate-request-autoplay')!=='off';}catch{}
+// 체크박스 변경 시 값을 localStorage 에 'on'/'off' 로 저장합니다(브라우저를 닫아도 유지. 저장소가 막혀도 try/catch 로 무시). 켜는 순간 일시정지를 풀고 대기 중인 새 신청곡을 바로 받습니다.
 $('#request-autoplay').checked=requestAutoplay;
 $('#request-autoplay').onchange=e=>{requestAutoplay=e.target.checked;try{localStorage.setItem('radiomate-request-autoplay',requestAutoplay?'on':'off');}catch{}if(requestAutoplay){playback.receivePaused=false;void playback.receive(room);}};
 // 재생 패널 버튼·옵션·타이머·가시성 이벤트: 화면을 벗어나거나 숨기면 재생을 멈춰 다른 앱 소리와 겹치지 않게 합니다.
 $('#playback-start').onclick=()=>void playback.start(room);
 $('#playback-pause').onclick=()=>playback.stop();
 $('#autoplay-enabled').onchange=e=>playback.auto=e.target.checked;
+// 5000ms(5초)마다 재생 중이고 탭이 보일 때만 현재 재생 위치를 저장합니다. 새로 고침해도 같은 곡의 이어 듣기 위치를 복원하기 위한 것입니다.
 setInterval(()=>{if(youtube.playing&&!document.hidden)youtube.savePosition();},5000);
+// visibilitychange: 탭을 숨기거나 다시 볼 때 발생(document.hidden 으로 확인). pagehide: 페이지를 떠날 때. pageshow(persisted): 뒤로 가기 캐시(bfcache)에서 복원될 때 — 이때는 JS 가 다시 시작되지 않으므로 직접 새로 고쳐야 합니다.
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&playback.running)playback.stop('다른 앱으로 전환해 재생을 멈췄습니다. 돌아온 뒤 재생 시작을 눌러 이어서 들으세요.');});
 addEventListener('pagehide',()=>playback.stop());
 addEventListener('pageshow',event=>{if(event.persisted&&session?.loggedIn)void refreshSharedRoom();});
@@ -779,14 +820,20 @@ void run(init);
 
 // Avoid rerendering while the DJ is editing or listening to a voice message.
 // 4초마다 /api/room 을 확인하는 자동 새로 고침. 같은 DJ 계정의 PC·모바일이 설정을 공유하므로 남이 바꾼 내용을 가져오되, 입력 중·저장 중이면 화면을 덮어쓰지 않고 충돌 경고(#settings-sync-alert)만 보입니다.
+// 처리 순서 요약: (1) 겹침 방지(refreshing)·로그인 확인 (2) 최신 방 상태(next) 받기 + 상태 표시 갱신 (3) 재생 동기화 (4) 입력 중인지 판단 (5) sharedSettingsAction 결과(conflict/defer/reload)에 따라
+// 경고 표시·보류·전체 화면 갱신 (6) 음성 수신함/팬 목록/신청곡 목록 중 '현재 보는 화면과 관련된 데이터가 실제로 달라졌을 때만' 다시 그림. 달라졌는지는 JSON.stringify 로 두 값을 글자로 바꿔 비교합니다(간단하지만 깊은 비교용).
+// 네트워크 오류는 catch{} 로 조용히 넘기고 다음 4초 주기에 다시 시도하며, finally 에서 refreshing 을 반드시 되돌려 놓습니다.
 let refreshing=false;
 async function refreshSharedRoom(){
+ // 이미 갱신 중이거나 로그인 전이면 중단(요청이 겹쳐 오래된 응답이 새 응답을 덮는 것을 방지).
  if(refreshing||!session?.loggedIn)return;
+ // version: 요청 시작 시점의 화면 이동 번호. 응답이 늦게 와서 그 사이 다른 화면으로 이동했다면(version!==navigationVersion) 결과를 버립니다.
  refreshing=true;const version=navigationVersion;try{
   const next=await api('/api/room');if($('#profile-sync-status'))$('#profile-sync-status').textContent=profileSyncText(next.profileSync);const syncInput=$('#bot-profile-form')?.elements.syncSpoon;if(syncInput&&!dirty&&!busy)syncInput.disabled=!next.profileSync?.enabled||next.profileSync?.busy===true;if($('#runtime-automation-status'))$('#runtime-automation-status').textContent=runtimeSummary(next);$('#connection').textContent=next.connection;
   await playback.syncControl(next);
   if(requestAutoplay)await playback.receive(next);
   if(version!==navigationVersion)return;
+  // editing: 입력칸에 커서가 있거나 음성메시지를 재생 중이면 true. 이때 화면을 다시 그리면 입력 중이던 글자·재생이 끊기므로 갱신을 미룹니다.
   const editing=['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName)||[...document.querySelectorAll('audio[data-voice-audio]')].some(a=>!a.paused);
   const action=sharedSettingsAction(room,next,{dirty,busy,editing});
   if($('#settings-sync-alert'))$('#settings-sync-alert').hidden=action!=='conflict';
@@ -802,6 +849,7 @@ async function refreshSharedRoom(){
   await playback.sync(next);
  }catch{}finally{refreshing=false;}
 }
+// 갱신을 일으키는 시점들: 4000ms(4초)마다, 탭이 다시 보일 때, 인터넷이 다시 연결됐을 때(online), 창이 포커스를 얻을 때(focus). 중복 호출은 refreshing 플래그가 막아 줍니다.
 setInterval(()=>void refreshSharedRoom(),4000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)void refreshSharedRoom();});
 addEventListener('online',()=>void refreshSharedRoom());

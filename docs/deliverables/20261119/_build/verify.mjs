@@ -1,14 +1,32 @@
 // 검수: 형식·쪽수·슬라이드·노트·요구사항 번호·유출 검사·해시 → 검수결과.json, README/자료안내 생성. 사용: node verify.mjs <OUT> <repo>
+//
+// [이 파일은 무엇인가요?]
+// 산출물 폴더(OUT)가 완성된 뒤 마지막에 돌리는 "검수 스크립트"입니다. README.md 의 "다시 만들기" 마지막 단계(verify.mjs <OUT> <repo>). 하는 일:
+//   ① OUT 안의 모든 파일(_build 제외)의 크기와 SHA-256 해시(파일 내용 지문)를 기록 ② .docx/.pptx 는 zip 으로 열어 문단·표·그림 수, 슬라이드 수, 발표자 노트 유무를 센다
+//   ③ 모든 텍스트·PDF 에서 "새어 나가면 안 되는 값"(서버 설정의 키/토큰 같은 비밀값, 로컬 경로, 이메일, 공용 주소, API 키 모양)이 들어 있는지 검사
+//   ④ 요구사항명세서에 FR01~FR47, NFR01~NFR12 가 빠짐없이 있는지 확인 ⑤ README.md · 00_자료안내.md · 검수결과.json 을 새로 씀(기존 내용을 덮어씀)
+// 인자: argv[2]=OUT(산출물 폴더), argv[3]=저장소 루트(여기의 deploy/*.env 에서 비밀값의 "이름과 값"을 읽어 검사에 씀 — 값 자체를 출력하거나 저장하지는 않고 "의심" 메시지에 이름만 적음), argv[4]=(선택) ui-check.json 이 있는 폴더.
+// 필요: jszip 패키지(이 폴더에 설치). 부작용: OUT 의 임시 파일(_pdf_*, _tmp_* 로 시작하는 최상위 파일)을 삭제하고 위 문서 3개를 씁니다.
 import JSZip from 'jszip';import {readFileSync,readdirSync,statSync,existsSync,writeFileSync,rmSync} from 'node:fs';import {join,resolve,relative,extname} from 'node:path';import {createHash} from 'node:crypto';
+// 먼저 OUT 최상위의 임시 파일(이름이 _pdf_ 또는 _tmp_ 로 시작)을 지웁니다(문서 생성 중 남은 중간 산출물).
 const OUT=resolve(process.argv[2]),ROOT=resolve(process.argv[3]);
 for(const f of readdirSync(OUT))if(/^_pdf_|^_tmp_/.test(f))rmSync(join(OUT,f),{force:true});
+// walk: 폴더를 재귀적으로 훑어 모든 파일 경로 목록을 만듭니다(_build 폴더는 건너뜀). files: 이전 검수 결과(검수결과.json)를 뺀 파일 목록을 정렬한 것, rel: OUT 기준 상대경로(슬래시 / 로 통일).
 const walk=d=>readdirSync(d).flatMap(n=>{const p=join(d,n);return n==='_build'?[]:statSync(p).isDirectory()?walk(p):[p];});
 const files=walk(OUT).filter(p=>!/검수결과\.json$/.test(p)).sort(),rel=p=>relative(OUT,p).replaceAll('\\','/');
+// secrets: 검사에 쓸 "비밀값 후보" 목록. deploy 폴더의 .env 파일(KEY=값 형식)에서 이름에 KEY/SECRET/TOKEN/PASSWORD/CLIENT_ID/SERVICE 가 들어가고 값이 8자 이상인 항목을 모읍니다
+// (true/false 나 http(s): 로 시작하는 값은 제외). 값은 원본·주소 디코딩본·주소 인코딩본 세 가지 모양으로 보관해, 문서 안에 어떤 모양으로든 들어 있으면 찾아냅니다.
 const secrets=[];for(const dir of [join(ROOT,'deploy')])for(const f of readdirSync(dir).filter(x=>x.endsWith('.env')))for(const line of readFileSync(join(dir,f),'utf8').split(/\r?\n/)){const m=/^\s*([A-Z0-9_]+)\s*=\s*(.+?)\s*$/.exec(line);if(!m)continue;const v=m[2].replace(/^["']|["']$/g,'');if(/(KEY|SECRET|TOKEN|PASSWORD|CLIENT_ID|SERVICE)/i.test(m[1])&&v.length>=8&&!/^(true|false|https?:)/i.test(v)){let d=v;try{d=decodeURIComponent(v);}catch{}secrets.push([m[1],[v,d,encodeURIComponent(v)]]);}}
+// bad: 반드시 고쳐야 하는 문제 목록, warn: 경고 목록, info: 검수결과.json 에 저장될 요약. date·codeBaseline 은 코드에 직접 적힌 기준일과 기준 코드(커밋 해시 앞부분)입니다.
 const bad=[],warn=[],info={date:'2026-11-19',codeBaseline:'7d9fe1b',pdfPages:{},docx:{},pptx:{},files:{}};
+// xt: Office XML(docx/pptx 안의 문서 XML)에서 글자만 뽑습니다. 문단 끝 태그를 줄바꿈으로 바꾸고 나머지 태그를 지운 뒤, XML 이스케이프(&amp; &lt; &gt;)를 원래 글자로 되돌립니다.
 const xt=x=>x.replace(/<\/a:p>|<\/w:p>/g,'\n').replace(/<[^>]+>/g,'').replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>');
+// forb: 산출물에 나오면 안 되는 패턴 목록 [정규식, 설명]: 공용 서버 주소, 이메일 주소, 개인 PC 의 로컬 경로, 임시 폴더 경로, API 키 모양(sk- 로 시작하는 긴 문자열). 걸리면 설명이 문제 목록에 들어갑니다.
 const forb=[[/chatgpt\.site/i,'공용 주소'],[/@basiclike\.kr/i,'이메일'],[/C:[\\/]+Users[\\/]+LMS/i,'로컬 경로'],[/AppData[\\/]+Local/i,'임시 경로'],[/sk-[A-Za-z0-9_-]{20,}/,'키 형식']];
+// scan(파일 이름, 텍스트): 위 비밀값 후보가 텍스트에 포함돼 있으면 "비밀값 의심 <이름>"(값은 적지 않음)을, forb 패턴에 걸리면 그 설명을 bad 에 추가합니다.
 const scan=(n,t)=>{for(const [k,vs] of secrets)for(const v of vs)if(v&&t.includes(v)){bad.push(`${n}: 비밀값 의심 ${k}`);break;}for(const [re,l] of forb)if(re.test(t))bad.push(`${n}: ${l}`);};
+// spec: 요구사항명세서(파일 이름에 '02_' 포함 docx)의 글자 전체. 아래에서 FR/NFR 번호 누락 검사에 씁니다.
+// 파일별 처리: 크기·SHA-256 기록 → docx(문단·표·그림 수, XML 글자 추출) / pptx(슬라이드 수, 발표자 노트가 15자 넘게 있는 슬라이드 수; 노트 없는 슬라이드가 있으면 경고) / pdf(쪽수는 "/Type /Page" 개수, 내용은 latin1 문자열로 검사) / md·json·txt·mmd·svg(텍스트 검사).
 let spec='';
 for(const p of files){const n=rel(p),buf=readFileSync(p),e=extname(p).toLowerCase();info.files[n]={bytes:buf.length,sha256:createHash('sha256').update(buf).digest('hex')};
  if(e==='.docx'||e==='.pptx'){const z=await JSZip.loadAsync(buf),parts=Object.keys(z.files);let t='';
@@ -17,11 +35,16 @@ for(const p of files){const n=rel(p),buf=readFileSync(p),e=extname(p).toLowerCas
   scan(n,t);}
  else if(e==='.pdf'){info.pdfPages[n]=(buf.toString('latin1').match(/\/Type\s*\/Page[^s]/g)||[]).length;scan(n,buf.toString('latin1'));}
  else if(['.md','.json','.txt','.mmd','.svg'].includes(e))scan(n,buf.toString('utf8'));}
+// 요구사항 번호 검사: 명세서 글에서 FRnn / NFRnn 을 모아 집합으로 만들고, FR01~FR47 과 NFR01~NFR12 중 하나라도 없으면 "누락" 문제로 기록합니다(개수 47·12 는 코드에 고정).
 const fr=new Set(spec.match(/\bFR\d{2}\b/g)||[]),nfr=new Set(spec.match(/\bNFR\d{2}\b/g)||[]);info.requirements={functional:fr.size,nonfunctional:nfr.size};
 for(let i=1;i<=47;i++)if(!fr.has('FR'+String(i).padStart(2,'0')))bad.push('FR 누락 '+i);for(let i=1;i<=12;i++)if(!nfr.has('NFR'+String(i).padStart(2,'0')))bad.push('NFR 누락 '+i);
+// 화면 캡처 수(화면캡처 폴더의 D/M/A + 두 자리 번호로 시작하는 png)와 순서도 수(순서도 폴더의 두 자리 번호로 시작하는 png)를 셉니다.
 info.screenshots=files.filter(p=>/화면캡처\/[DMA]\d\d_.*\.png$/.test(rel(p))).length;info.flowcharts=files.filter(p=>/^순서도\/\d\d_.*\.png$/.test(rel(p))).length;
+// (선택) 별도 UI 점검 결과 파일(ui-check.json)이 argv[4] 폴더에 있으면 읽어 요약을 info.uiCheck 에 넣습니다(오류 문구는 120자로 자름). 이 파일을 만드는 도구는 이 폴더에 없습니다.
 const uiP=join(process.argv[4]||'','ui-check.json');if(process.argv[4]&&existsSync(uiP)){const u=JSON.parse(readFileSync(uiP,'utf8'));info.uiCheck={checkedAt:u.checkedAt,pageChecks:u.pageChecks,titleMismatch:u.titleMismatch,horizontalOverflow:u.horizontalOverflow,brokenImages:u.brokenImages,errors:u.errors.map(e=>`${e.type} ${e.url||e.text||''}`.slice(0,120))};}
 info.problems=bad;info.warnings=warn;
+// 문제·경고 목록을 요약에 넣고, 아래에서 README.md · 00_자료안내.md 를 템플릿 리터럴(백틱 문자열)로 생성합니다. ${...} 자리에는 위에서 센 값(쪽수·슬라이드 수·FR 개수 등)이 들어가고
+// 그 밖의 문장(테스트 261개, 커밋 45개, 날짜 등)은 직접 적은 고정 문구입니다. pg(이름): 해당 PDF 쪽수(없으면 '?'), deck: 첫 pptx 의 정보.
 const pg=n=>info.pdfPages['PDF/'+n+'.pdf']??'?',deck=Object.values(info.pptx)[0]||{slides:'?'};
 writeFileSync(join(OUT,'README.md'),`# 라디오메이트 최종 산출물 (2026-11-19 판)
 

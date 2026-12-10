@@ -1,12 +1,27 @@
 // Mermaid → PNG/SVG. 사용: node diagrams.mjs <OUT>
+//
+// [이 파일은 무엇인가요?]
+// 문서·발표자료에 들어갈 "그림"을 만드는 스크립트입니다. Mermaid(글로 관계·흐름을 적으면 그림으로 그려 주는 도구) 코드를 헤드리스 Edge 로 그려 PNG/SVG 로 저장합니다.
+//   - E: ERD(DB 테이블 관계도) 2종 → <OUT>/ERD/   (13테이블 물리 구조, 날씨 4테이블)
+//   - F: 순서도(업무 흐름도) 6종 → <OUT>/순서도/  (날씨 명령, 날씨 자료 수집, 미세먼지·특보, 자동 안내, 운영 복구, AI·채팅방)
+//   각 그림마다 .png, .svg, mmd/<이름>.mmd(원본 Mermaid 코드)가 만들어집니다. 마지막에 이전 판(../20261118)의 ERD JSON 논리구조·순서도 그림을 복사해 옵니다.
+// 실행 순서상 위치: README.md 의 "다시 만들기"에서 capture.mjs 다음. 이전 판 폴더(OUT 의 형제 폴더 20261118)가 있어야 마지막 복사 단계가 성공합니다.
+// 주의: 그릴 때 브라우저가 인터넷에서 Mermaid 라이브러리(cdn.jsdelivr.net, 버전 11.4.1 고정)를 내려받으므로 인터넷이 필요하고, cdp.mjs 와 Edge 가 필요합니다. diag2.mjs 는 같은 방식으로 다른 그림 3종을 만듭니다.
 import {Browser,sleep} from './cdp.mjs';import {writeFileSync,mkdirSync,copyFileSync,readdirSync} from 'node:fs';import {tmpdir} from 'node:os';import {join,resolve} from 'node:path';import {pathToFileURL} from 'node:url';
+// OUT: 산출물 폴더(인자).
 const OUT=resolve(process.argv[2]);
+// page(code): Mermaid 코드를 담은 간단한 HTML 문서 문자열. 코드의 & 와 < 는 HTML 특수문자라 먼저 바꿔 넣고, 안의 <script type="module"> 이 CDN 에서 Mermaid 를 불러와 색·글꼴·간격을 설정한 뒤 그림으로 바꿉니다.
+// 결과는 window.__d 에 'ok' 또는 'err 메시지'로 남겨 render 가 확인합니다. (아래 문자열 안은 HTML/JS 라 주석을 넣지 않았습니다)
 const page=code=>`<!doctype html><meta charset="utf-8"><style>body{margin:0;background:#fff;font-family:'Malgun Gothic',sans-serif}#w{display:inline-block;padding:20px}</style><div id="w"><pre class="mermaid" id="m">${code.replace(/&/g,'&amp;').replace(/</g,'&lt;')}</pre></div><script type="module">import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11.4.1/dist/mermaid.esm.min.mjs';mermaid.initialize({startOnLoad:false,securityLevel:'loose',theme:'base',fontFamily:"'Malgun Gothic',sans-serif",themeVariables:{fontSize:'15px',primaryColor:'#FBE7F1',primaryBorderColor:'#C2417C',primaryTextColor:'#1F2937',lineColor:'#6B7280',secondaryColor:'#EAE4F8',tertiaryColor:'#FFF8FC'},flowchart:{htmlLabels:false,curve:'basis',nodeSpacing:30,rankSpacing:40,useMaxWidth:false},er:{useMaxWidth:false}});try{await mermaid.run({querySelector:'#m'});window.__d='ok'}catch(e){window.__d='err '+e.message}</script>`;
+// 브라우저를 포트 9344 로 실행합니다(diag2.mjs 는 9345 를 써서 두 스크립트가 서로 겹치지 않게 한 것으로 보임).
 const b=await Browser.launch({port:9344,width:1400,height:900});
+// render(이름, Mermaid 코드, 저장 폴더): ① 임시 HTML 을 만들어 열기 ② window.__d 가 채워질 때까지 0.2초 x 최대 100번(약 20초) 대기, 'ok' 가 아니면 FAIL 출력 후 종료
+// ③ 그림 영역(#w) 크기를 재서 창 크기를 맞추고(2배 해상도) PNG 캡처 ④ SVG 코드도 저장(독립 파일로 열리도록 xmlns 추가) ⑤ 원본 Mermaid 코드를 mmd 폴더에 저장.
 async function render(name,code,dir){const html=join(tmpdir(),'mm-'+name+'.html');writeFileSync(html,page(code));await b.viewport(1400,900,{scale:2});await b.go(pathToFileURL(html).href,300);let s;for(let i=0;i<100;i++){s=await b.eval('window.__d||""');if(s)break;await sleep(200);}
  if(s!=='ok'){console.log('FAIL',name,s);return;}const box=await b.eval(`(()=>{const r=document.querySelector('#w').getBoundingClientRect();return {w:Math.ceil(r.width),h:Math.ceil(r.height)}})()`);await b.viewport(Math.max(box.w,400),Math.max(box.h,300),{scale:2});await sleep(250);
  const {data}=await b.send('Page.captureScreenshot',{format:'png',clip:{x:0,y:0,width:box.w,height:box.h,scale:1},captureBeyondViewport:true});mkdirSync(join(OUT,dir,'mmd'),{recursive:true});writeFileSync(join(OUT,dir,name+'.png'),Buffer.from(data,'base64'));
  const svg=await b.eval(`document.querySelector('#w svg').outerHTML`);writeFileSync(join(OUT,dir,name+'.svg'),'<?xml version="1.0" encoding="UTF-8"?>\n'+svg.replace(/<svg /,'<svg xmlns="http://www.w3.org/2000/svg" '));writeFileSync(join(OUT,dir,'mmd',name+'.mmd'),code);console.log('ok',name,box.w+'x'+box.h);}
+// E: ERD 목록(이름 → Mermaid erDiagram 코드). 템플릿 리터럴 안이라 주석을 넣을 수 없습니다. 표기: PK 기본키, UK 유일키(중복 불가), 따옴표 안은 컬럼 설명. 관계선 기호는 아래 코드에서 확인하세요.
 const E={
 'ERD_물리구조_13테이블':`erDiagram
  rooms{TEXT id PK
@@ -120,6 +135,8 @@ const E={
  TEXT payload "응답 원문"}
  weather_location ||--o{ weather_alias : "별칭"
  weather_location ||--o{ weather_daily : "일별 기록(400일)"`};
+// F: 순서도 목록(이름 → Mermaid flowchart TD 코드; TD = 위에서 아래로). 파일 이름 앞 번호(10~15)는 문서의 순서도 번호입니다(1~9번은 이전 판 그림을 마지막에 복사해 옴).
+// Mermaid 문법 요약: A[네모] / A([둥근 모서리]) / A{마름모=분기} / A --> B 화살표 / A -- 글 --> B 라벨 있는 화살표.
 const F={
 '10_날씨_명령_처리':`flowchart TD
  A([채팅 '!날씨 서울 내일' 등]) --> B{명령 종류}
@@ -220,8 +237,11 @@ const F={
  K -- 통과 --> L[최근 100개 · 7일 보관]
  K -- 위반 --> M[거부 안내]
  L --> N[DJ 메시지 삭제 가능]`};
+// prev: 이전 판 산출물 폴더(OUT 의 상위 폴더 아래 20261118). 아래 try 블록에서 E·F 의 모든 그림을 그리고(오류가 나도 finally 에서 브라우저는 닫음),
+// 그 뒤 이전 판의 'ERD_JSON논리구조' PNG/SVG 와 순서도 폴더의 png/svg 를 이번 판 폴더로 복사합니다(이전 판 폴더·파일이 없으면 복사 단계에서 오류).
 const prev=resolve(OUT,'../20261118');
 try{for(const [n,c] of Object.entries(E))await render(n,c,'ERD');for(const [n,c] of Object.entries(F))await render(n,c,'순서도');}finally{await b.close();}
 mkdirSync(join(OUT,'ERD'),{recursive:true});copyFileSync(join(prev,'ERD_JSON논리구조.png'),join(OUT,'ERD','ERD_JSON논리구조.png'));copyFileSync(join(prev,'ERD_JSON논리구조.svg'),join(OUT,'ERD','ERD_JSON논리구조.svg'));
 for(const f of readdirSync(join(prev,'순서도')))if(/\.(png|svg)$/.test(f))copyFileSync(join(prev,'순서도',f),join(OUT,'순서도',f));
+// 마지막으로 순서도 폴더에 들어 있는 파일 이름 목록을 한 줄로 출력합니다(결과 확인용).
 console.log(readdirSync(join(OUT,'순서도')).join(' '));

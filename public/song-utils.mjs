@@ -4,12 +4,17 @@
 // 보안 규칙: https 만 허용, 사용자명·비밀번호·포트가 있는 주소는 거부(위장 주소 방지). 허용 형태: youtu.be/<id>, youtube.com/watch?v=<id>, /shorts|/live|/embed/<id>. id 는 영문·숫자·_- 11자만 통과합니다.
 export function youtubeId(value){
   try{
+    // new URL(문자열) 은 주소를 protocol/hostname/pathname 등으로 나눠 줍니다. 주소 형식이 아니면 예외를 던지므로 try/catch 로 감싸 null 을 돌려줍니다.
     const u=new URL(value);if(u.protocol!=='https:'||u.username||u.password||u.port)return null;
+    // parts: 경로를 '/' 로 쪼개고 빈 조각(filter(Boolean))을 뺀 배열. 예) '/shorts/abc' -> ['shorts','abc']
     const host=u.hostname.toLowerCase(),parts=u.pathname.split('/').filter(Boolean);
     let id;
+    // 짧은 주소 youtu.be/<id>: 경로 조각이 정확히 1개일 때만 id 로 인정합니다.
     if(host==='youtu.be')id=parts.length===1?parts[0]:null;
     else if(['youtube.com','www.youtube.com','m.youtube.com','music.youtube.com','www.youtube-nocookie.com'].includes(host))
+      // /watch?v=<id> 는 쿼리의 v 값을, /shorts|/live|/embed/<id> 는 경로의 두 번째 조각을 id 후보로 씁니다(삼항 연산자 중첩).
       id=u.pathname==='/watch'?u.searchParams.get('v'):['shorts','live','embed'].includes(parts[0])&&parts.length===2?parts[1]:null;
+    // 정규식: 영문 대소문자·숫자·_·- 가 정확히 11자(^~$)여야 통과. id 가 null 이면 ''(빈 문자열)로 검사해 실패시킵니다.
     return /^[A-Za-z0-9_-]{11}$/.test(id||'')?id:null;
   }catch{return null;}
 }
@@ -37,6 +42,7 @@ const LINK_HELP='YouTube·멜론·스포티파이·애플뮤직·지니·벅스'
 // 반환: 링크가 없으면 {title:입력 전체, videoId:null}(제목으로 나중에 YouTube 검색). 링크가 YouTube 면 링크를 뺀 나머지가 제목(없으면 'YouTube · id').
 // 멜론 등 다른 서비스 링크는 재생용 id 를 알 수 없어 '제목으로 신청하라'는 오류를 던집니다. 오류 문구는 그대로 채팅/화면에 표시됩니다.
 export function parseSongRequest(text){
+  // 정규식 /https?:\/\/\S+/g : 'http' 또는 'https' + '://' + 공백이 아닌 글자 연속(\S+) 을 전부(g) 찾습니다. 하나도 없으면 match 가 null 이라 ||[] 로 빈 배열로 바꿉니다.
   const urls=text.match(/https?:\/\/\S+/g)||[];
   if(!urls.length)return {title:text,videoId:null};
   if(urls.length!==1)throw Error('음악 링크는 한 곡에 하나만 입력하세요.');
@@ -60,10 +66,13 @@ export const keepName=value=>String(value).trim().normalize('NFC');
 // 킵 만료 문구: 이번 달 마지막 날 23:59:59(한국 시간).
 // ms 는 UTC 기준 밀리초(기본 현재). 한국 시간은 UTC+9 이므로 9시간을 더한 뒤 UTC getter 로 연/월을 읽고, Date.UTC(year,month,0) 로 그 달의 마지막 날짜를 구합니다.
 export function keepExpiryLabel(ms=Date.now()){
+  // 9*3600000 = 9시간(ms). 3600000ms = 1시간. Date.UTC(year,month,0) 에서 day 0 은 '전달의 마지막 날'을 뜻하므로, month 가 1~12 이면 그 달의 마지막 날이 됩니다.
+  // padStart(2,'0') 는 한 자리 숫자 앞에 0 을 채웁니다(3 -> '03').
   const date=new Date(ms+9*3600000),year=date.getUTCFullYear(),month=date.getUTCMonth()+1;
   const day=new Date(Date.UTC(year,month,0)).getUTCDate();
   return `${year}-${String(month).padStart(2,'0')}-${String(day).padStart(2,'0')} 23:59:59 (한국 시간)`;
 }
 // 킵 목록을 곡 이름별 {name,count} 로 묶습니다.
 // 같은 이름(정규화 후)의 킵을 합쳐 개수를 셉니다. 입력 순서(처음 등장한 순)를 유지합니다.
+// (Map 은 '이름 -> 개수' 사전입니다. [...counts] 는 [이름,개수] 쌍의 배열로 펼치고, map 으로 {name,count} 객체로 바꿉니다.)
 export function groupKeeps(keeps=[]){const counts=new Map();for(const raw of keeps){const name=keepName(raw);counts.set(name,(counts.get(name)||0)+1);}return [...counts].map(([name,count])=>({name,count}));}

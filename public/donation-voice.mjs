@@ -17,6 +17,8 @@ export class DonationVoicePlayer {
   //       cursor=서버에서 마지막으로 받은 위치, room=방 식별자, timer=다음 조회 타이머, playing=재생 루프 실행 중 플래그,
   //       finishSpeech=진행 중인 낭독을 강제로 끝내는 함수, releaseGesture=잠금 해제용 이벤트 리스너 제거 함수.
   constructor({read, onStop, onError, onUnlock}) {
+    // 받은 콜백을 객체에 저장해 두었다가 필요할 때 부릅니다(의존성 주입: 이 클래스는 서버·화면을 직접 알지 못합니다. 그래서 테스트하기도 쉽습니다).
+    // audio/cursor/room/timer/playing 등은 start() 가 실행될 때 채워지므로 여기서는 queue 와 locked 만 초기화합니다.
     this.read = read;
     this.onStop = onStop;
     this.onError = onError;
@@ -26,6 +28,7 @@ export class DonationVoicePlayer {
   }
 
   // 켜져 있는지 여부: AudioContext 가 만들어져 있으면 true (stop() 에서 null 로 돌아갑니다).
+  // `get` 은 getter: player.enabled 처럼 괄호 없이 속성처럼 읽습니다. `!!` 는 값을 true/false 로 바꾸는 관용구입니다.
   get enabled() { return !!this.audio; }
 
   // auto=true: 화면을 열자마자 자동으로 켭니다. 브라우저는 사용자가 화면을 한 번 누르기 전에는 소리를 막으므로,
@@ -33,6 +36,8 @@ export class DonationVoicePlayer {
   // 동작: 지원 여부 검사 -> AudioContext 생성 -> 서버에서 현재 cursor 만 확보(과거 후원은 읽지 않음) -> 알림음/잠금대기 -> 주기 조회 시작.
   // 실패하면 stop() 으로 정리한 뒤 오류를 호출자에게 다시 던집니다. 이미 켜져 있으면 아무 것도 하지 않습니다.
   async start(room, {auto = false} = {}) {
+    // globalThis 는 브라우저에서는 window 와 같은 전역 객체입니다. 구형 Safari 는 이름이 webkitAudioContext 라 둘 다 확인합니다.
+    // 필요한 기능(소리 생성, 음성 합성, 발화 객체) 중 하나라도 없으면 지원하지 않는 브라우저로 보고 오류를 던집니다.
     const AudioContext = globalThis.AudioContext || globalThis.webkitAudioContext;
     if (!AudioContext || !globalThis.speechSynthesis || !globalThis.SpeechSynthesisUtterance) {
       throw Error('이 브라우저에서는 후원 채팅 낭독을 지원하지 않습니다.');
@@ -45,7 +50,10 @@ export class DonationVoicePlayer {
       // 클릭에서 바로 오디오를 재개해야 브라우저 자동재생 제한을 통과합니다.
       const resumed = audio.resume();
       // audio.resume() 과 첫 서버 조회를 동시에 기다립니다. auto 모드에서는 잠금 때문에 resume 이 끝나지 않을 수 있어 기다리지 않습니다.
+      // 구조 분해 `[, {cursor}]`: Promise.all 결과 배열의 첫 값은 버리고(쉼표만 둠), 둘째 값 객체에서 cursor 만 꺼냅니다.
+      // this.read(null, room) 의 첫 인자 null 은 "이전 위치 없음" 이라는 뜻이라 서버가 현재 위치만 알려 줍니다.
       const [, {cursor}] = await Promise.all([auto ? null : resumed, this.read(null, room)]);
+      // auto 모드에서는 resume 결과를 기다리지 않으므로, 나중에 실패해도 '처리되지 않은 Promise 오류'가 뜨지 않게 빈 catch 를 붙여 둡니다.
       if (auto) void Promise.resolve(resumed).catch(() => {});
       // await 중에 사용자가 끄기(stop)를 눌렀다면 여기서 조용히 종료합니다.
       if (this.audio !== audio) return;
@@ -65,6 +73,7 @@ export class DonationVoicePlayer {
   waitForGesture(audio) {
     this.locked = true;
     const target = globalThis;
+    // 사용자 동작으로 인정되는 이벤트: 마우스/펜/터치 누름(pointerdown), 키 입력(keydown), 터치 시작(touchstart).
     const events = ['pointerdown', 'keydown', 'touchstart'];
     // resume() 이 성공했는데도 상태가 suspended 이면 아직 풀리지 않은 것이므로 다음 동작을 계속 기다립니다.
     const unlock = () => {
@@ -77,6 +86,7 @@ export class DonationVoicePlayer {
         this.onUnlock?.();
       }).catch(() => {});
     };
+    // 리스너 제거 함수. removeEventListener 는 등록 때와 '같은 함수·같은 capture 값(true)'을 줘야 제거되므로 unlock 을 변수로 보관합니다.
     this.releaseGesture = () => {
       for (const name of events) target.removeEventListener?.(name, unlock, true);
       this.releaseGesture = null;
@@ -132,6 +142,9 @@ export class DonationVoicePlayer {
   // 알림음: 660Hz -> 880Hz 두 음을 0.11초 간격으로 울립니다(각 0.15초, 볼륨 최대 0.16). 지수 램프는 0 을 받을 수 없어 0.001 을 바닥값으로 씁니다.
   // 재생이 끝난 노드는 onended 에서 연결을 끊어 메모리를 정리합니다.
   tone(audio) {
+    // Web Audio 구조: 발진기(Oscillator, 일정 주파수의 소리 생성) -> 게인(Gain, 볼륨 조절) -> destination(스피커) 로 연결합니다.
+    // currentTime 은 오디오 컨텍스트 기준 시간(초)이며 모든 예약 시각은 초 단위입니다.
+    // 볼륨 곡선: 0.001 에서 0.018초 만에 0.16 까지 빠르게 올라가고(어택), 0.15초 지점까지 다시 0.001 로 줄어듭니다(클릭 잡음 방지).
     const start = audio.currentTime;
     for (const [frequency, offset] of [[660, 0], [880, 0.11]]) {
       const oscillator = audio.createOscillator();
@@ -155,6 +168,8 @@ export class DonationVoicePlayer {
     const speech = globalThis.speechSynthesis;
     const utterance = new SpeechSynthesisUtterance(text);
     utterance.lang = 'ko-KR';
+    // 정규식 /^ko(?:-|$)/i : 대소문자 무시(i)하고 'ko' 로 시작하며 바로 뒤가 '-'(ko-KR 등)이거나 문자열 끝(ko)인 언어 코드만 통과시킵니다. 'kok' 같은 다른 언어는 걸러집니다.
+    // 참고: getVoices() 는 브라우저에 따라 처음엔 빈 배열일 수 있어, 그 경우 음성 지정 없이 lang 만으로 읽습니다.
     const voice = speech.getVoices().find(item => item.localService && /^ko(?:-|$)/i.test(item.lang));
     if (voice) utterance.voice = voice;
     return new Promise(resolve => {
@@ -168,6 +183,7 @@ export class DonationVoicePlayer {
         finish();
         speech.cancel();
         this.onError('낭독 응답 시간이 초과되었습니다.');
+      // 30_000 의 밑줄은 숫자 구분 기호일 뿐 값은 30000ms(30초)입니다.
       }, 30_000);
       this.finishSpeech = finish;
       utterance.onend = finish;
