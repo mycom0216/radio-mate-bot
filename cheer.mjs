@@ -9,6 +9,7 @@
 // 분위기 띄우기: !칭찬 [이름] 은 봇이 칭찬 한마디를, !아재개그 는 넌센스 문제를 냅니다.
 // (!아재개그 정답 으로 방금 문제의 답을 봅니다.) 최근에 쓴 문구는 피합니다.
 // 칭찬 문구. {n} 은 core 가 실제 이름으로 바꿔 넣습니다.
+// 항목을 추가/삭제할 때 주의: r.complimentRecent 에는 이 배열의 '인덱스'가 저장되고 최근 10개를 제외하므로, 목록은 항상 11개 이상이어야 후보가 남습니다.
 export const COMPLIMENTS=[
   '{n}님 채팅만 봐도 기분이 좋아져요 ☺️',
   '{n}님은 이 방의 비타민이에요 🍊',
@@ -32,6 +33,7 @@ export const COMPLIMENTS=[
   '{n}님, 오늘도 멋짐 한도 초과입니다 😎',
 ];
 // 아재개그 [문제, 정답].
+// 항목 추가/삭제 시 r.jokeRecent(최근 15개)·r.lastJoke.index 가 가리키는 번호가 달라질 수 있습니다. 목록은 16개 이상 유지하세요. 정답 문자열은 !아재개그 정답 응답에 그대로 쓰입니다.
 export const JOKES=[
   ['세상에서 가장 가난한 왕은?','최저임금'],
   ['왕이 넘어지면?','킹콩'],
@@ -56,32 +58,43 @@ export const JOKES=[
 ];
 // 목록에서 "최근 keep개를 제외한" 인덱스를 무작위로 고르고 r[key] 에 기록. 모두 최근에 쓴 경우(후보 없음)에만 전체에서 고릅니다.
 // int(a,b)는 엔진 난수 함수(양끝 포함).
+// pick(list,key,r,int,keep): 최근 keep개를 뺀 후보에서 무작위로 인덱스를 고르고, 고른 인덱스를 r[key] 맨 뒤에 기록(최근 keep개만 유지). 방 상태 r을 직접 변경합니다.
 const pick=(list,key,r,int,keep)=>{
+  // 저장값이 없거나 배열이 아니면 빈 목록으로 시작.
   const recent=Array.isArray(r[key])?r[key]:[];
   const pool=list.map((_,i)=>i).filter(i=>!recent.includes(i));
+  // 후보가 있으면 후보에서, 없으면 전체에서 선택(안전장치).
   const index=pool.length?pool[int(0,pool.length-1)]:int(0,list.length-1);
   r[key]=[...recent,index].slice(-keep);
   return index;
 };
 
 // 반환 {name, text}. name 은 정리된 대상 이름(비어 있으면 core 가 보낸 사람 닉네임으로 대체). 20자 초과/줄바꿈 포함 이름은 Error.
+// target은 !칭찬 뒤에 오는 이름(없으면 빈 문자열). 앞의 @ 한 개는 제거합니다. 오류는 Error 로 던지며 core.mjs가 사용자 안내 문구로 보여 줍니다.
 export function compliment(r,target,int){
+  // 이름 정리: 문자열 변환 -> 앞뒤 공백 제거 -> 맨 앞 @ 제거.
   const name=String(target||'').trim().replace(/^@/u,'');
+  // 20자 초과(이모지 등은 글자 단위로 셈) 또는 줄바꿈이 있으면 거절: 채팅창 도배/명령 주입 방지.
   if([...name].length>20||/[\r\n]/u.test(name))throw Error('이름은 20자 이내로 적어 주세요. 예: !칭찬 별님');
   return {name,text:COMPLIMENTS[pick(COMPLIMENTS,'complimentRecent',r,int,10)]};
 }
 
 // arg 없음 -> 새 문제(lastJoke 저장). arg 가 "정답"/"답" -> 방금 문제의 답 공개(없으면 Error). 그 외 인자는 사용법 Error.
+// now는 문제를 낸 시각으로 r.lastJoke.at 에 기록됩니다(이 파일에서는 값을 다시 읽지 않음).
 export function joke(r,arg,int,now){
+  // 인자 정리(공백 제거). '정답' 또는 '답' 이면 정답 공개 모드.
   const word=String(arg||'').trim();
   if(word==='정답'||word==='답'){
+    // 방금 낸 문제가 없거나(lastJoke 없음), 저장된 번호가 목록에 없으면(목록이 바뀐 경우) 같은 안내 오류를 냅니다.
     const last=r.lastJoke;
     if(!last)throw Error('아직 낸 문제가 없어요. !아재개그 로 문제를 받아 보세요.');
     const [q,a]=JOKES[last.index]||[];
     if(!q)throw Error('아직 낸 문제가 없어요. !아재개그 로 문제를 받아 보세요.');
     return `😆 정답: ${a} (문제: ${q})`;
   }
+  // 그 밖의 인자는 사용법 안내 오류.
   if(word)throw Error('사용법: !아재개그 · 방금 문제의 답은 !아재개그 정답');
+  // 새 문제 선택 후 lastJoke 에 저장해 이후 '정답' 요청에 답할 수 있게 합니다.
   const index=pick(JOKES,'jokeRecent',r,int,15);
   r.lastJoke={index,at:now};
   return `🤣 아재개그! ${JOKES[index][0]} · 정답은 !아재개그 정답`;

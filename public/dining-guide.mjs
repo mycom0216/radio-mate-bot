@@ -22,13 +22,17 @@ export const diningRegions = [
  ['제주','제주시|서귀포|애월|한림|성산|표선|중문|구좌'],
 ].map(([name,areas])=>({name,areas:areas.split('|')}));
 // 검색 필터용 음식 종류 / 카페 종류.
+// 각 항목은 검색어로 그대로 쓰이므로 서버의 검색 로직과 동일한 문자열이어야 합니다(오타 주의). 항목을 추가하면 dining-ui 의 선택 목록에 자동 반영됩니다.
 export const foodTypes=['한식','국밥','백반','고기','해산물','중식','일식','양식','분식','면요리','돈까스','초밥','치킨','피자','샤브샤브','전골','채식','브런치','베이커리','디저트'];
 export const cafeTypes=['커피','디저트','베이커리','브런치','전통찻집'];
+// 전체 세부 지역 수(안내 문구에 'N개 지역'으로 표시).
 export const diningAreaCount=diningRegions.reduce((n,x)=>n+x.areas.length,0);
+// 음식 여행 아이디어의 출처 링크(정부 보도자료). 화면에서 '참고' 링크로 표시됩니다.
 export const foodTourSource='https://www.korea.kr/news/policyNewsView.do?newsId=148931301';
 // Region-food examples explicitly named in the Ministry of Culture's 2024-07-10 release.
 export const foodTourIdeas=[{region:'부산',food:'돼지국밥'},{region:'경기 수원',food:'왕갈비'},{region:'경남 통영',food:'굴'},{region:'충남 홍성',food:'새조개'}];
 // 채팅 명령 !맛집 전국 [쪽] 의 답장 문구를 만듭니다(4개 시·도씩 쪽수로 나눠 보여 줌). 잘못된 쪽이면 사용법을 알려 줍니다.
+// page 는 1부터 시작하는 정수여야 하며(문자열이면 호출 쪽에서 숫자로 바꿔 넘길 것), 범위를 벗어나면 사용법 문구를 돌려줍니다. 마지막 쪽 다음은 1쪽으로 돌아갑니다(page%pages+1). 문구 안의 줄바꿈은 채팅 한 메시지 안의 여러 줄입니다.
 export function diningGuideReply(page=1){
  const pages=Math.ceil(diningRegions.length/4);
  if(!Number.isInteger(page)||page<1||page>pages)return `전국 맛집 안내는 1~${pages}쪽이에요. 예: !맛집 전국 2`;

@@ -7,6 +7,8 @@
 // 밸런스 게임: DJ가 !밸런스 를 치면 둘 중 하나를 고르는 질문으로 투표(!투표 1 / !투표 2)를 엽니다.
 // 최근에 낸 질문은 피하고, 결과·종료는 기존 !투표 결과 / !투표 종료 를 그대로 씁니다.
 // 밸런스 질문 [선택지 1, 선택지 2]. 문구를 늘리려면 여기에 항목만 추가하면 됩니다(20개 제외 규칙이 있으므로 21개 이상 유지).
+// 주의: r.balanceRecent 에는 이 배열의 '인덱스 번호'가 저장됩니다. 항목을 중간에 삭제하거나 순서를 바꾸면 저장된 최근 목록이 다른 질문을 가리키게 됩니다(큰 문제는 아니지만 새 항목은 가능하면 맨 끝에 추가하세요).
+// 각 항목 형식: [선택지 1(!투표 1), 선택지 2(!투표 2)]. 투표 선택지로 그대로 쓰이므로 짧은 문구를 유지하세요.
 export const BALANCE_QUESTIONS=[
  ['평생 여름','평생 겨울'],
  ['짜장면','짬뽕'],
@@ -50,14 +52,20 @@ export const BALANCE_QUESTIONS=[
  ['조용한 카페','활기찬 카페'],
 ];
 // 투표 진행 시간(분).
+// core.mjs가 투표를 만들 때 쓰는 진행 시간(단위: 분).
 export const BALANCE_MINUTES=10;
 
 // 최근 20개를 제외하고 무작위 선택. 후보가 모자라면 전체에서 선택. 반환 [선택지1, 선택지2].
 // 최근 20개를 피해서 질문 하나를 고릅니다. int(min,max)는 엔진의 난수 함수입니다.
+// 반환값은 BALANCE_QUESTIONS 안의 배열 그대로(복사본 아님)이므로 호출한 쪽에서 수정하면 안 됩니다. r.balanceRecent를 이 함수가 직접 갱신(변경)합니다.
 export function pickBalance(r,int){
+  // 저장된 값이 배열이 아니면(없음/손상) 빈 목록으로 시작합니다.
   const recent=Array.isArray(r.balanceRecent)?r.balanceRecent:[];
+  // pool: 최근에 쓰지 않은 질문 인덱스 후보.
   const pool=BALANCE_QUESTIONS.map((_,i)=>i).filter(i=>!recent.includes(i));
+  // 후보가 있으면 후보 중에서, 모두 최근에 쓴 경우(후보 0개)에만 전체에서 무작위 선택합니다. int(a,b)는 양끝 포함 난수.
   const index=pool.length?pool[int(0,pool.length-1)]:int(0,BALANCE_QUESTIONS.length-1);
+  // 방금 고른 인덱스를 기록하고 최근 20개만 유지합니다(질문이 20개 이하가 되면 후보가 항상 비는 문제가 생기니 질문 수는 21개 이상으로 유지).
   r.balanceRecent=[...recent,index].slice(-20);
   return BALANCE_QUESTIONS[index];
 }
