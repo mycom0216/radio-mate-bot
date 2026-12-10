@@ -60,7 +60,7 @@ import {rewardListening} from './listening.mjs';
 import {recordLiveSlot,autoRegularSchedule,nextRegularBroadcast,untilText} from './regular-schedule.mjs';
 import {pickBalance,BALANCE_MINUTES} from './balance.mjs';
 import {pickManitto,manittoText,relayActive,relayStart,relayAdd,relayText,relayFinish,emojiActive,emojiStart,emojiQuestionText,emojiHint,emojiGuess,emojiGiveUp} from './fun-pack.mjs';
-// 가벼운 재미 명령 묶음(fun-pack ~ fun-pack8, fun-catalog): 저장 상태가 거의 없고 문구만 만들어 돌려주는 모듈들
+// 가벼운 재미 명령 묶음(fun-pack ~ fun-pack9, fun-catalog): 저장 상태가 거의 없고 문구만 만들어 돌려주는 모듈들
 import {poemText,colorText,conchText} from './fun-pack2.mjs';
 import {horoscopeText,animalText,proverbText} from './fun-pack3.mjs';
 import {mbtiText,idiomText,englishText} from './fun-pack4.mjs';
@@ -68,6 +68,8 @@ import {bloodText,wordText,lineText} from './fun-pack5.mjs';
 import {titleText,challengeText,placeText} from './fun-pack6.mjs';
 import {workoutText,snackText,moodText} from './fun-pack7.mjs';
 import {genreText,hobbyText,dreamText} from './fun-pack8.mjs';
+// 이름 풀이 · 하루 점수 · 오늘의 색 조합 (이름/날짜로 정해지는 한 줄 문구를 만드는 순수 함수들)
+import {nameText,dayScoreText,colorSetText} from './fun-pack9.mjs';
 import {FUN_CATALOG,CATALOG_COMMANDS,catalogText} from './fun-catalog.mjs';
 // 칭찬·아재개그 / 끝말잇기 / 도배 방지(SpamGuard) / 초성 퀴즈 / 귀여운 말투 단계 / 스푼 목표 / 봇 이름 / 봇 수다 단계 / 채팅왕 / 먹튀 감지 / 추첨
 import {compliment,joke} from './cheer.mjs';
@@ -380,7 +382,7 @@ const n=x=>Number(x).toLocaleString('ko-KR');
 // 느낌표 뒤 첫 낱말이 이 목록에 있으면 진짜 명령어입니다. "!간호사"처럼 정답만 입력한 말과 구분하는 데 쓰며, 겹치면 명령어가 우선입니다.
 const KNOWN_COMMANDS=['봇상태','봇수다','봇이름','채팅순위','채팅랭킹','채팅왕','내채팅','칭찬','아재개그','끝말잇기','잇기','목표','추첨','뭐먹지','메뉴추천','밸런스','밸런스게임','사연','익명사연','타이머','휴방','방문','생일','다음방송','정규시간','채팅방','전국날씨','날씨','맛집','카페','채팅','대화','내정보','출석','낚시','홀','짝','홀짝','복권','랭킹','랭킹조회','애청랭킹','경험치랭킹','애청지수','애청온도','온도','라디오메이트','봇호출','랭크','랭크조회','랭킹등록','랭크등록','초이스','초이스조회','초이스안내','초이스등급','초이스기준','방송기록','신청곡','신청취소','신청곡취소','신청곡목록','현재곡','다음곡','이전곡','재생','멈춤','삭제','도감','아이템','가방','버프','킵','룰렛','가위바위보','묵찌빠','주사위','숫자맞히기','퀴즈','정답','보이스카드','운세','방송시간','출석랭킹','내순번','순번','투표','방송요약','스푼','도움말','공지','낚시정보'];
 // 여러 낱말로 된 명령도 퀴즈 정답보다 먼저 인식합니다.
-KNOWN_COMMANDS.push('메뉴판','전체','전체애청지수','실드','쉴드','선물','명령어','말투','말투학습','말투좋아','말투별로','말투목록','말투삭제','말투초기화','후원순위','내후원','주제','디데이','골라줘','동전','응원','신청접수','규칙','소개','링크','출석현황','로또','랜덤','건배','굿나잇','잘자','명언','인기곡','신청왕','하이파이브','축하','궁합','기분','추천곡','럭키','타로','몇시','날짜','새해','별명','위로','연애운','금전운','건강운','박수','커피','봇점검','도배방지','초성','초성순위','끝말순위','언제','마무리','귀염','초성등록','초성삭제','초성목록','지난방송','도배기록','도배해제','마니또','릴레이','이모지퀴즈','삼행시','오늘의컬러','소라고둥','별자리','닮은동물','오늘의속담','mbti','MBTI','엠비티아이','사자성어','영어한마디','혈액형','우리말','감성한줄','오늘의칭호','오늘의도전','행운의장소','오늘의운동','오늘의간식','오늘의노래분위기','오늘의영화','오늘의취미','꿈풀이',...CATALOG_COMMANDS);
+KNOWN_COMMANDS.push('메뉴판','전체','전체애청지수','실드','쉴드','선물','명령어','말투','말투학습','말투좋아','말투별로','말투목록','말투삭제','말투초기화','후원순위','내후원','주제','디데이','골라줘','동전','응원','신청접수','규칙','소개','링크','출석현황','로또','랜덤','건배','굿나잇','잘자','명언','인기곡','신청왕','하이파이브','축하','궁합','기분','추천곡','럭키','타로','몇시','날짜','새해','별명','위로','연애운','금전운','건강운','박수','커피','봇점검','도배방지','초성','초성순위','끝말순위','언제','마무리','귀염','초성등록','초성삭제','초성목록','지난방송','도배기록','도배해제','마니또','릴레이','이모지퀴즈','삼행시','오늘의컬러','소라고둥','별자리','닮은동물','오늘의속담','mbti','MBTI','엠비티아이','사자성어','영어한마디','혈액형','우리말','감성한줄','오늘의칭호','오늘의도전','행운의장소','오늘의운동','오늘의간식','오늘의노래분위기','오늘의영화','오늘의취미','꿈풀이','이름풀이','하루점수','오늘의색조합',...CATALOG_COMMANDS);
 // DJ 상태(자리비움·화장실 등)입니다. DJ가 '!화장실'처럼 바로가기로 정하고, 청취자가 같은 말을 입력하면 지금 상태를 알려 줍니다.
 KNOWN_COMMANDS.push('상태','디제이상태','복귀',...Object.keys(DJ_STATUS_PRESETS));
 // 쉬운 도움말: !시작/!처음(3단계 안내), !DJ도움말(DJ 필수 명령)
@@ -1560,6 +1562,14 @@ ${top===0?'참여한 사람이 없어요.':winners.length>1?`동점: ${winners.m
     if(cmd==='오늘의영화')return answer(genreText(arg||u?.name||e.user?.nickname||'청취자',dates(now).day));
     if(cmd==='오늘의취미')return answer(hobbyText(dates(now).day));
     if(cmd==='꿈풀이')return answer(dreamText(arg,e.user.id,dates(now).day));
+    // ── 가볍게 즐기기 8종 (fun-pack9.mjs) ── 이름 풀이 · 하루 점수 · 오늘의 색 조합. 저장 상태 없음, 누구나 사용.
+    // 공통 규칙: 이름(arg)을 쓰면 그 이름으로, 안 쓰면 명령을 친 사람 이름(프로필 이름 → 채팅 닉네임 → '청취자' 순)으로 계산해요.
+    // !이름풀이 [이름] : 이름만으로 정해지는 성격 한마디(날짜 무관, 같은 이름은 항상 같은 풀이)
+    if(cmd==='이름풀이')return answer(nameText(arg||u?.name||e.user?.nickname||'청취자'));
+    // !하루점수 [이름] : 이름+날짜(dates(now).day)로 정해지는 60~100점. 하루가 바뀌면 점수도 새로 정해져요.
+    if(cmd==='하루점수')return answer(dayScoreText(arg||u?.name||e.user?.nickname||'청취자',dates(now).day));
+    // !오늘의색조합 : 날짜만으로 정해져서 방 전체가 같은 색 조합과 코디 팁을 봐요.
+    if(cmd==='오늘의색조합')return answer(colorSetText(dates(now).day));
     // ── 가볍게 즐기기 카탈로그 (fun-catalog.mjs) ── 표(데이터)로 정의한 100개 이상의 가벼운 놀이 명령. 저장 상태 없음, 누구나 사용.
     // 항목의 scope 에 따라 날짜(방 전체)/사람+날짜/이름+날짜로 결과가 정해집니다. 문구를 늘리려면 fun-catalog-data-*.mjs 에 항목만 추가하세요.
     const funEntry=FUN_CATALOG.get(cmd);
