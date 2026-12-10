@@ -176,3 +176,32 @@ test('기본 조용 단계 그대로인 방은 한 번만 활발로 올리고, �
   store.db.prepare('UPDATE rooms SET data=? WHERE id=?').run(JSON.stringify((() => { const r = store.load('old'); applyLevel(r.settings, '조용'); delete r.settings.chatChattyApplied; return r; })()), 'old');
   assert.equal(currentLevel(store.load('old').settings), '활발', '저장된 방도 불러올 때 활발로');
 });
+
+test('봇수다 최고: 활발보다 더 자주·길게 — 단계표·별칭·한도·설정 검증', async () => {
+  const { TALK } = await import('../converse.mjs');
+  const { TALK_STYLE } = await import('../ai-chat.mjs');
+  const s = applyLevel(structuredClone(defaults()), '최고');
+  assert.deepEqual([s.chatMode, s.chatTalk, s.chatOpenerEnabled, s.chatOpenerMinutes], ['all', 'hyper', true, 1]);
+  assert.equal(currentLevel(s), '최고');
+  assert.equal(currentLevel(applyLevel(s, '활발')), '활발', '활발과 구분됨');
+  for (const a of ['최고', 'max', '풀가동', '완전활발', '폭주']) assert.equal(parseLevel(a), '최고');
+  assert.throws(() => parseLevel('외계어'), /활발 \/ 최고/);
+  assert.equal(validateSettings({ ...defaults(), chatTalk: 'hyper' }).chatTalk, 'hyper');
+  assert.throws(() => validateSettings({ ...defaults(), chatTalk: 'mega' }), /수다 정도/);
+  // 활발보다 모든 한도가 같거나 더 큼
+  assert.ok(TALK.hyper.gap < TALK.lively.gap && TALK.hyper.fastGap < TALK.lively.fastGap);
+  assert.ok(TALK.hyper.perUser > TALK.lively.perUser && TALK.hyper.perRoom > TALK.lively.perRoom && TALK.hyper.sessionMs > TALK.lively.sessionMs);
+  assert.ok(TALK_STYLE.hyper.chars > TALK_STYLE.lively.chars && TALK_STYLE.hyper.fit <= 200);
+});
+
+test('!봇수다 최고: DJ 채팅으로 바꾸고 상태에 보이며, 청취자는 못 바꾼다', () => {
+  const store = new Store(); let time = Date.parse('2026-12-09T03:00:00Z'), seq = 0;
+  const engine = new Engine(store, { now: () => time, int: (a) => a });
+  store.create('a', 'A');
+  const say = (m, user = 'dj') => { time += 21000; return engine.handle('a', { id: 'm' + (++seq), user: { id: user, nickname: 'x' }, message: m, isDj: user === 'dj' }).text || ''; };
+  assert.match(say('!봇수다 최고'), /최고/);
+  assert.equal(store.load('a').settings.chatTalk, 'hyper');
+  assert.match(say('!봇수다'), /봇 수다: 최고/);
+  assert.doesNotMatch(say('!봇수다 활발', 'u1'), /활발로/);
+  assert.equal(store.load('a').settings.chatTalk, 'hyper');
+});

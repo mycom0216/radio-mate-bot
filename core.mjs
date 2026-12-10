@@ -695,7 +695,7 @@ export class Engine {
   plainQuizEvent(r,event,now){const answer=plainQuizAnswer(r,r.users[event.user?.id],event.message,now);return answer===null?null:{...event,message:'!정답 '+answer};}
   // ───── 명령어 없는 대화 ─────
   // talk: 수다 정도(조용히·보통·활발)에 따라 AI 답변의 길이와 말투가 달라집니다. (settings.chatTalk, 기본 조용히)
-  chatContext(roomId,event,settings,extra={}){return {store:this.store,room:roomId,user:event.user?.id,channel:'spoon',nickname:event.user?.nickname,botName:settings.chatName,persona:settings.chatPersona,tone:{examples:settings.chatToneExamples||[],avoid:settings.chatToneAvoid||[]},talk:['quiet','normal','lively'].includes(settings.chatTalk)?settings.chatTalk:'quiet',int:this.int,...extra};}
+  chatContext(roomId,event,settings,extra={}){return {store:this.store,room:roomId,user:event.user?.id,channel:'spoon',nickname:event.user?.nickname,botName:settings.chatName,persona:settings.chatPersona,tone:{examples:settings.chatToneExamples||[],avoid:settings.chatToneAvoid||[]},talk:['quiet','normal','lively','hyper'].includes(settings.chatTalk)?settings.chatTalk:'quiet',int:this.int,...extra};}
   // 생활정보·AI 서비스(lifestyle)에서 답을 받아 여러 쪽(parts) 배열로 돌려줍니다. 서비스가 없으면 준비 중 안내.
   async assistantParts(request,context){
     if(!this.lifestyle)return ['대화 도우미가 준비 중입니다.'];
@@ -1359,7 +1359,7 @@ export class Engine {
     if(cmd==='봇상태')return answer(botStatusText(s,{dj}));
     // !봇수다 → 지금 봇 수다 단계 · DJ: !봇수다 끄기/조용/보통/활발 (대답·먼저 말 걸기를 한꺼번에 조절)
     if(cmd==='봇수다'){
-      if(!arg){const now_=currentLevel(s);return answer(`🤖 봇 수다: ${now_}${LEVEL_TEXT[now_]?` (${LEVEL_TEXT[now_]})`:''}${dj?' · 바꾸기: !봇수다 끄기 / 조용 / 보통 / 활발':''}`);}
+      if(!arg){const now_=currentLevel(s);return answer(`🤖 봇 수다: ${now_}${LEVEL_TEXT[now_]?` (${LEVEL_TEXT[now_]})`:''}${dj?' · 바꾸기: !봇수다 끄기 / 조용 / 보통 / 활발 / 최고':''}`);}
       if(!dj)fail('봇 수다는 DJ만 바꿀 수 있어요.');
       const level=rule(()=>parseLevel(arg));
       applyLevel(s,level);r.settingsRevision=(r.settingsRevision||0)+1;this.conversation?.resetOpener?.(r.id);this.store.log(r.id,e.user.id,'chat-level',{level},now);
@@ -1676,8 +1676,8 @@ ${top===0?'참여한 사람이 없어요.':winners.length>1?`동점: ${winners.m
       if(!dj)fail('DJ 전용 명령어입니다.');
       if(arg==='켜기'||arg==='끄기'){r.cuteOff=arg==='끄기';r.settingsRevision=(r.settingsRevision||0)+1;this.store.log(r.id,e.user.id,'cute-tone',{on:!r.cuteOff},now);}
       else if(CUTE_LEVELS.includes(arg)){r.cuteOff=false;r.cuteLevel=arg;r.settingsRevision=(r.settingsRevision||0)+1;this.store.log(r.id,e.user.id,'cute-tone',{on:true,level:arg},now);}
-      else if(arg&&arg!=='상태')fail('사용법: !귀염 켜기 · 끄기 · 약하게 · 보통 · 강하게 · 상태');
-      return answer(r.cuteOff?'귀여운 말투가 꺼져 있어요. 켜려면 !귀염 켜기':`귀여운 말투가 켜져 있어요~ (${r.cuteLevel||'보통'}) 세기는 !귀염 약하게·보통·강하게, 끄려면 !귀염 끄기`);
+      else if(arg&&arg!=='상태')fail('사용법: !귀염 켜기 · 끄기 · 약하게 · 보통 · 강하게 · 최강 · 상태');
+      return answer(r.cuteOff?'귀여운 말투가 꺼져 있어요. 켜려면 !귀염 켜기':`귀여운 말투가 켜져 있어요~ (${r.cuteLevel||'보통'}) 세기는 !귀염 약하게·보통·강하게·최강, 끄려면 !귀염 끄기`);
     }
     // 봇 말씨 (DJ 전용): !말씨 존댓말|반말|반항|섞기|상태, 줄여서 !반말 · !존댓말 · !반항 도 같은 뜻. 기본은 존댓말(r.speechStyle 없음).
     // 실제 말끝 변환은 outbox.mjs → speech-style.mjs 가 보내기 직전에 합니다. (귀여운 말투 !귀염 과 함께 쓸 수 있음)

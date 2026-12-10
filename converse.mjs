@@ -23,10 +23,12 @@ export const TALK={
  quiet:{gap:10000,fastGap:5000,perUser:6,perRoom:15,sessionMs:120000,plainAll:false,guess:false,trim:true},
  normal:{gap:15000,fastGap:8000,perUser:6,perRoom:15,sessionMs:120000,plainAll:true,guess:true,trim:false},
  lively:{gap:8000,fastGap:4000,perUser:12,perRoom:30,sessionMs:SESSION_MS,plainAll:true,guess:true,trim:false},
+ // hyper(최고): lively 보다 더 — 같은 사람 4초·호출 2초 간격, 5분에 한 사람 20번·방 60번, 이어 말하기 5분. 방 전체 도배 방지 한도는 그대로 있음(봇 말수 상한은 !봇상한)
+ hyper:{gap:4000,fastGap:2000,perUser:20,perRoom:60,sessionMs:300000,plainAll:true,guess:true,trim:false},
 };
 // 봇 이름을 부르거나 봇과 이어 말하는 중이면 수다 정도와 상관없이 바로 대답합니다. (같은 사람 3초 간격, 5분에 20번까지만 — 도배 방지)
 export const CALL_LIMIT={gap:3000,perUser:20};
-// 방 설정의 chatTalk(quiet|normal|lively)에 맞는 TALK 값. 설정이 없거나 이상하면 가장 조용한 quiet로 합니다.
+// 방 설정의 chatTalk(quiet|normal|lively|hyper)에 맞는 TALK 값. 설정이 없거나 이상하면 가장 조용한 quiet로 합니다.
 export const talkOf=settings=>TALK[settings?.chatTalk]||TALK.quiet;
 // AI가 "끼어들지 않기로" 할 때 돌려주는 약속된 한 단어(프롬프트의 SKIP 지시와 짝). 지금 ai-chat.mjs는 이 한 단어를 보면 null을 돌려줍니다.
 export const SKIP='SKIP';

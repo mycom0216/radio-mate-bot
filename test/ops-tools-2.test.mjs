@@ -17,7 +17,7 @@ function setup({ int = (a, b) => a, step = 21000 } = {}) {
 }
 
 test('말투 강도: 약하게는 이모티콘 없이, 강하게는 이모티콘 2개와 애교 끝맺음', () => {
-  assert.deepEqual(CUTE_LEVELS, ['약하게', '보통', '강하게']);
+  assert.deepEqual(CUTE_LEVELS, ['약하게', '보통', '강하게', '최강']);
   assert.equal(cuteText('감사합니다.', { level: '약하게' }), '감사해요~');
   const normal = cuteText('감사합니다.'), strong = cuteText('감사합니다.', { level: '강하게' });
   assert.match(normal, /^감사해요~ \p{Extended_Pictographic}$/u);
@@ -150,4 +150,25 @@ test('도배 기록·해제: 제한된 사람을 기록하고 DJ가 닉네임으
   assert.equal(f.engine.spam.isMuted('a', 'u2', f.now()), false);
   f.advance(30000);
   assert.match(f.say('!도배해제 하늘', 'u3', '구름'), /DJ 전용/);
+});
+
+test('귀염 최강: 이모티콘 3개·말끝 ~~·애교 접두·접미가 더 붙고 길이 제한을 지킨다', () => {
+  const strong = cuteText('신청곡 접수했습니다. 기다려 주세요.', { level: '강하게' });
+  const max = cuteText('신청곡 접수했습니다. 기다려 주세요.', { level: '최강' });
+  assert.match(max, /접수했어요~~ 기다려 주세요~~/);
+  assert.equal([...max.matchAll(/\p{Extended_Pictographic}/gu)].length, 3);
+  assert.equal([...strong.matchAll(/\p{Extended_Pictographic}/gu)].length, 2);
+  const cheer = aegyoText('오늘 어땠어요?', { level: '최강' });
+  assert.ok(cheer.startsWith('꺄~ ') && cheer.endsWith('💕💕💕'));
+  // 길이 제한: 아무리 길어도 200자 이내, 원문이 넘치지 않게 강하게로 물러남
+  const long = '안녕하세요 '.repeat(30);
+  assert.ok([...cuteText(long, { level: '최강' })].length <= 200);
+  assert.ok([...aegyoText('안녕하세요 '.repeat(25), { level: '최강' })].length <= 200);
+  const f = setup();
+  assert.match(f.say('!귀염 최강', 'dj'), /\(최강\)/);
+  assert.equal(f.store.load('a').cuteLevel, '최강');
+  const outbox = new Outbox(f.store);
+  outbox.enqueue('a', 'k-max', '저장했습니다.');
+  assert.match(f.store.db.prepare("select text from outbox where event_key='k-max'").get().text, /~~/);
+  assert.match(f.say('!귀염 뭐', 'dj'), /강하게 · 최강/);
 });

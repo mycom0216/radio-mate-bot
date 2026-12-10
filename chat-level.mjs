@@ -12,7 +12,7 @@
 import {CHAT_LEVELS,LEVEL_TEXT,currentLevel,applyLevel} from './public/chat-levels.mjs';
 export {CHAT_LEVELS,LEVEL_TEXT,currentLevel,applyLevel};
 // !봇수다 인자 별칭 -> 정식 단계 이름. (영문 off/quiet/normal/lively, "꺼/끔", "조용히/적게", "많이" 등)
-const ALIASES={off:'끄기',꺼:'끄기',끔:'끄기',조용히:'조용',적게:'조용',quiet:'조용',normal:'보통',많이:'활발',lively:'활발'};
+const ALIASES={off:'끄기',꺼:'끄기',끔:'끄기',조용히:'조용',적게:'조용',quiet:'조용',normal:'보통',많이:'활발',lively:'활발',max:'최고',hyper:'최고',최고활발:'최고',완전활발:'최고',풀:'최고',풀가동:'최고',폭주:'최고'};
 // !봇상태 응답: 봇이 대화하는지, 안 한다면 이유와 켜는 방법을 한 줄로(최대 200자). dj=true 면 DJ용 해결 명령 안내도 포함.
 // !봇상태: 봇이 대화하는지, 안 한다면 왜인지와 어떻게 켜는지 한 줄로 알려 줍니다. (200자 이내)
 // chatMode 값 -> 한국어 설명.
@@ -30,7 +30,7 @@ export function botStatusText(s,{dj=false}={}){
 export function parseLevel(arg){
   const key=String(arg||'').trim().toLowerCase();
   const level=CHAT_LEVELS[key]?key:ALIASES[key];
-  if(!level)throw Error('사용법: !봇수다 끄기 / 조용 / 보통 / 활발');
+  if(!level)throw Error('사용법: !봇수다 끄기 / 조용 / 보통 / 활발 / 최고');
   return level;
 }
 

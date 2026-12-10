@@ -66,7 +66,7 @@ export function validateExtras(s){
   // 명령어 없는 대화: off=끄기 · call=이름을 부르거나 이어 말할 때만 · auto=인사·질문·날씨·맛집에도 먼저 대답
   if(typeof s.chatName==='string')s.chatName=s.chatName.trim();
   if(!['off','call','auto','all'].includes(s.chatMode))throw Error('대화 방식은 끄기·부르면 대답·자유 대화·모든 채팅에 대답 중에서 선택하세요.');
-  if(!['quiet','normal','lively'].includes(s.chatTalk))throw Error('수다 정도는 조용히·보통·활발 중에서 선택하세요.');
+  if(!['quiet','normal','lively','hyper'].includes(s.chatTalk))throw Error('수다 정도는 조용히·보통·활발·최고 중에서 선택하세요.');
   if(typeof s.chatAllApplied!=='boolean')throw Error('대화 방식 이전 설정 값이 올바르지 않습니다.');
   if(typeof s.chatDjCall!=='boolean')throw Error('DJ가 봇 이름을 부르면 대답하는 설정은 켬/끔이어야 합니다.');
   if(typeof s.chatDjAll!=='boolean')throw Error('DJ 본인의 모든 채팅에 대답하는 설정은 켬/끔이어야 합니다.');
