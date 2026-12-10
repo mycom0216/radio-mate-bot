@@ -1,7 +1,11 @@
+// 이 파일은 voice-alert.html 에서 직접 불러오는 진입점 스크립트입니다(대시보드와 별개 창). 브라우저 전용(document/addEventListener 사용).
+// 흐름: 페이지 로드 -> ensureStarted(세션 확인 -> player.start) -> 20초마다 재시도. 사용자가 [끄기]를 눌렀으면(manualOff) 자동 재시도하지 않습니다.
+// API: GET /api/session (로그인/방 정보), GET /api/donation-voice?room=..&after=.. (새 후원·채팅 이벤트, 호출은 DonationVoicePlayer 가 2초마다).
 // 후원 낭독 전용 창: 대시보드와 따로 열어 두면, 대시보드를 닫아도 10스푼 이상 후원 알림음과 채팅 낭독이 나옵니다.
 import {DonationVoicePlayer} from './donation-voice.mjs';
 import {requestJSON} from './request-json.mjs';
 
+// id 로 요소를 찾는 짧은 도우미.
 const $ = id => document.getElementById(id);
 // 낭독이 꺼져 있을 때 다시 켜 보는 간격(20초).
 const RETRY_MS = 20000;
@@ -41,6 +45,8 @@ async function ensureStarted() {
   }
 }
 
+// 켜기/끄기 버튼. 켜져 있고 잠금이 풀린 상태면 '끄기'(manualOff=true 로 자동 재시도 중지).
+// 그 외에는 '켜기': 소리 잠금 대기 중이면 먼저 멈췄다가 다시 시작합니다. 이 클릭 자체가 사용자 동작이라 브라우저 소리 잠금을 통과합니다(auto 옵션 없이 start).
 $('voice-alert-toggle').onclick = async () => {
   if (player.enabled && !player.locked) { manualOff = true; player.stop(); return; }
   manualOff = false;
@@ -52,6 +58,8 @@ $('voice-alert-toggle').onclick = async () => {
   } catch (error) { show(error.message || '켜지 못했어요.', false); }
 };
 
+// 창을 닫거나 이동할 때 오디오/타이머를 정리합니다.
 addEventListener('pagehide', () => player.stop());
+// 로드 직후 한 번 시도하고, 이후 RETRY_MS 마다 재시도합니다(로그인 전에 열어 두었거나 연결이 끊긴 경우 자동 복구).
 void ensureStarted();
 setInterval(() => void ensureStarted(), RETRY_MS);

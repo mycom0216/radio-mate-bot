@@ -39,8 +39,10 @@ export class Outbox {
   // (조용 모드가 "쌓아 두기만" 할 메시지를 지키는 용도, spoon.mjs kickOutbox 참고). 조건에 걸린 메시지가 앞에 있어도 뒤의 허용된 메시지는 막히지 않습니다.
   async flush(room,send,now=Date.now(),{max=1,allow=null}={}) {
     // 동일 프로세스에서 같은 방의 전송 루프가 겹치지 않게 한다. 전송 함수가 실패해도 finally에서 방 잠금을 해제한다.
+    // 잠금이 이미 있으면 아무것도 하지 않고 반환합니다(대기하지 않음). 호출자는 다음 kickOutbox 때 다시 시도하게 됩니다.
     if(this.locks.has(room))return;this.locks.add(room);
     try {
+     // 반복 한 번 = 메시지 1개 처리. 중간에 보냄/취소 외의 결과가 나오면 아래에서 return 으로 루프를 빠져나갑니다.
      for(let count=0;count<max;count++){
       // at: 첫 반복은 호출자가 준 now(테스트에서 시간 고정 가능), 이어 보내는 반복은 실제 현재 시각을 씁니다. 아래에서 10분(600000ms) 넘게 못 나간 대기 메시지는 오래된 소식이므로 만료 처리합니다.
       const at=count?Date.now():now;
@@ -49,11 +51,16 @@ export class Outbox {
       const row=allow
         ?this.db.prepare("SELECT * FROM outbox WHERE room=? AND status='pending' AND due<=? ORDER BY created,rowid LIMIT 50").all(room,at).find(allow)
         :this.db.prepare("SELECT * FROM outbox WHERE room=? AND status='pending' AND due<=? ORDER BY created,rowid LIMIT 1").get(room,at);
+      // 보낼 메시지가 없으면(또는 allow 조건을 통과한 것이 없으면) 종료합니다.
       if(!row)return;
       // Reserve before awaiting: a crash or ambiguous delivery never silently resends a message.
       this.db.prepare("UPDATE outbox SET status='sending',attempts=attempts+1 WHERE id=?").run(row.id);
+      // send(text,row) 는 {kind:'sent'|'deferred'|'retry'|'cancelled'|'failed'|'ambiguous'} 를 돌려줘야 합니다. 예외가 나면 '전달됐는지 모름'(ambiguous)으로 처리해 중복 발송을 피합니다.
       let result;try{result=await send(row.text,row);}catch{result={kind:'ambiguous'};}
       // 전송 확인, 지연, 확인 불가를 다른 상태로 저장한다. 확인할 수 없는 결과를 자동으로 성공이나 실패라 단정하지 않아 중복 발송을 피한다.
+      // 결과 상태별 DB 갱신(모두 status='sending' 인 행만 바꿔 다른 경로가 먼저 바꾼 상태를 덮어쓰지 않음):
+      //   sent: 보냄 완료.  deferred: 시도 횟수를 되돌리고 5초(5000ms) 뒤로 미룸(예: 전송 간격 제한).
+      //   retry: attempts<4 일 때만 5초*2^시도횟수(최대 60초) 후 재시도, 4회째부터는 failed.  ambiguous: uncertain(자동 재전송 금지, DJ 가 수동 재시도).  cancelled/그 외: cancelled/failed.
       const kind=result?.kind||'ambiguous';
       if(kind==='sent')this.db.prepare("UPDATE outbox SET status='sent' WHERE id=? AND status='sending'").run(row.id);
       else if(kind==='deferred')this.db.prepare("UPDATE outbox SET status='pending',attempts=attempts-1,due=? WHERE id=? AND status='sending'").run(now+5000,row.id);
