@@ -1129,7 +1129,8 @@ export class Engine {
     // ① 조용 모드: 게임 계열 명령은 무응답(룰렛이 꺼져 있을 땐 !룰렛이 메뉴판 보기라서 예외) ② 꺼진 낚시·홀짝은 무응답
     // ③ 응답 간격(responseGap, 기본 3초): 봇이 너무 자주 말하지 않게 함. DJ·이어 말하기는 면제. 실제 스푼 채팅은 버리지 않고 outbox 대기열로 보냄(대기열 8개 이상이면 건너뜀)
     // 룰렛 게임이 꺼져 있으면 !룰렛은 게임이 아니라 메뉴판 보기이므로 조용 모드에서도 답합니다.
-    if(s.quiet&&['낚시','홀','짝','홀짝','복권','룰렛','가위바위보','묵찌빠','주사위','숫자맞히기','퀴즈','정답','초성'].includes(cmd)&&!(cmd==='룰렛'&&!s.roulette))return {text:null,suppressed:'quiet'};
+    // !복권(자동 포함)은 이 목록에서 뺐습니다: 내가 가진 복권을 쓰는 개인 명령이라 조용 모드에서도 바로 답해야 "반응이 없다"는 오해가 없습니다.
+    if(s.quiet&&['낚시','홀','짝','홀짝','룰렛','가위바위보','묵찌빠','주사위','숫자맞히기','퀴즈','정답','초성'].includes(cmd)&&!(cmd==='룰렛'&&!s.roulette))return {text:null,suppressed:'quiet'};
     if(cmd==='낚시'&&!s.fishing||['홀','짝','홀짝'].includes(cmd)&&!s.odd)return {text:null,suppressed:'disabled'};
     // 스푼 채팅(delivery)은 응답 간격 안에 들어온 명령도 버리지 않고 대기열에서 차례로 보냅니다. (대기열이 가득 찼을 때만 건너뜀)
     if(!dj&&!preparedLottery?.followup&&(e.delivery?this.replyQueueFull(r.id):now-r.lastResponse<s.responseGap*1000))return {text:null,suppressed:'cooldown',retryAfterMs:Math.max(0,r.lastResponse+s.responseGap*1000-now)};
