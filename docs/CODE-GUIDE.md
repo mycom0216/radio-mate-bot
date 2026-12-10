@@ -59,6 +59,7 @@
 | `backup-diff.mjs` | 백업 이름표와 복원 미리보기 문장 |
 | `plans.mjs` | 요금제(무료·프로): 프로 기능 잠금, 부여·만료, 운영자 API가 쓰는 함수 |
 | `donation-stats.mjs` | 스푼 후원 API(donations.read) 읽기·요약: 이번 방송 후원 합계 카드 |
+| `fun-pack.mjs` | 같이 놀기 3종(마니또·릴레이 소설·이모지 퀴즈) 순수 함수, 문제·미션 목록 |
 | `speech-style.mjs` | 봇 말씨(존댓말·반말·반항·섞기·친해지기) 말끝 변환, outbox 에서 귀염 다음에 적용 |
 | `quick-setup.mjs` | 빠른 설정(!빠른설정·!설정점검, 관리 화면 "처음 시작" 카드) |
 | `dj-status.mjs`, `dj-tools.mjs`, `regular-schedule.mjs` | 자리비움·DJ 도구·정기 방송 |
