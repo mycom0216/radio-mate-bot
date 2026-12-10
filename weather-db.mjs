@@ -11,6 +11,8 @@
 // 날씨 지역 마스터 · 상류 응답 스냅샷 · 일별 기록. 방송 데이터와 같은 SQLite(studio.sqlite)에 저장합니다.
 // 외부 요청은 SQLite 트랜잭션 밖에서 실행하고, 이 파일은 DB 읽기·쓰기만 담당합니다.
 // DB 구조(생성문). IF NOT EXISTS라 매번 실행해도 안전합니다.
+// 열 이름 참고: nx·ny는 기상청 "동네예보 격자"(전국을 5km 칸으로 나눈 번호), lat·lon은 위도·경도, mid_land·mid_temp는 중기예보(4일 이후)용 구역·지점 코드입니다.
+// CHECK(national IN(0,1)) 같은 제약은 0/1(참/거짓) 외의 값이 DB에 들어오지 못하게 막는 안전장치입니다(SQLite에는 boolean 타입이 없어 정수로 저장).
 const SCHEMA=`
 CREATE TABLE IF NOT EXISTS weather_location(
  id TEXT PRIMARY KEY,
@@ -27,6 +29,7 @@ CREATE TABLE IF NOT EXISTS weather_alias(alias TEXT PRIMARY KEY,location TEXT NO
 CREATE TABLE IF NOT EXISTS weather_snapshot(product TEXT NOT NULL,key TEXT NOT NULL,issued TEXT NOT NULL,fetched INTEGER NOT NULL,payload TEXT NOT NULL,PRIMARY KEY(product,key));
 CREATE TABLE IF NOT EXISTS weather_daily(location TEXT NOT NULL REFERENCES weather_location(id),date TEXT NOT NULL,min REAL,max REAL,rain INTEGER,condition TEXT,hours INTEGER NOT NULL DEFAULT 0,source TEXT NOT NULL,updated INTEGER NOT NULL,PRIMARY KEY(location,date));
 CREATE INDEX IF NOT EXISTS weather_daily_date ON weather_daily(date);`;
+// 참고: weather_snapshot은 기본키가 (product,key)라 같은 종류·같은 지역은 항상 한 줄만 남습니다(덮어쓰기). issued=기상청 발표시각, fetched=우리가 받은 시각(ms).
 // [표시 이름, 기상청 행정구역 코드(10자리), 기상청 응답의 지역 표기, 격자 X, 격자 Y, 위도, 경도, 중기육상 구역, 중기기온 지점]
 // zone·표기는 www.weather.go.kr 1시간 단위 동네예보 RSS에서 직접 확인한 값입니다. 광주·전남은 2026-07 통합으로 코드가 12로 바뀌었습니다.
 // 기상청은 알 수 없는 코드를 오류 대신 "서울특별시 동작구 신대방제2동"으로 응답하므로 표기(kma_name)까지 대조해 검증합니다.
@@ -137,6 +140,8 @@ export class WeatherDb{
     rain=CASE WHEN excluded.hours>=weather_daily.hours OR excluded.hours>=18 THEN excluded.rain ELSE weather_daily.rain END,
     condition=CASE WHEN excluded.hours>=weather_daily.hours OR excluded.hours>=18 THEN excluded.condition ELSE weather_daily.condition END,
     hours=MAX(excluded.hours,weather_daily.hours),source=excluded.source,updated=excluded.updated`);
+  // 위 SQL의 "CASE WHEN ? THEN ..."의 물음표 두 개는 마지막 두 인자(day.exactMin?1:0, day.exactMax?1:0)입니다: 1이면 새 값으로 덮고 0이면 기존 값을 유지합니다.
+  // (INSERT 자리 9개 + 이 2개 = run()에 11개 값을 순서대로 넘김. rain이 undefined면 ??로 null 저장)
   const own=!this.db.isTransaction;if(own)this.db.exec('BEGIN');
   try{for(const day of days.values())stmt.run(id,day.date,day.min,day.max,day.rain??null,day.condition,day.hours,source,now,day.exactMin?1:0,day.exactMax?1:0);if(own)this.db.exec('COMMIT');}
   catch(error){if(own)this.db.exec('ROLLBACK');throw error;}
@@ -144,12 +149,15 @@ export class WeatherDb{
  }
  // 지역의 지정한 날짜들의 저장된 일별 기록(최저·최고가 모두 있는 것만, 날짜순). 지난 날짜 예보와 "어제" 비교에 씁니다.
  storedDays(id,dates){
-  if(!dates.length)return [];
+  if(!dates.length)return []; // IN () 가 빈 목록이면 SQL 문법 오류이므로 먼저 빈 배열로 돌려줍니다.
+  // 아래 SQL의 IN (?,?,...)는 날짜 개수만큼 물음표를 만들어 값은 .all()로 따로 전달합니다(문자열을 이어 붙이지 않아 SQL 주입 위험이 없음).
   return this.db.prepare(`SELECT date,min,max,rain,condition,hours,source FROM weather_daily WHERE location=? AND date IN (${dates.map(()=>'?').join(',')}) AND min IS NOT NULL AND max IS NOT NULL ORDER BY date`)
    .all(id,...dates).map(row=>({date:row.date,min:row.min,max:row.max,rain:row.rain,condition:row.condition||'확인 중',hours:row.hours,source:row.source}));
  }
  // 하루에 한 번만 400일(KEEP_DAYS)보다 오래된 일별 기록을 지웁니다. 기준 날짜는 KST로 계산합니다.
  prune(now=Date.now()){
+  // 86400000ms = 24시간. prunedAt(메모리)에 마지막 정리 시각을 두어 saveDaily가 자주 불려도 DELETE는 하루 한 번만 실행합니다.
+  // 아래 기준일: now에 9시간(KST)을 더하고 400일(ms)을 뺀 뒤 'YYYY-MM-DD'만 잘라, 그보다 이른 date 문자열(사전순 = 날짜순)을 지웁니다.
   if(now-this.prunedAt<86400000)return;this.prunedAt=now;
   this.db.prepare('DELETE FROM weather_daily WHERE date<?').run(new Date(now+9*3600000-KEEP_DAYS*86400000).toISOString().slice(0,10));
  }

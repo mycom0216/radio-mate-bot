@@ -1,30 +1,54 @@
 /* Sugar Petal: airy stationery and the original little radio, shared by web and Android. */
+/* [읽는 법] index.html 은 style.css -> workspace.css -> studio.css -> petal.css -> bloom.css -> sugar.css 순서로 불러옵니다. 같은 요소를 가리키는 규칙이 겹치면 나중에 불러온 파일(이 파일)이 이기므로, */
+/* 이 파일은 앞선 파일들 위에 '설탕 꽃잎(Sugar Petal)' 테마를 덧씌우는 최종 덮어쓰기 층입니다. 그래서 선택자가 비슷한 규칙이 앞 파일에도 있습니다. */
+/* [색 표기] #rrggbb 는 빨강·초록·파랑(16진수 00~ff)입니다. #rrggbbaa 처럼 8자리면 마지막 두 자리(aa)가 불투명도(alpha)로, 00=완전 투명 ~ ff=완전 불투명입니다(예: #b884a00b 는 거의 투명한 그림자 색). */
+/* [CSS 변수] --이름:값 으로 선언해 두고 var(--이름) 으로 꺼내 씁니다. :root 는 문서 전체(<html>)를 뜻하므로 여기서 정한 값이 모든 곳에서 쓰입니다. */
+/* 공통 색 변수: --bg 페이지 배경, --panel 카드 바탕, --line 테두리선, --ink 본문 글자색, --muted 보조(흐린) 글자색, --lime·--violet 강조색(여기서는 둘 다 같은 진한 분홍 보라), --side 사이드바 바탕. */
 :root{
   --bg:#fff8fc;--panel:#fffdfd;--line:#efdae6;--ink:#654b60;--muted:#846879;
   --lime:#975075;--violet:#975075;--side:#fffafd;
+  /* --sugar-bow: 카드 위쪽 가운데에 붙는 리본 장식 그림입니다. url("data:image/svg+xml,...") 은 '데이터 URI' 로, 별도 이미지 파일 없이 SVG 코드를 글자로 직접 담은 것입니다(요청 1번 절약, 오프라인에서도 표시). */
+  /* SVG 안의 %3C·%3E·%23 은 URL 에서 쓸 수 없는 문자 <, >, # 를 인코딩한 것입니다. 아래 'main .card ... :before' 규칙이 이 변수를 배경으로 씁니다. */
   --sugar-bow:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 80 42'%3E%3Cpath d='M37 20C15-6 0 8 7 19c5 9 19 7 30 3L25 38l15-8 15 8-12-16c11 4 25 6 30-3 7-11-8-25-30 1' fill='%23f3d0e0' stroke='%23d9a1bd' stroke-width='1.2' stroke-linejoin='round'/%3E%3Cpath d='m14 14 21 7m31-7-21 7' fill='none' stroke='%23fff7fb' stroke-width='2'/%3E%3Crect x='34' y='14' width='12' height='14' rx='5' fill='%23f8e2ed' stroke='%23d9a1bd' stroke-width='1.2'/%3E%3C/svg%3E");
+  /* color-scheme:light: 이 테마는 밝은 색 전용임을 브라우저에 알려, 입력창·스크롤바 같은 기본 부품도 밝은 모드로 그리게 합니다(다크 모드 기기에서 글자가 안 보이는 것을 방지). */
   color-scheme:light;
 }
+/* [페이지 바탕] background 에 쉼표로 여러 겹을 쌓으면 앞에 쓴 것이 위에 놓입니다. */
+/* - radial-gradient(ellipse at 6% 4%, ...): 왼쪽 위(가로 6%, 세로 4% 지점)에서 퍼지는 연분홍 빛. 43% 지점에서 투명해집니다. */
+/* - 같은 방식으로 오른쪽(96%, 30%)에는 연보라 빛을 더합니다. */
+/* - radial-gradient(circle at 1px 1px, ...) 0 0/25px 25px: 점 하나를 그린 뒤 25px x 25px 타일로 반복해 '도트 무늬 종이' 질감을 냅니다('위치/크기' 순서로 씁니다). */
+/* - 맨 끝의 #fffafc 는 모든 그림 아래에 깔리는 단색 바탕입니다. */
+/* line-height:1.8 은 줄 높이를 글자 크기의 1.8배로 해 한글 문장을 넉넉하게 읽히게 합니다. */
 body{
   background:radial-gradient(ellipse at 6% 4%,#ffe7f18c,transparent 43%),
     radial-gradient(ellipse at 96% 30%,#f0e7ff8c,transparent 43%),
     radial-gradient(circle at 1px 1px,#dcb9ce25 .7px,transparent 1px) 0 0/25px 25px,#fffafc;
   color:var(--ink);line-height:1.8;
 }
+/* 제목: 진한 자주색, 굵기 650(100~900 중 중간보다 굵음), letter-spacing(글자 간격) -.6px 로 약간 좁혀 단정하게 보이게 합니다. */
 h1,h2,h3{color:#754c67;font-weight:650;letter-spacing:-.6px}
+/* 보조 설명·흐린 글자 계열을 모두 --muted 색으로 통일합니다(콤마로 여러 선택자를 한 번에 지정). */
 .small,.muted,.stat-note,.page-description,.field,.search-field,.list,.empty,footer{color:var(--muted)}
+/* [버튼 기본] 둥근 모서리 17px, 최소 높이 42px(손가락으로 누르기 쉬운 크기), 반투명 흰 바탕. transition 은 바탕색·그림자·transform 이 바뀔 때 0.18초(.18s) 동안 부드럽게 변하게 합니다. */
 button{border-radius:17px;border-color:#ead0df;min-height:42px;background:#fffdfef5;font-weight:550;box-shadow:0 2px 8px #a9779010;transition:background .18s,box-shadow .18s,transform .18s}
+/* 마우스를 올렸을 때(:hover): .primary 버튼과 통계 카드(.stat-card)를 뺀(:not) 버튼은 연분홍으로 바뀌고 translateY(-1px) 만큼 살짝 떠올라 '눌러볼 수 있다'는 느낌을 줍니다. */
 button:not(.primary):not(.stat-card):hover{background:#fff1f8;border-color:#d7a6c1;box-shadow:0 4px 14px #b77b9b14;transform:translateY(-1px)}
+/* [주요 버튼(.primary)] 135도 방향 그라데이션(진한 분홍)과 흰 글자로 일반 버튼보다 눈에 띄게 합니다. hover 때는 한 단계 더 진하게, 누르는 순간(:active)에는 1px 내려가 눌린 느낌을 냅니다. */
 .primary,.save-bar .primary{background:linear-gradient(135deg,#a65b84,#91486f);border-color:#9b537a;color:#fff;border-radius:18px;box-shadow:0 5px 15px #a1668620}
 .primary:hover,.save-bar .primary:hover{background:linear-gradient(135deg,#995078,#843e63);border-color:#8d436b;color:#fff;box-shadow:0 7px 20px #a1668626;transform:translateY(-1px)}
 .primary:active{transform:translateY(1px);box-shadow:0 2px 8px #a1668620}
+/* 비활성 버튼: 떠오르는 효과를 제거(!important 로 hover 규칙보다 우선)하고 불투명도 .55 로 흐리게 합니다. */
 button:disabled{transform:none!important;box-shadow:none;opacity:.55}
 .secondary{background:#fffdfdeb;box-shadow:0 2px 10px #bd8ba00b}
+/* 키보드로 이동했을 때(:focus-visible)만 보이는 포커스 링: 3px 실선 + 4px 간격(outline-offset). 마우스 클릭에는 나타나지 않아 깔끔하면서도 키보드 사용자에게 현재 위치를 알려 줍니다(접근성). */
 button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid #a56998;outline-offset:4px}
+/* [왼쪽 사이드바 <aside>] 위에서 아래로 흰색에서 연분홍, 연보라로 변하는 그라데이션. :before 는 오른쪽 가장자리에 점선 느낌의 세로 띠(repeating-linear-gradient: 8px 색 + 9px 비움을 반복)를 그립니다. */
 aside{background:linear-gradient(180deg,#fffdfd,#fff5fa 60%,#f8f3fd);border-right-color:#ecd8e4}
 aside:before{width:3px;background:repeating-linear-gradient(180deg,#f0cddd 0 8px,#fff4f9 8px 17px)}
 aside .brand{border-bottom-color:#edd9e4;padding-bottom:21px}
+/* 로고 아이콘 상자: 분홍 그라데이션, 흰 테두리, 이중 그림자(두 번째 값 '0 0 0 4px' 는 번짐 없이 4px 두께의 바깥 띠를 만드는 트릭), rotate(-5deg) 로 5도 기울여 스티커처럼 보이게 합니다. */
 .brand-icon{background:linear-gradient(145deg,#eac1d7,#c994b6);border:2px solid white;box-shadow:0 2px 9px #b1829c1a,0 0 0 4px #fcf0f7;border-radius:14px;transform:rotate(-5deg)}
+/* [사이드바 메뉴 nav] 메뉴 제목 글자는 10px 로 작게, 글자 간격 1.5px. 선택된 메뉴(.active)는 분홍 그라데이션 + inset 그림자(안쪽 흰 선)로 강조하고 오른쪽에 ♡ 를 :after 로 붙입니다. */
 .nav-label{font-size:10px;letter-spacing:1.5px!important;color:#99738b}
 nav{gap:8px}
 nav button{border-radius:18px;padding:11px 13px;font-weight:450}
@@ -32,26 +56,34 @@ nav button.active{background:linear-gradient(110deg,#fbe4ef,#fff4fa);border-colo
 nav button.active:after{content:'♡';font-size:18px;color:#b9799e;font-weight:400}
 nav button .nav-icon{color:#b183a1;stroke-width:1.45}
 .aside-bottom{border-color:#ead2e0}
+/* [화면 상단 헤더] 페이지 제목(#page-title), 제목 옆 스티커(.page-sticker, 5도 기울임), 설명 문구(.page-description 12px)의 간격과 색을 맞춥니다. */
 header{margin-bottom:27px}
 header #page-title{font-weight:650;letter-spacing:-1px;color:#754b65}
 .page-sticker{background:linear-gradient(145deg,#fff,#fae2ee);border:1px solid #efcfe0;box-shadow:inset 0 0 0 4px #fffafd,0 3px 9px #b37d9c13;border-radius:18px!important;transform:rotate(-5deg)}
 .page-sticker .nav-icon{stroke-width:1.45}
 .page-description{margin-bottom:24px;font-size:12px}
+/* 작은 알림 요소: .badge(연녹색 배지), .banner(연노랑 안내 띠), .banner strong(강조 단어에 옅은 바탕). */
 .badge{border-color:#d7e7df;background:#f2faf5;color:#507562;border-radius:15px}
 .banner{background:#fffbf0;border-color:#ebd8c3;color:#80634d;border-radius:19px;box-shadow:0 2px 12px #b99c7d07;padding:13px 17px}
 .banner strong{background:#f7eddb;border-radius:9px;padding:2px 8px;font-weight:550}
+/* [카드] 앱 전체의 기본 내용 상자: 29px 의 큰 둥근 모서리, 옅은 분홍 테두리, 거의 흰 그라데이션 바탕, 아주 연한 두 겹 그림자(아래로 8px 퍼지는 큰 그림자 + 2px 작은 그림자). */
 .card{
   border:1px solid #ead3e1;border-radius:29px;background:linear-gradient(155deg,#fffffff5,#fffbfdf7);
   box-shadow:0 8px 27px #b884a00b,0 2px 3px #d5a7bf0c;
 }
+/* 카드 맨 위 가운데의 리본 장식: :before 가상 요소에 content:'' (빈 내용)을 주어야 표시됩니다. 위치는 left:calc(50% - 20px) 로 가운데(카드 폭의 50% - 리본 폭 40px 의 절반), top:-10px 로 카드 위쪽 테두리에 걸치게 합니다. */
+/* 통계 카드(.stat-card)와 재생 패널(.playback-panel)은 제외합니다. pointer-events:none 이라 리본이 클릭을 가로채지 않습니다. */
 main .card:not(.stat-card):not(.playback-panel):before{
   content:'';position:absolute;top:-10px;left:calc(50% - 20px);width:40px;height:22px;
   background:var(--sugar-bow) center/contain no-repeat;pointer-events:none;opacity:.85;
 }
+/* 카드 제목 줄(.section-head): 아래에 옅은 구분선과 여백을 두고, 제목(h2)은 15px 로 합니다. .section-sticker 는 제목 옆 작은 아이콘 상자(기울임 -4도)입니다. */
 .card>.section-head{border-bottom-color:#eedde7;padding-bottom:15px;margin-bottom:19px}
 .section-head h2{font-size:15px;font-weight:600;letter-spacing:-.3px}
 .section-sticker{background:#f9e9f2;border:1px solid #edccdf;box-shadow:inset 0 0 0 3px #fffcfe,0 2px 5px #b785a110;border-radius:13px!important;transform:rotate(-4deg)}
 .section-sticker .nav-icon{stroke-width:1.4}
+/* [대시보드 소개 영역(히어로)] 연보라 빛 + 20px 도트 무늬 + 분홍 대각선 그라데이션, 32px 둥근 모서리. overflow:hidden 으로 넘치는 장식을 잘라 냅니다. */
+/* grid-template-columns:minmax(0,1fr) 235px: 두 칸 격자(grid) — 왼쪽 글 칸은 남는 폭 전부(1fr, 최소 0 이라 글이 길어도 칸이 밀려나지 않음), 오른쪽 칸은 라디오 마스코트용 고정 235px 입니다. */
 .dashboard-intro.cute-hero{
   background:radial-gradient(ellipse at 85% 0,#f4e9ff85,transparent 60%),
     radial-gradient(circle at 1px 1px,#debed128 .8px,transparent 1px) 0 0/20px 20px,
@@ -60,55 +92,71 @@ main .card:not(.stat-card):not(.playback-panel):before{
   box-shadow:inset 0 0 0 6px #ffffff65,0 12px 32px #b7809c0d;overflow:hidden;
   grid-template-columns:minmax(0,1fr) 235px;
 }
+/* 히어로 장식: :before = 마스코트 뒤의 점선 원(245px x 245px, 원 모양은 bloom.css 의 border-radius:50% 에서 옴), :after = 오른쪽 위의 문구 '♡ 오늘도, 다정한 주파수 ♡'(CSS content 로 만든 글자). 마스코트(.radio-buddy)는 오른쪽에 그림자와 함께 겹쳐 놓습니다(위치 값은 부모 기준 absolute). */
 .cute-hero:before{width:245px;height:245px;top:21px;left:auto;right:22px;border:1px dashed #e4cadd;background:radial-gradient(circle,#fffdf9b0,#fff9fd55);box-shadow:0 0 0 10px #ffffff38}
 .cute-hero:after{content:'♡ 오늘도, 다정한 주파수 ♡';width:auto;height:auto;right:29px;top:16px;background:none;border:0;color:#a07b92;font:11px/1.5 'Malgun Gothic',sans-serif;letter-spacing:.5px}
+/* 히어로 안의 작은 윗제목(.eyebrow), 큰 제목(h2: 32px, word-break:keep-all 로 한글 단어 중간에서 줄바꿈하지 않음), 설명(p) 글자 모양. */
 .cute-hero .eyebrow{color:#9d738e;font-size:11px;letter-spacing:.8px}
 .cute-hero h2{font-weight:650;color:#92587b;font-size:32px;letter-spacing:-1px;line-height:1.45;word-break:keep-all;overflow-wrap:normal;max-width:none;margin:9px 0 8px}
 .cute-hero p{color:#806579;font-size:12px;line-height:1.9}
 .cute-hero>.radio-buddy{width:235px;right:20px;top:26px;filter:drop-shadow(0 9px 9px #bf8ca510)}
+/* 마스코트 말풍선 캡션(점선 테두리 상자)과 바로가기 버튼 줄(.studio-shortcuts). 바로가기 버튼은 2번째·3번째만 :nth-child 로 초록·분홍 계열로 달리해 단조롭지 않게 합니다. */
 .buddy-caption{border:1px dashed #e9cede;background:#fffdfa;box-shadow:0 2px 8px #b785a00c;color:#94677f;border-radius:20px;font-size:10px;padding:6px 13px}
 .studio-shortcuts{margin-top:25px;gap:10px}
 .studio-shortcuts button{background:#ffffffd9;border-color:#ead0e0;border-radius:17px;box-shadow:0 2px 9px #bc8ba00b;min-height:40px;padding:8px 13px;font-size:11px}
 .studio-shortcuts button:nth-child(2){background:#f5faf7;border-color:#dbe9e0;box-shadow:0 2px 9px #92b1a00b}
 .studio-shortcuts button:nth-child(3){background:#fff6fa;border-color:#efdae5;box-shadow:0 2px 9px #bc8ba00b}
+/* [통계 카드 4장] 기본(1번째)은 분홍, :nth-child(2)=연녹색, (3)=연노랑, (4)=연보라. 앞선 CSS 의 값을 확실히 덮으려고 border-color·background 에 !important 를 씁니다. 숫자(.stat-value)는 34px. */
 .stat-card{border:1px solid #ecd4e1!important;outline:0;background:linear-gradient(145deg,#fffefd,#fff0f7)!important;border-radius:27px;box-shadow:0 6px 20px #b98aa010;min-height:159px;padding:24px}
 .stat-card:nth-child(2){border-color:#d8e7df!important;background:linear-gradient(145deg,#fffefd,#f0f8f3)!important;box-shadow:0 6px 20px #8eb69e0c}
 .stat-card:nth-child(3){border-color:#eddfca!important;background:linear-gradient(145deg,#fffefd,#fff6e6)!important;box-shadow:0 6px 20px #c5ad800c}
 .stat-card:nth-child(4){border-color:#e2d7ed!important;background:linear-gradient(145deg,#fffefd,#f4eefb)!important;box-shadow:0 6px 20px #a894c10c}
 .stat-value{font-size:34px;font-weight:550;line-height:1.4;letter-spacing:-.5px}
+/* 통계 카드 아이콘 상자(5도 기울임)와 카드 안 작은 글자 크기, 그리고 main .stat-card:after 를 display:none 으로 숨기는 규칙입니다(앞선 petal.css/studio.css 가 통계 카드 모서리에 넣은 장식이 이 테마에서는 필요 없기 때문). */
 .stat-icon{border:1px solid #edcfdf;box-shadow:inset 0 0 0 3px #fffafa;border-radius:13px!important;transform:rotate(-5deg)}
 .stat-icon .nav-icon{stroke-width:1.4}
 .stat-card>.small{font-size:12px}.stat-note{font-size:11px}
 main .stat-card:after{display:none}
+/* [입력 부품] 입력칸·여러 줄 입력·선택 상자: 16px 둥근 모서리, 최소 높이 44px, 13px 글자. !important 는 앞선 파일의 규칙보다 반드시 이기게 하려는 것입니다. 아주 옅은 안쪽 그림자(inset)로 오목한 느낌을 냅니다. */
 input,textarea,select,.field input,.field textarea,.field select{border:1px solid #e5cddc!important;border-radius:16px!important;background:#fffcfe!important;color:#654c60;box-shadow:inset 0 2px 4px #c49ab105;min-height:44px;font-size:13px;line-height:1.7}
 input::placeholder,textarea::placeholder{color:#8a6d80}
+/* 입력 중일 때(:focus): 4px 연분홍 외곽 띠와 진한 분홍 테두리로 어디를 입력 중인지 보여 줍니다. placeholder(입력 전 안내 글자)는 읽을 수 있게 충분히 진한 색을 씁니다. */
 input:focus,textarea:focus,select:focus{box-shadow:0 0 0 4px #f9e6f18f!important;border-color:#c58eaf!important}
+/* [스위치(토글)] style.css 가 만든 체크박스 스위치 위에 색만 덧입힙니다: 꺼짐=회보라 바탕(#dfcedb), 켜짐(:checked)=진한 분홍 바탕(#ac7297), :before 는 흰 동그란 손잡이. */
 .switch{line-height:1.6}
 .switch input{min-height:0;border-radius:30px!important;background:#dfcedb!important;box-shadow:inset 0 1px 3px #a97e9910}
 .switch input:checked{background:#ac7297!important}
 .switch input:before{background:#fff;box-shadow:0 1px 4px #866c7b24}
+/* [목록·표] 구분선 색, 점검 줄(.check-row: 둥근 카드형), 표 바깥 상자(.table-wrap), 표 머리글(thead th: 연분홍 바탕, 11px), 셀 안여백(15px 12px = 위아래 15px, 좌우 12px), 줄에 마우스를 올렸을 때(tbody tr:hover) 연한 강조. */
 .line,.check-row{border-color:#f0e2ea!important}
 .check-row{border-radius:19px;background:#fffbfe;border:1px solid #eddfeb}
 .table-wrap{border:1px solid #ecdae5;border-radius:20px}
 thead th{background:#fbf0f6;color:#805971;font-size:11px;letter-spacing:0}
 td,th{padding:15px 12px;border-color:#f1e4ec}
 tbody tr:hover{background:#fff7fb}
+/* 비어 있을 때 보여 주는 상자(.empty): 16px 도트 무늬 위에 점선 테두리. .pocket-empty svg 는 빈 상태 일러스트(아이콘)의 투명도와 그림자입니다. .note 는 연노랑 안내 상자, .pill 은 작은 알약 모양 라벨입니다. */
 .empty{background:radial-gradient(circle at 1px 1px,#e6cddd35 .8px,transparent 1px) 0 0/16px 16px,#fffcfe;border:1px dashed #e4c9da;border-radius:23px;padding:32px 18px;color:#856d7f}
 .pocket-empty svg{opacity:.85;filter:drop-shadow(0 3px 4px #b98aa013)}
 .note{background:#fff9ef;border-color:#e5d0b8;color:#7b624b;border-radius:16px}
 .pill{background:#f8eaf2;border-radius:12px;color:#8c587a}
+/* [명령어 테스트 대화창] 말풍선 글자 13px, 줄 높이 1.85, 봇 말풍선은 자주색 글자. [하단 저장 바 .save-bar] backdrop-filter:blur(16px) 는 바 뒤에 비치는 화면을 16px 흐리게(유리 효과) 합니다. [#toast] 화면 아래 잠깐 뜨는 알림 상자입니다. */
 .test-chat{background:linear-gradient(145deg,#fff7fb,#f8f3fd);border-color:#e8d6e5;border-radius:22px}
 .chat-msg{font-size:13px;line-height:1.85}.chat-msg.bot{color:#8b5076}
 .save-bar{border-radius:23px;background:#fffdfdf5;border-color:#e5c9dc;box-shadow:0 8px 35px #b183a020;backdrop-filter:blur(16px)}
 #toast{background:#fff8fc;color:#754961;border-color:#ddb8ce;border-radius:22px;box-shadow:0 10px 35px #a978921c}
+/* [로그인 전 환영 화면] 큰 카드(.welcome-home): 40px 둥근 모서리, gap:30px 44px (줄 간격 30px, 칸 간격 44px). :before 는 안쪽 12px 에 점선 테두리 액자, :after 는 위쪽에 걸친 리본 문구 라벨('a little love, on air')입니다. */
+/* h1 은 48px(모바일에서는 아래 미디어 쿼리에서 줄임), span 에는 text-decoration 으로 두꺼운(7px) 연분홍 밑줄 형광펜 효과를 줍니다. */
 .welcome-home{background:linear-gradient(150deg,#fffefbfa,#fff9fdf5);border:1px solid #edd4e3;border-radius:40px;box-shadow:0 16px 60px #bd8eab12;padding:39px 46px 28px;gap:30px 44px;margin-top:35px}
 .welcome-home:before{inset:12px;border:1px dashed #e9cbdc;border-radius:30px}
 .welcome-home:after{content:'♡  a little love, on air  ♡';background:#f9e2ec;color:#926781;clip-path:none;border:1px solid #efcfdf;border-radius:20px;transform:translateX(-50%) rotate(-2deg);padding:4px 23px;font-size:12px}
 .welcome-home h1{font-size:48px;font-weight:650;line-height:1.4;letter-spacing:-2.1px;color:#7b506c}
 .welcome-home h1 span{color:#a06085;text-decoration-color:#f6e2ed;text-decoration-thickness:7px;text-underline-offset:-1px}
+/* 환영 화면의 작은 라벨·위쪽 안내(.welcome-top-note)·설명 문구(13px, 줄 높이 2.1). */
 .welcome-label{background:#fff9fc;border:1px solid #ecd1e1;border-radius:25px;color:#956e88;box-shadow:0 3px 8px #b7819f0b}
 .welcome-top-note{background:#fffafd;border-color:#ecdbe6;color:#94768a;border-radius:25px}
 .welcome-home .welcome-description{font-size:13px;line-height:2.1;color:#856b7d}
+/* 환영 화면 '무대'(마스코트 영역): border-radius:46% 46% 32px 32px 는 위쪽 두 모서리는 폭의 46%(거의 반원 아치), 아래쪽 두 모서리는 32px 로 만든 창문 모양입니다. 6px 흰 테두리 + 1px 바깥 선(box-shadow 의 0 0 0 1px), 최소 높이 450px. */
+/* :after 는 안쪽 점선 액자, .welcome-note 는 무대 둘레의 말풍선 카드(note-heart 는 오른쪽 위, note-song 은 왼쪽 아래로 살짝 기울여 바깥으로 삐져나오게 배치: right/left:-17px). */
 .welcome-stage{border:6px solid #fffdfd;border-radius:46% 46% 32px 32px;background:radial-gradient(ellipse at 50% 40%,#fffefb,#fff0f7 60%,#f4edfc);box-shadow:0 0 0 1px #ecd1e2,0 12px 30px #bc8ea70c;min-height:450px}
 .welcome-stage:after{border:1px dashed #e8cadc;inset:12px;border-radius:45% 45% 23px 23px}
 .welcome-stage-label{color:#9e8295;letter-spacing:3px;font-size:11px}
@@ -117,22 +165,31 @@ tbody tr:hover{background:#fff7fb}
 .welcome-note-icon{background:#f9eaf2;color:#b184a3;border-radius:13px}
 .welcome-stage .note-heart{top:88px;right:-17px;transform:rotate(3deg)}
 .welcome-stage .note-song{top:auto;bottom:31px;left:-17px;transform:rotate(-3deg)}
+/* 환영 화면 기능 소개 카드 3장(.welcome-features article): 분홍·연보라(2번째)·연녹색(3번째)으로 색을 달리하고 제목은 15px. */
 .welcome-feature-icon{border:1px solid #efd2e3;box-shadow:inset 0 0 0 3px #fffaff;border-radius:16px}
 .welcome-features article{border:1px solid #ecd7e3;outline:0;border-radius:25px;box-shadow:0 5px 17px #bc89a40a;background:#fff7fb;padding:24px 19px}
 .welcome-features article:nth-child(2){border-color:#e4daed;box-shadow:0 5px 17px #a695b80a;background:#f8f4fd}
 .welcome-features article:nth-child(3){border-color:#dce9e2;box-shadow:0 5px 17px #8eb69e0a;background:#f5faf6}
 .welcome-features h2{font-weight:600;color:#7a526c;font-size:15px}
+/* 청취자 입장 링크 상자, 환영 화면 하단(.welcome-footer)의 점선 구분과 글자 크기입니다. */
 .listener-entry{border-color:#e4cddd;background:#fffafde6;border-radius:20px}
 .welcome-footer{border-color:#efdfE8;color:#94798c;font-size:11px}
+/* [미니미 마스코트 스티커] minimi.js 가 만든 스티커 이미지의 투명도입니다(배경용 .43, 환영 종이 .33, 카드 빈틈 .56). 숫자가 작을수록 더 흐려서 글자 읽기를 방해하지 않습니다. drop-shadow 는 이미지 모양을 따라가는 그림자입니다. */
 .minimi-layer img{opacity:.43;filter:drop-shadow(0 3px 5px #b98aa013)}
 .minimi-wallpaper img{opacity:.33}
 .card>.minimi-gap{opacity:.56}
+/* 카드 :after 장식(다른 CSS 파일이 만든 가상 요소)의 투명도·그림자 조정. */
 main .card:not(.stat-card):not(.playback-panel):after{opacity:.7;filter:drop-shadow(0 3px 5px #b98aa013)}
+/* [맨 위 앱 도구 줄] 웹앱 설치 안내·연결 상태 등이 있는 얇은 띠(.app-tools)와 그 안의 <details> 요약(summary) 글자색, 그리고 페이지 맨 아래 footer 의 점선 위쪽 선입니다. */
 .app-tools{background:#fff8fc;color:#87667d;border-bottom:1px solid #f0e3eb;font-size:11px;padding:7px 20px}
 .app-tools summary{color:#87667d}
 footer{border-top-style:dashed;border-color:#ead5e2;color:#8b7284;line-height:1.9}
+/* [반응형] @media 는 화면 조건에 맞을 때만 적용되는 규칙입니다. 이 블록은 폭 1500px 이상의 넓은 화면에서 본문 여백과 히어로, 마스코트를 더 크게 합니다. */
 @media(min-width:1500px){main{padding:38px 55px}.dashboard-intro.cute-hero{padding:39px 38px 29px;min-height:310px}.cute-hero>.radio-buddy{width:255px}}
+/* 폭 1100px 이하(작은 노트북·태블릿): 히어로의 마스코트 칸을 235px 에서 185px 로 줄이고 마스코트 크기·위치를 맞춥니다. */
 @media(max-width:1100px){.dashboard-intro.cute-hero{grid-template-columns:minmax(0,1fr) 185px}.cute-hero>.radio-buddy{width:195px;right:10px;top:34px}.cute-hero:after{font-size:10px;right:18px}}
+/* 폭 800px 이하(모바일): 사이드바가 화면 위쪽 가로 띠로 바뀌고(position:relative), 메뉴 nav 는 가로로 스크롤되며(flex-shrink:0 으로 버튼이 찌그러지지 않음), 히어로·카드·환영 화면의 여백·글자 크기를 줄입니다. */
+/* .aside-bottom 안의 불필요한 글자는 font-size:0, color:transparent 로 감추고 로그아웃 버튼(#logout)만 오른쪽 위에 따로 보이게 합니다. 모서리 둥글기와 간격도 모바일 화면에 맞게 한 단계 작게 합니다. */
 @media(max-width:800px){
   aside{padding:22px 17px 14px;position:relative;overflow:visible;border-bottom:1px solid #edd8e5}
   aside:before{display:none}aside .brand{padding-bottom:0;border:0}
@@ -172,6 +229,9 @@ footer{border-top-style:dashed;border-color:#ead5e2;color:#8b7284;line-height:1.
   .app-tools{padding:7px 15px;font-size:10px}.save-bar{border-radius:21px}.banner{padding:13px 15px}
   .voice-compose{border-radius:27px}
 }
+/* 폭 360px 이하(아주 작은 휴대폰): 제목 글자와 마스코트 칸을 한 번 더 줄입니다. */
 @media(max-width:360px){.welcome-home h1{font-size:32px}.cute-hero h2{font-size:22px}.dashboard-intro.cute-hero{grid-template-columns:minmax(0,1fr) 90px}.cute-hero>.radio-buddy{width:113px}.stat-card{padding:18px 12px}}
+/* 접근성: 사용자가 OS 설정에서 '동작 줄이기'를 켰다면 모든 애니메이션·전환(transition)·부드러운 스크롤을 끕니다(none !important). 어지러움을 느끼는 사용자를 위한 배려입니다. */
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;scroll-behavior:auto!important;transition:none!important}}
+/* 인쇄할 때: 바탕을 흰색으로, 카드 그림자와 장식(리본, 미니미 스티커)을 숨겨 잉크를 아끼고 읽기 쉽게 합니다. */
 @media print{body{background:white}.card{box-shadow:none}.card:before,.minimi-layer,.minimi-wallpaper{display:none!important}}

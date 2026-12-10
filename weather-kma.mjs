@@ -23,6 +23,7 @@ export const KMA_LABEL='기상청';
 export const KMA_HOURLY_URL='https://www.weather.go.kr/w/rss/dfs/hr1-forecast.do';
 // 시간 상수(ms): HOURLY_TTL 동네예보 캐시 30분 / STALE_MAX 실패 시 낡은 스냅샷을 허용하는 한도 12시간 / MID_TTL 중기예보 캐시 1시간 /
 // MID_RETRY 중기예보 실패 후 재시도 간격 10분 / CURRENT_MAX_AGE 현재값으로 쓸 수 있는 예보 자료의 최대 나이 6시간.
+// TTL = Time To Live(캐시를 믿고 쓰는 유효 시간). 60000ms = 1분이므로 30*60000 = 30분, 3600000ms = 1시간입니다. 너무 자주 요청하면 기상청 서버에 부담이 되고, 너무 길면 예보가 낡아 균형을 잡은 값입니다.
 const HOURLY_TTL=30*60000,STALE_MAX=12*3600000,MID_TTL=60*60000,MID_RETRY=10*60000,CURRENT_MAX_AGE=6*3600000;
 const RSS_RETRY=30*60000,VILAGE_TTL=6*3600000,OBS_TTL=10*60000,OBS_RETRY=10*60000; // RSS 실패 후 API만 쓰는 시간 · 단기예보 발표분 캐시 · 실황 캐시/재시도
 // 단기예보 API 경로와 발표 시각(02·05·08·11·14·17·20·23시, 하루 8번). 발표 후 약 10분이 지나야 조회됩니다.
@@ -42,6 +43,7 @@ const known=value=>value!==null&&value>-900; // 기상청은 값이 없을 때 -
 const compact=text=>String(text??'').replace(/\s+/g,'');
 // 하늘 상태의 심한 정도(동률일 때 더 흐린 쪽을 대표로 고르기 위한 순서).
 const SKY_RANK={'맑음':0,'구름많음':1,'흐림':2};
+// 시간별 행 → 실제 시각(UTC 밀리초). 'YYYY-MM-DD'를 UTC 자정으로 읽고 hour시간을 더한 뒤 KST(UTC+9) 9시간을 빼서, KST 날짜·시각을 UTC 에폭(ms)으로 바꿉니다. 그래서 now(Date.now())와 바로 비교할 수 있습니다.
 const rowTime=row=>Date.parse(row.date+'T00:00:00Z')+row.hour*3600000-9*3600000; // hour 24 = 다음 날 0시
 // 값 목록에서 가장 많이 나온 값(대표 날씨)을 고릅니다. 개수가 같으면 SKY_RANK가 더 큰(더 흐린) 값을 택합니다.
 function dominant(values){
@@ -53,6 +55,8 @@ function dominant(values){
 // RSS 예: <category>서울특별시 중구</category> <tm>202612091700</tm> 아래 <data seq="0"><day>0</day><hour>18</hour><temp>3.0</temp><pop>20</pop><pty>0</pty><wfKor>구름 많음</wfKor>…</data> 가 줄줄이 옵니다.
 // day는 발표일 기준 +일수(0~6), hour는 1~24이므로 날짜 = shiftDate(발표일, day)로 만듭니다. 값이 이상하면 예외, 12행 미만이면 자료 부족으로 봅니다.
 export function parseHourlyRss(xml,expectedName=''){
+ // 점검 순서: ① <rss 로 시작하는 XML인지 ② 지역 표기(category) 일치 ③ 발표시각(tm)이 숫자 12자리(YYYYMMDDHHMM)인지 ④ 각 시간 행의 값 범위 ⑤ 최소 12행.
+ // ①은 기상청이 점검 중 HTML 오류 페이지를 돌려주는 경우를 걸러 냅니다. 값이 하나라도 이상하면 일부만 쓰지 않고 전체를 실패로 처리해 잘못된 예보가 섞이는 것을 막습니다.
  const text=String(xml);
  if(!/<rss[\s>]/.test(text))throw Error('기상청 응답 형식을 확인하지 못했습니다.');
  const name=tag(text,'category')?.trim();
@@ -61,6 +65,7 @@ export function parseHourlyRss(xml,expectedName=''){
  const base=`${issued.slice(0,4)}-${issued.slice(4,6)}-${issued.slice(6,8)}`,rows=[];
  for(const match of text.matchAll(/<data seq="\d+">([\s\S]*?)<\/data>/g)){
   const block=match[1],day=number(tag(block,'day')),hour=number(tag(block,'hour')),temp=number(tag(block,'temp')),pop=number(tag(block,'pop'));
+  // 강수확률(pop)은 0~100 범위일 때만 쓰고 아니면 null(모름)로 둡니다. pty(강수형태) 0은 "강수 없음", wfKor는 한글 날씨 문구입니다.
   if(!Number.isInteger(day)||day<0||day>6||!Number.isInteger(hour)||hour<1||hour>24||!known(temp))throw Error('기상청 시간별 예보 값을 확인하지 못했습니다.');
   rows.push({date:shiftDate(base,day),hour,temp,tmx:number(tag(block,'tmx')),tmn:number(tag(block,'tmn')),pop:known(pop)&&pop>=0&&pop<=100?pop:null,pty:number(tag(block,'pty'))??0,wf:compact(tag(block,'wfKor'))||'확인 중'});
  }
@@ -95,6 +100,8 @@ export function currentFromRows(rows,now){
 // 중기예보 발표(매일 06시·18시, 약 10분 뒤 조회 가능) 중 가장 최근 것의 tmFc
 // 예: KST 07:00 → 당일 '0600', 05:00 → 전날 '1800' → "202612080600" 꼴 문자열.
 export function latestTmFc(now){
+ // 트릭: Date에 9시간(ms)을 더해 두고 getUTC*/toISOString으로 읽으면 서버 시간대와 상관없이 항상 KST 값이 나옵니다.
+ // 18*60+10 = 1090분 = 18시 10분(발표 후 10분 뒤부터 조회 가능), 6*60+10 = 06시 10분. 그 전이면 아직 이전 발표분입니다.
  const kst=new Date(now+9*3600000),date=kst.toISOString().slice(0,10),minutes=kst.getUTCHours()*60+kst.getUTCMinutes();
  const [day,time]=minutes>=18*60+10?[date,'1800']:minutes>=6*60+10?[date,'0600']:[shiftDate(date,-1),'1800'];
  return day.replaceAll('-','')+time;
@@ -103,12 +110,14 @@ export function latestTmFc(now){
 // 발표 10분 뒤부터 조회되므로 now에서 10분을 뺀 시각 기준으로 오늘·어제의 발표 시각 중 이미 지난 것을 고릅니다.
 export function vilageBases(now,count=3){
  const kst=new Date(now-10*60000+9*3600000),day=kst.toISOString().slice(0,10),minutes=kst.getUTCHours()*60+kst.getUTCMinutes(),out=[];
+ // 오늘은 "현재 분(minutes) 이전" 발표 시각만, 어제는 하루 전체(24*60분)를 후보로 둡니다. VILAGE_BASES를 뒤집어(.reverse) 최신 발표분이 먼저 오게 하고, 호출한 쪽은 앞에서부터 시도합니다.
  for(const [date,limit] of [[day,minutes],[shiftDate(day,-1),24*60]])for(const time of [...VILAGE_BASES].reverse())if(Number(time.slice(0,2))*60<=limit)out.push({date:date.replaceAll('-',''),time});
  return out.slice(0,count);
 }
 // 초단기실황은 매시 정각 자료를 10분 뒤부터 조회할 수 있어, 가장 최근 정시와 그 한 시간 전을 차례로 시도합니다.
 // 반환: [{date:'YYYYMMDD',time:'HH00'}]
 export function ncstBases(now){
+ // (now-10분)을 정시(3600000ms 단위)로 내림하면 "발표가 끝난 가장 최근 정시"가 됩니다. 이 값은 UTC 에폭이라 아래에서 9시간을 더해 KST 날짜·시각 문자열로 만듭니다.
  const hour=Math.floor((now-10*60000)/3600000)*3600000;
  return [hour,hour-3600000].map(ms=>{const kst=new Date(ms+9*3600000).toISOString();return {date:kst.slice(0,10).replaceAll('-',''),time:kst.slice(11,13)+'00'};});
 }
@@ -140,6 +149,7 @@ export function parseVilage(items,{name='',x=null,y=null}={}){
 // 육상예보(강수확률 rnSt·날씨 wf; +3~+7일은 오전/오후로 나뉘어 있어 최댓값·"비/눈 문구 우선"으로 합침)와
 // 기온예보(taMin·taMax)를 날짜별로 합칩니다. 최저·최고 값이 없거나 최저가 최고보다 크면 그 날짜는 버립니다.
 export function parseMid(land,temp,issuedDate){
+ // k = 발표일로부터 며칠 뒤인지(3~10). 응답 필드 이름에 k가 들어갑니다(예: taMin3, rnSt3Am, wf8). +3~+7일은 오전(Am)/오후(Pm)로 나뉘고, +8일부터는 하루 한 값입니다.
  const days=new Map();
  for(let k=3;k<=10;k++){
   const min=number(temp?.[`taMin${k}`]),max=number(temp?.[`taMax${k}`]);
@@ -180,16 +190,22 @@ export class KmaWeather{
  status(){const view=h=>({ok:!h.failed.size,lastOk:h.lastOk||null,failing:[...h.failed],lastError:h.failed.size?h.lastError:null});return {hourly:{...view(this.health.hourly),viaApi:[...this.health.hourly.viaApi]},mid:{...view(this.health.mid),enabled:!!this.key}};}
  // 메모리 캐시 + 중복 요청 합치기. ttl은 숫자 또는 결과값을 받아 ms를 돌려주는 함수(예: 낡은 스냅샷이면 1분만 보관). 300개를 넘으면 오래된 것부터 지웁니다.
  once(key,ttl,task){
+  // 순서: ① 캐시(memo)에 만료 전 값이 있으면 즉시 반환 ② 같은 key로 이미 진행 중인 요청(inflight Promise)이 있으면 그 결과를 같이 기다림(요청 합치기) ③ 없으면 task 실행.
+  // Promise(비동기 작업의 "나중에 올 결과" 약속 객체)를 Map에 보관하므로, 동시에 여러 사용자가 같은 지역을 물어도 기상청 요청은 한 번만 나갑니다. 실패하면 캐시하지 않고 finally에서 inflight만 정리합니다.
+  // memo는 Map(삽입 순서 유지)이라 keys().next()가 가장 오래 들어온 항목이며, 300개 상한으로 메모리가 무한히 늘지 않게 합니다.
   const hit=this.memo.get(key);if(hit&&hit.until>this.now())return Promise.resolve(hit.value);
   if(this.inflight.has(key))return this.inflight.get(key);
   const run=task().then(value=>{if(this.memo.size>=300)this.memo.delete(this.memo.keys().next().value);this.memo.set(key,{value,until:this.now()+(typeof ttl==='function'?ttl(value):ttl)});return value;}).finally(()=>this.inflight.delete(key));
   this.inflight.set(key,run);return run;
  }
  // list의 각 항목에 fn을 최대 limit개(기본 6)씩 동시에 실행합니다(기상청 서버에 한꺼번에 몰리지 않도록).
+ // 동작 원리: limit개의 "일꾼" 비동기 함수를 만들고, 공유 카운터 next를 하나씩 올리며 다음 항목을 가져가 처리합니다(JS는 한 줄 실행 중 끼어들지 않아 next++가 안전). 모두 끝날 때까지 Promise.all로 기다립니다.
  async each(list,fn,limit=6){let next=0;await Promise.all(Array.from({length:Math.min(limit,list.length)},async()=>{while(next<list.length)await fn(list[next++]);}));}
  // 동네예보(오늘~글피). 30분 캐시 → DB 스냅샷 → 기상청 요청 순으로 시도하고, 요청이 실패하면 12시간 이내 스냅샷을 대신 사용합니다.
  hourly(loc){
   return this.once('hourly:'+loc.id,value=>value.stale?60000:HOURLY_TTL,async()=>{
+   // DB 스냅샷 검증: JSON이 깨졌거나, 저장된 지역 표기가 현재 지역(kmaName)과 다르거나(코드 개편 후), 행이 없으면 saved=null로 무시합니다.
+   // 반환 객체에 stale:true가 붙으면 "기상청 장애로 낡은 자료를 대신 보여 주는 중"이라는 뜻이며, 위 once()의 ttl 함수가 이때 캐시를 1분(60000ms)만 둡니다.
    const snap=this.db.snapshot('kma-hourly',loc.id);let saved=null;
    try{const data=snap&&JSON.parse(snap.payload);if(data?.name===loc.kmaName&&Array.isArray(data.rows)&&data.rows.length)saved=data;}catch{}
    if(saved&&this.now()-snap.fetched<HOURLY_TTL){await this.fillToday(loc,saved);return saved;} // 재시작 직후의 저장본에도 오늘 최저·최고를 보충
@@ -219,6 +235,7 @@ export class KmaWeather{
  // RSS 한 지역 호출. 응답 표기가 loc.kmaName과 다르면(잘못된 지역 코드) 예외입니다. 받은 뒤 오늘 최저·최고를 보충(fillToday)합니다.
  async hourlyRss(loc){
   const url=new URL(KMA_HOURLY_URL);url.search=new URLSearchParams({zone:loc.zone});
+  // AbortSignal.timeout(6000): 6초(6000ms) 안에 응답이 없으면 요청을 강제로 중단(예외)합니다. 서버가 멈춰도 우리 요청이 영원히 대기하지 않게 하는 장치입니다.
   const response=await this.fetcher(url,{signal:AbortSignal.timeout(6000)});
   if(!response.ok)throw Error('기상청 서버가 응답하지 않습니다(HTTP '+response.status+').');
   const data=parseHourlyRss(await response.text(),loc.kmaName);
@@ -263,6 +280,8 @@ export class KmaWeather{
  async vilageCall(service,params,rows=1500){
   const items=[];
   for(let page=1;page<=4;page++){
+   // 한 번에 최대 rows(기본 1500)행씩 pageNo로 나눠 받습니다. 단기예보는 지점당 수백~천여 행이라 보통 1페이지면 끝나고, 4페이지(최대 6000행)가 안전 상한입니다.
+   // 실황(getUltraSrtNcst)은 항목이 10여 개뿐이라 호출 쪽에서 rows=100을 넘깁니다. dataType:'JSON'은 응답을 XML 대신 JSON으로 요청하는 파라미터입니다.
    const url=new URL(`${this.base}${VILAGE_PATH}/${service}`);
    url.search=new URLSearchParams({[this.keyParam]:this.key,pageNo:String(page),numOfRows:String(rows),dataType:'JSON',...params});
    const json=await this.apiJSON(url,'단기예보'),header=json?.response?.header||{};
@@ -275,6 +294,7 @@ export class KmaWeather{
  }
  // 공공데이터포털 응답을 JSON으로 읽습니다. HTTP 오류에는 포털이 알려 준 사유(예: SERVICE_KEY_IS_NOT_REGISTERED_ERROR)를 붙이며 서비스키는 메시지에 넣지 않습니다.
  async apiJSON(url,label){
+  // 공공데이터포털(API 게이트웨이)은 RSS보다 느릴 수 있어 8초(8000ms) 타임아웃을 줍니다.
   const response=await this.fetcher(url,{signal:AbortSignal.timeout(8000)});
   if(!response.ok){let reason='';try{reason=String((await response.json())?.OpenAPI_ServiceResponse?.cmmMsgHeader?.errMsg||'').slice(0,60);}catch{}throw Error(`${label} 서버가 응답하지 않습니다(HTTP ${response.status}${reason?' '+reason:''}).`);}
   try{return await response.json();}catch{throw Error(label+' 응답 형식을 확인하지 못했습니다.');}
@@ -287,6 +307,8 @@ export class KmaWeather{
     for(const base of ncstBases(this.now())){
      const items=await this.vilageCall('getUltraSrtNcst',{base_date:base.date,base_time:base.time,nx:String(loc.nx),ny:String(loc.ny)},100);
      if(!items?.length)continue;
+     // 실황 항목 코드: T1H=현재 기온(℃), REH=상대습도(%), WSD=풍속(m/s), PTY=강수형태(OBS_PTY_WORD 표). 값은 obsrValue에 문자열로 오므로 number()로 변환합니다.
+     // 최신 정시 자료가 아직 없거나 기온이 -999(없음)이면 한 시간 전 정시(ncstBases의 두 번째 값)로 다시 시도합니다.
      const values=new Map(items.map(item=>[item.category,number(item.obsrValue)])),temperature=values.get('T1H')??null;
      if(!known(temperature))continue;
      return {temperature,rain:OBS_PTY_WORD[values.get('PTY')]||'',humidity:values.get('REH')??null,wind:values.get('WSD')??null,time:`${dashed(base.date)}T${base.time.slice(0,2)}:00`};
@@ -338,6 +360,7 @@ export class KmaWeather{
   await this.each(locations,async loc=>{
    const days=new Map();
    try{
+    // stored: 오늘 날짜의 DB 기록(이전에 받아 둔 예보)입니다. 오늘 예보는 이미 지난 시간이 빠져 최저/최고가 부분값일 수 있어, 아래에서 저장값과 합쳐 보정합니다.
     const hourly=await this.hourly(loc),stored=new Map(this.db.storedDays(loc.id,[range.today]).map(day=>[day.date,day]));
     for(const [date,day] of dailyFromRows(hourly.rows)){
      // 오늘은 이미 지난 시간이 빠져 최저(06시)·최고(15시)가 부분값일 수 있습니다. 저장된 기록의 수집 시간 수가 19 이상이면 06시를, 10 이상이면 15시를 포함한 발표분이라 확정값으로 봅니다.

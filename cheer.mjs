@@ -62,9 +62,11 @@ export const JOKES=[
 const pick=(list,key,r,int,keep)=>{
   // 저장값이 없거나 배열이 아니면 빈 목록으로 시작.
   const recent=Array.isArray(r[key])?r[key]:[];
+  // 목록 전체를 0,1,2... 번호로 바꾼 뒤 최근에 쓴 번호를 뺀 것이 후보(pool)입니다. 문구 자체가 아니라 번호를 저장하므로 방 상태 JSON이 작게 유지됩니다.
   const pool=list.map((_,i)=>i).filter(i=>!recent.includes(i));
   // 후보가 있으면 후보에서, 없으면 전체에서 선택(안전장치).
   const index=pool.length?pool[int(0,pool.length-1)]:int(0,list.length-1);
+  // 새 번호를 뒤에 붙이고 slice(-keep)으로 마지막 keep개만 남깁니다. 칭찬은 keep=10, 개그는 keep=15를 씁니다.
   r[key]=[...recent,index].slice(-keep);
   return index;
 };
@@ -74,6 +76,7 @@ const pick=(list,key,r,int,keep)=>{
 export function compliment(r,target,int){
   // 이름 정리: 문자열 변환 -> 앞뒤 공백 제거 -> 맨 앞 @ 제거.
   const name=String(target||'').trim().replace(/^@/u,'');
+  // [...name]은 문자열을 유니코드 글자 단위로 펼치는 문법이라 이모지 한 개도 1로 셉니다(name.length는 이모지를 2로 셀 수 있음). /[\r\n]/는 줄바꿈 문자(\r, \n)를 찾는 정규식입니다.
   // 20자 초과(이모지 등은 글자 단위로 셈) 또는 줄바꿈이 있으면 거절: 채팅창 도배/명령 주입 방지.
   if([...name].length>20||/[\r\n]/u.test(name))throw Error('이름은 20자 이내로 적어 주세요. 예: !칭찬 별님');
   return {name,text:COMPLIMENTS[pick(COMPLIMENTS,'complimentRecent',r,int,10)]};
@@ -88,6 +91,7 @@ export function joke(r,arg,int,now){
     // 방금 낸 문제가 없거나(lastJoke 없음), 저장된 번호가 목록에 없으면(목록이 바뀐 경우) 같은 안내 오류를 냅니다.
     const last=r.lastJoke;
     if(!last)throw Error('아직 낸 문제가 없어요. !아재개그 로 문제를 받아 보세요.');
+    // 구조 분해: 목록에 해당 번호가 없으면 빈 배열이 되어 q가 undefined가 됩니다(아래 검사에서 걸러짐).
     const [q,a]=JOKES[last.index]||[];
     if(!q)throw Error('아직 낸 문제가 없어요. !아재개그 로 문제를 받아 보세요.');
     return `😆 정답: ${a} (문제: ${q})`;

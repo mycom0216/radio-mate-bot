@@ -44,8 +44,10 @@ export function coordsOf(item){const lon=Number(item?.mapx)/1e7,lat=Number(item?
 const PROVINCE_NAME={'서울특별시':'서울','부산광역시':'부산','대구광역시':'대구','인천광역시':'인천','대전광역시':'대전','울산광역시':'울산','세종특별자치시':'세종','경기도':'경기','강원특별자치도':'강원','충청북도':'충북','충청남도':'충남','전북특별자치도':'전북','경상북도':'경북','경상남도':'경남','제주특별자치도':'제주','전남광주통합특별시':'전남광주'};
 // 네이버가 전화번호를 주는 경우에만 표시하고, 숫자·하이픈·괄호·공백·+ 모양이 아니면 버립니다(링크·스크립트 방지).
 // 예: '062-123-4567' → 그대로, '+82 2-123-4567' → 그대로, '<a>링크</a>' 나 'javascript:…' → ''(버림).
+// 정규식 설명: ^\+? 는 맨 앞의 + 선택, [0-9] 숫자로 시작, [0-9\-() ]{6,17} 는 숫자·하이픈·괄호·공백이 6~17개 이어짐, $ 는 끝. 그러므로 7~18자 길이의 "전화번호 모양"만 통과합니다.
 export function phoneOf(value){const text=cleanText(value).trim();return /^\+?[0-9][0-9\-() ]{6,17}$/.test(text)?text:'';}
 // 네이버 검색 결과의 문자열 정리: <b>…</b> 같은 HTML 태그를 지우고 &amp; &lt; &gt; &quot; &#39; 다섯 가지만 문자로 되돌린 뒤 300자까지만 씁니다. 예: '<b>맛집</b> &amp; 카페' → '맛집 & 카페'
+// 정규식 /<[^>]*>/g 는 '<'로 시작해 '>' 전까지의 모든 글자를 한 태그로 보고(g: 전부) 지웁니다. 엔티티 치환은 객체 표({amp:'&',...})에서 매칭된 이름으로 원래 문자를 찾는 방식입니다. 태그를 먼저 지운 뒤 엔티티를 풀어, 풀린 '<'가 태그로 오해되지 않게 합니다.
 export function cleanText(value){return String(value??'').replace(/<[^>]*>/g,'').replace(/&(amp|lt|gt|quot|#39);/g,(_,e)=>({amp:'&',lt:'<',gt:'>',quot:'"','#39':"'"}[e])).slice(0,300);}
 // 채팅 한 줄을 요청 객체로 바꿉니다. 우선순위: 맛집·카페 → 여행류 → 날씨(weatherRequest) → "!날씨…" 변형 → 짧은 별칭(!우산 부산) → "!전국날씨·날씨·맛집·카페·채팅·대화".
 // "!채팅 …"은 안의 문장에서 여행·날씨·맛집 의도를 다시 찾고, 못 찾으면 {kind:'greeting', arg}(AI·잡담)로 보냅니다. 해당 없으면 null.
@@ -54,6 +56,7 @@ export function assistantRequest(message){
  const dining=diningRequest(message);if(dining)return dining;
  const travel=travelRequest(message);if(travel)return travel;
  const weather=weatherRequest(message);if(weather)return weather;
+ // body: 맨 앞의 '!'와 그 뒤 공백을 뗀 명령 본문. 위의 세 요청(맛집·여행·날씨)은 각 모듈이 먼저 판별하고, 아래는 이 파일이 직접 처리하는 별칭·변형 명령입니다.
  const body=String(message).trim().replace(/^!\s*/,'');
  // 느낌표로 시작하고 "(이번주|다음주|내일|오늘|현재)* (전국)? 날씨" 꼴이면 날씨 명령으로 봅니다. 예: "!이번주 전국 날씨 2" → {kind:'전국날씨', arg:'이번주 전국 2'}
  if(String(message).trim().startsWith('!')&&/^(?:(?:이번\s*주|다음\s*주|내일|오늘|현재)\s*)*(?:전국\s*)?(?:(?:이번\s*주|다음\s*주|내일|오늘|현재)\s*)*날씨(?:\s|$)/u.test(body))return {kind:body.includes('전국')?'전국날씨':'날씨',arg:body.replace(/날씨/u,'').trim()};
@@ -73,6 +76,8 @@ export function assistantRequest(message){
 // Promise.allSettled와 같지만 한 번에 limit개씩만 실행합니다. (외부 API에 요청이 한꺼번에 몰리지 않도록)
 // 최대 limit개씩만 동시에 실행하며 결과는 입력 순서를 유지합니다. 한 건이 실패해도 던지지 않고 {status:'rejected'}로 담습니다(그래서 Promise.allSettled와 같은 모양).
 async function settleLimited(list,limit,run){
+ // 동작 원리: "일꾼(worker)" 함수를 limit개 동시에 띄우고, 각 일꾼은 공용 번호표(next)를 하나씩 뽑아(next++) 자기 차례 항목을 처리합니다. JS는 한 번에 한 줄씩 실행되므로 같은 번호를 두 일꾼이 뽑는 일은 없습니다.
+ // 결과는 처리가 끝난 순서가 아니라 results[i]에 원래 자리(i)로 넣어 입력 순서를 보존합니다. 항목 수보다 일꾼이 많을 필요는 없어 Math.min으로 제한합니다.
  const results=new Array(list.length);let next=0;
  const worker=async()=>{while(next<list.length){const i=next++;try{results[i]={status:'fulfilled',value:await run(list[i])};}catch(reason){results[i]={status:'rejected',reason};}}};
  await Promise.all(Array.from({length:Math.min(limit,list.length)},worker));
@@ -96,6 +101,7 @@ export class Lifestyle {
  // 안내 문구용 지역 이름 목록(기상청 DB가 있으면 DB의 사용 중인 지역, 없으면 17개 시·도).
  regionNames(){return this.weatherDb?this.weatherDb.names():regions.map(r=>r[0]);}
  // 안내 문구용 지역 목록: 스푼 채팅 200자를 넘지 않도록 앞에서부터 담고 나머지는 "외 N곳"으로 줄입니다.
+ // 140자 제한 이유: 이 목록 앞뒤에 다른 안내 문구가 붙어도 채팅 한 건 200자 안에 들어오게 여유를 두기 위함입니다. 한 곳이라도 넘기면 그 앞까지만 담고 나머지 수를 "외 N곳"으로 표시합니다.
  regionListText(){const names=this.regionNames();let text='',count=0;for(const name of names){const next=text?text+' · '+name:name;if(next.length>140)break;text=next;count++;}return text+(count<names.length?` 외 ${names.length-count}곳`:'');}
  // 입력한 지역 이름 → 지원하는 지역 id 또는 null. 기상청 DB가 있으면 DB 별칭·이름으로, 없으면 aliases 표로 찾습니다('서울특별시' → '서울' 처럼 시·도 꼬리도 뗍니다).
  resolveRegion(text){
@@ -111,10 +117,13 @@ export class Lifestyle {
  // 네이버 검색 키가 모두 설정되어 있는지.
  get configured(){return !!(this.clientId&&this.clientSecret);}
  // TTL 캐시 + 중복 요청 합치기: ttl(ms) 안의 값은 재사용하고, 같은 key로 진행 중인 요청이 있으면 그 Promise를 함께 기다립니다. 실패한 요청은 저장하지 않으며, 200건을 넘으면 가장 오래된 것부터 지웁니다.
+ // 읽는 순서: ①유효한 캐시(until이 지금보다 뒤)가 있으면 그 값 ②같은 key로 이미 진행 중인 요청(pending)이 있으면 그 Promise ③없으면 fn()을 실행해 결과를 캐시에 저장. 성공했을 때만 저장하므로(.then) 실패는 다음 호출에서 다시 시도됩니다.
+ // .finally는 성공·실패와 무관하게 진행 중 표시를 지웁니다. Map.keys().next().value는 가장 먼저 넣은 키라 "가장 오래된 항목"을 지우는 단순한 방식(FIFO)입니다. Promise는 "나중에 끝나는 작업"을 나타내는 객체입니다.
  async cached(key,ttl,fn){const old=this.cache.get(key);if(old&&old.until>this.now())return old.value;if(this.pending.has(key))return this.pending.get(key);const task=fn().then(value=>{if(this.cache.size>=200)this.cache.delete(this.cache.keys().next().value);this.cache.set(key,{value,until:this.now()+ttl});return value;}).finally(()=>this.pending.delete(key));this.pending.set(key,task);return task;}
  // 네이버 검색 API용 JSON GET. 6초 타임아웃으로 최대 2번 시도합니다(연결 실패·형식 오류·5xx일 때만 한 번 더). 401/403은 인증·권한, 429는 호출 한도 안내 문구로 바꿔 던집니다.
  // 키는 헤더로만 보내며 오류 메시지에 포함하지 않습니다.
  async json(url,headers={}){
+  // attempt는 0(첫 시도)과 1(재시도). continue는 다음 반복(재시도)으로 넘어가며, 두 번째 시도에서도 실패하면 아래 throw로 사용자용 문구를 던집니다. 4xx(키·한도 문제)는 다시 해도 소용없어 재시도하지 않습니다.
   for(let attempt=0;attempt<2;attempt++){
    let res;try{res=await this.fetcher(url,{headers,signal:AbortSignal.timeout(6000)});}catch{if(!attempt)continue;throw Error('검색 서버에 연결하지 못했습니다. 잠시 후 다시 시도해주세요.');}
    if(res.ok){try{return await res.json();}catch{if(!attempt)continue;throw Error('검색 응답 형식을 확인하지 못했습니다.');}}
@@ -127,6 +136,7 @@ export class Lifestyle {
  // proxy·direct는 실패하면 5분 동안 건너뜁니다(weatherRetryAt). archive는 마지막 수단이라 쉬지 않으며, 이것도 실패하면 마지막 원인 문구로 예외를 던집니다.
  // 응답 검사: 배열이고 길이가 요청한 지점 수(count)와 같으며 각 항목에 current(현재) 또는 daily.time(일별)이 있어야 합니다(지점이 하나면 배열로 감쌈).
  async weatherJSON(url,period,count=regions.length,allowProxy=true){
+  // 같은 요청(쿼리 포함)에서 서버 주소(호스트)만 바꾼 복사본을 만들어 마지막 대체 경로로 씁니다.
   const reserve=new URL(url);
   reserve.hostname='historical-forecast-api.open-meteo.com';
   const providers=[{id:'direct',url,timeout:4000},{id:'archive',url:reserve,timeout:7000}];
@@ -135,6 +145,8 @@ export class Lifestyle {
    const timestamp=Date.now(),body=JSON.stringify({period}),signature=createHmac('sha256',this.weatherProxyKey).update(timestamp+'\n'+body).digest('hex');
    providers.unshift({id:'proxy',url:this.weatherProxyURL,timeout:5000,options:{method:'POST',headers:{'Content-Type':'application/json','x-radiomate-time':String(timestamp),'x-radiomate-signature':signature},body}});
   }
+  // 경로를 순서대로 시도합니다. 최근 실패로 쉬는 중(weatherRetryAt이 아직 미래)인 경로는 건너뛰고, 성공하면 쉬는 표시를 지운 뒤 바로 반환합니다. 실패하면 300000ms(5분) 동안 그 경로를 쉽니다.
+  // AbortSignal.timeout(ms)은 응답이 그 시간 안에 오지 않으면 요청을 중단시킵니다. failure는 "어느 단계에서 실패했는지"에 따라 최종 오류 문구를 바꾸기 위한 변수입니다.
   for(const provider of providers){
    if(provider.id!=='archive'&&this.weatherRetryAt.get(provider.id)>this.now())continue;
    let failure='날씨 서버에 연결하지 못했습니다. 잠시 후 다시 조회해주세요.';
@@ -297,6 +309,7 @@ export class Lifestyle {
  // 네이버 장소의 좌표(WGS84 ×10^7)가 우리나라 범위일 때만 거리를 계산하고, 가까운 순서로 정렬해 거리 문구를 붙입니다.
  rankByDistance(items,center){
   if(!center)return items;
+  // "장식 후 정렬(decorate-sort)": 각 장소에 거리(km)와 원래 순서(index)를 붙여 두고, 거리 오름차순으로 정렬합니다. 거리를 모르면(null) Infinity로 보아 맨 뒤로 보내고, 거리가 같으면 원래 순서(네이버 관련도)를 유지합니다. 거리는 소수 둘째 자리까지 반올림합니다.
   const decorated=items.map((item,index)=>{const km=distanceKm(center,item);return {item:km===null?item:{...item,distanceKm:Math.round(km*100)/100,distance:distanceText(km)},km,index};});
   return decorated.sort((a,b)=>(a.km??Infinity)-(b.km??Infinity)||a.index-b.index).map(x=>x.item);
  }
@@ -319,13 +332,17 @@ export class Lifestyle {
   const guide=`지역 목록: !${kind}추천 전국 1`;
   if(!this.configured)return `전국 ${kind} 추천에는 네이버 검색 키가 필요해요. ${guide}`;
   // 채팅 한 건에 담을 수 있는 세 지역을 한국 날짜가 바뀔 때마다 바꿉니다.
+  // day: 한국시간 기준 "1970-01-01부터 며칠째"인 정수(밀리초 → 하루 86400000ms로 나눈 몫, 9시간=32400000ms 보정). 날짜가 바뀌면 값이 1 늘어 아래 지역 선택이 한 칸씩 이동합니다.
+  // terms: 검색어 꼬리(맛집이면 식사시간·음식 종류, 마지막에 '맛집/카페'). selections: 전체 지역 목록에서 6칸 간격 세 곳(나머지 연산 %로 목록 끝을 넘으면 처음으로 돌아감).
   const day=Math.floor((this.now()+32400000)/86400000),terms=[kind==='맛집'?meal:'',foodType,kind].filter(Boolean).join(' ');
   const selections=[0,6,12].map(offset=>diningRegions[(day+offset)%diningRegions.length]);
   const rows=await this.cached('nationwide-dining:'+JSON.stringify([day,terms]),300000,async()=>{
+   // Promise.allSettled: 세 검색을 동시에 실행하고 일부가 실패해도 모두 끝날 때까지 기다려 각 결과를 {status,value|reason}으로 돌려줍니다.
    const results=await Promise.allSettled(selections.map(async ({name,areas})=>{
     const area=areas[0],items=await this.placeItems(`${name} ${area} ${terms}`);
     // 검색어와 다른 지역의 검색 결과는 채팅 추천에 넣지 않습니다.
     const match=items.find(item=>{
+     // 주소의 첫 낱말(예: '광주광역시')을 짧은 시·도 이름('광주')으로 바꿔 검색한 지역(name)과 비교합니다. 변환 표에 없으면 별칭표 → '특별시/광역시' 꼬리 제거 순으로 시도합니다.
      const prefix=item.address.trim().split(/\s+/u)[0];
      const province=PROVINCE_NAME[prefix]||aliases[prefix]||prefix.replace(/(?:특별자치[시도]|특별시|광역시)$/u,'');
      return item.title.trim()&&(province===name||province==='전남광주'&&['전남','광주'].includes(name)&&item.address.includes(area));
@@ -368,7 +385,9 @@ export class Lifestyle {
    const nearAreas=nearQueries.map(near=>near.slice(0,near.length-terms.length).trim()).filter(Boolean);
    const wide=extended&&!foodType?[region,...nearAreas].flatMap(area=>types.map(type=>`${area} ${type} ${suffix}`)):[];
    const queries=[...new Set([query,...(extended?alternatives:[]),...nearQueries,...wide])].slice(0,Lifestyle.PLACE_QUERY_MAX);
+   // primary(기본 검색)는 먼저 단독으로 실행해 키 오류 등을 즉시 예외로 알리고, 나머지(extra)는 동시에 PLACE_CONCURRENCY(6)개씩만 실행합니다(외부 API에 요청이 몰리지 않게). 실패한 검색은 건너뛰고 partial 표시만 남깁니다.
    const primary=await this.placeItems(query),extra=await settleLimited(queries.slice(1),Lifestyle.PLACE_CONCURRENCY,query=>this.placeItems(query));
+   // 중복 제거: 상호+주소를 NFKC 정규화·공백 제거·소문자화한 키로 만들어 Set(중복 없는 집합)에 넣어 이미 본 장소를 건너뜁니다. 같은 가게가 여러 검색어에서 반복해 나오기 때문입니다.
    const items=[],seen=new Set();for(const item of [...primary,...extra.flatMap(result=>result.status==='fulfilled'?result.value:[])]){const key=(item.title+'|'+item.address).normalize('NFKC').replace(/\s/gu,'').toLocaleLowerCase('ko');if(item.title.trim()&&!seen.has(key)){seen.add(key);items.push(item);}}
    const ranked=this.rankByDistance(items,center).slice(0,Lifestyle.PLACE_MAX);
    return {configured:true,source:'네이버 지역 검색',query,searchUrl,queries,expanded:extended,fetchedAt:new Date(this.now()).toISOString(),items:ranked,center:center?{label:center.level==='dong'?placeLabel(center):districtLabel(center),lat:center.lat,lon:center.lon}:null,nearby:nearQueries.length>0,partial:extra.some(result=>result.status==='rejected'),note:extended?`검색어 ${queries.length}개(음식 종류·근처 지역별)의 결과를 합쳐 중복을 제외했습니다. 최대 ${Lifestyle.PLACE_MAX}곳이며 통합 인기 순위가 아닙니다.`+' 영업시간·가격은 방문 전 확인하세요. 영업시간·전화번호는 각 장소의 지도 보기에서 확인할 수 있습니다.':'네이버 검색 관련도 순입니다. 영업시간·가격은 방문 전 확인하세요. 영업시간·전화번호는 각 장소의 지도 보기에서 확인할 수 있습니다.'};
@@ -376,6 +395,7 @@ export class Lifestyle {
  }
  // 현재 날씨를 여러 지역에 대해 한 줄로 비교합니다.
  async compareRegions(ids){
+  // 지역마다 현재 날씨를 동시에 가져옵니다(캐시 덕분에 같은 데이터를 중복 호출하지 않음). 한 곳이라도 요청 자체가 실패하면 Promise.all이 예외를 던져 전체가 실패합니다.
   const pages=await Promise.all(ids.map(id=>this.weather({region:id}))),items=ids.map((id,i)=>pages[i].items.find(item=>item.region===id)).filter(Boolean);
   if(!items.length)throw Error('날씨 정보를 가져오지 못했어요.');
   const sources=orderSources(pages.map(page=>page.source).flatMap(source=>String(source).split('+')));
@@ -438,6 +458,7 @@ export class Lifestyle {
  // 명령어 없는 자유 대화. 방송 채팅에 오류 문구가 흘러가지 않도록 예외 대신 결과 객체로 돌려줍니다(text가 null이면 답하지 않음).
  // 명령어 없는 자유 대화. 반환 {text}(답할 문장), {text:null,reason}: unconfigured(AI 키 없음)·skipped(AI가 끼어들지 않기로 함)·error(실패, message 포함).
  async converse(text,context){
+  // 호출 전 검사: AI 연결이 없거나 키가 없으면 비용·오류 없이 "답하지 않음"으로 끝냅니다. natural:true는 AIChat에 "자유 대화 모드(짧은 간격·짧은 대기·짧은 기록)"로 처리하라고 알리는 표시입니다.
   if(!this.ai?.configured)return {text:null,reason:'unconfigured'};
   try{const answer=await this.ai.answer(text,{...context,natural:true});return answer?{text:answer}:{text:null,reason:'skipped'};}
   catch(error){return {text:null,reason:'error',message:error.message};}
@@ -449,6 +470,7 @@ export class Lifestyle {
   const {kind,arg}=request;if(travelKinds.has(kind))return await travelAnswer(this,request);if(kind==='greeting'){if(arg==='초기화'&&this.ai&&context){this.ai.reset(context);return 'AI 대화 기록을 초기화했어요 ♡';}if(this.ai?.configured&&context)return await this.ai.answer(arg,context);return smallTalk(arg,{name:context?.nickname,botName:context?.botName,hour:new Date(this.now()+32400000).getUTCHours(),int:context?.int})||fallbackChat;}
   if(kind==='전국날씨'||kind==='날씨'){
    // 날씨 분기: parseWeatherQuery로 기간·지역·부가 기능을 읽은 뒤 ① 도움말 ② 시·군·구 주간 예보 ③ 여러 지역 비교 ④ 전국 단위 부가 안내 ⑤ 지역 해석(시·도 → 실패 시 시·군·구·동) ⑥ 부가 기능 ⑦ 기간 예보 ⑧ 현재 날씨 순서로 처리합니다.
+   // selection: 입력 문장을 해석한 결과 {period(기간), region(지역 문자열), mode(부가 기능), page, date/start...}. 이후 분기는 이 값을 기준으로 합니다.
    const selection=parseWeatherQuery(arg,this.now());let region=selection.region;
    if(selection.mode==='help')return weatherHelp;
    // 이번주·다음주 예보이면서 시·도 대표 지점이 아닌 시·군·구가 한 곳으로 정해질 때(또는 !전국날씨)는 한 번에 한 지역·이틀씩 페이지로 안내합니다(257곳 전체를 한꺼번에 조회하지 않음).
@@ -499,6 +521,7 @@ export class Lifestyle {
   let result;try{result=await this.places({...query,kind});}catch(error){if(context?.strict)throw error;return '장소 검색을 완료하지 못했어요. '+error.message+'\n!'+kind+' '+query.region+' 으로 다시 시도해주세요.';}
   if(!result.configured)return result.searchUrl.length<=160?'네이버 검색 키 설정이 필요해요. 지도에서 직접 찾아보세요.\n'+result.searchUrl:'네이버 검색 키 설정이 필요해요. 앱의 날씨·맛집 메뉴에서 지도 검색을 열어주세요. 검색어: '+result.query;
   if(!result.items.length)return '검색 결과가 없어요. 지역명을 조금 더 자세히 입력해주세요.';
+  // 200자 제한 처리: 제목 22자·주소 28자로 줄인 상위 2곳을 한 줄로 만들고, 앞(prefix)과 뒤(tail) 길이를 뺀 나머지 자리만큼만 본문을 자른 뒤 합칩니다. 링크(tail)가 잘리지 않도록 링크 자리는 먼저 확보합니다.
   const names=result.items.slice(0,2).map((x,i)=>`${i+1}. ${x.title.slice(0,22)}${x.distance?`(${x.distance})`:''} · ${x.address.slice(0,28)}${x.telephone?' ☎'+x.telephone:''}`).join(' / '),prefix='네이버 지역 검색 · '+result.query+'\n',tail='\n'+(result.searchUrl.length<=100?result.searchUrl:'지도·더 많은 결과: 앱의 날씨·맛집 메뉴');
   return prefix+names.slice(0,Math.max(0,200-prefix.length-tail.length))+tail;
 

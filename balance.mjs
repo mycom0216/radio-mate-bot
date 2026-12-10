@@ -62,10 +62,12 @@ export function pickBalance(r,int){
   // 저장된 값이 배열이 아니면(없음/손상) 빈 목록으로 시작합니다.
   const recent=Array.isArray(r.balanceRecent)?r.balanceRecent:[];
   // pool: 최근에 쓰지 않은 질문 인덱스 후보.
+  // map((_,i)=>i)는 질문 배열을 0,1,2... 번호 목록으로 바꾸고, filter가 최근 목록에 들어 있는 번호를 뺍니다.
   const pool=BALANCE_QUESTIONS.map((_,i)=>i).filter(i=>!recent.includes(i));
   // 후보가 있으면 후보 중에서, 모두 최근에 쓴 경우(후보 0개)에만 전체에서 무작위 선택합니다. int(a,b)는 양끝 포함 난수.
   const index=pool.length?pool[int(0,pool.length-1)]:int(0,BALANCE_QUESTIONS.length-1);
   // 방금 고른 인덱스를 기록하고 최근 20개만 유지합니다(질문이 20개 이하가 되면 후보가 항상 비는 문제가 생기니 질문 수는 21개 이상으로 유지).
+  // [...recent,index]는 기존 목록 뒤에 새 번호를 붙인 새 배열이고, slice(-20)은 뒤에서 20개만 남깁니다(오래된 것부터 잊힘).
   r.balanceRecent=[...recent,index].slice(-20);
   return BALANCE_QUESTIONS[index];
 }

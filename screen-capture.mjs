@@ -18,12 +18,16 @@ const hash=value=>createHash('sha256').update(value).digest('hex');
 // DJ는 관리 화면에서 보관된 캡처를 보고(태블릿·폰 브라우저 포함) 기기에 내려받습니다. 파일 이름은 서버가 만든 영문·숫자뿐이라 경로를 속일 수 없고,
 // 파일은 그 DJ 방(room)에만 속하며 로그인한 해당 DJ에게만 보여 줍니다.
 // PNG 파일의 시작 8바이트(시그니처)와 마지막 IEND 청크 12바이트. 위장 파일 검사에 씁니다.
+// 시그니처(매직 넘버) = 파일 종류마다 맨 앞에 정해진 고정 바이트. 확장자(.png)는 이름만 바꾸면 속일 수 있지만 내용의 앞뒤 바이트까지 맞추기는 어려워 위장 파일 1차 방어가 됩니다.
+// PNG_END의 앞 4바이트(0,0,0,0)는 IEND 청크의 데이터 길이(0), 'IEND'(0x49 45 4e 44) 뒤 4바이트는 CRC(체크섬)입니다.
 const PNG_SIGNATURE=Buffer.from([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a]),PNG_END=Buffer.from([0,0,0,0,0x49,0x45,0x4e,0x44,0xae,0x42,0x60,0x82]);
 // status가 붙은 Error를 만드는 헬퍼(예외로 던질 때 throw fail(...)).
 const fail=(message,status=400)=>Object.assign(Error(message),{status});
 // PNG 한 장이 정말 PNG인지(서명·IHDR 크기·IEND 끝)와 화면 크기가 상식적인지 확인하고 가로·세로를 돌려줍니다.
 // 후원 순간 영상(WebM)인지 확인합니다: EBML 머리표(1A 45 DF A3)와 문서 종류 'webm', 크기 8KB~50MB.
 export function inspectVideo(bytes){
+ // 0x1a45dfa3 = EBML 머리표(WebM/Matroska 컨테이너의 시작 4바이트). 앞 64바이트 안에 문서 종류 문자열 'webm'이 있는지도 확인합니다. 영상 안 프레임까지 해석하지는 않아 {}(크기 정보 없음)를 돌려줍니다.
+ // 두 번째 인자(413/400): 50MB 초과면 413(Payload Too Large), 그 밖의 크기 오류는 400, 형식이 틀리면 415(Unsupported Media Type)입니다.
  if(!Buffer.isBuffer(bytes)||bytes.length<8*1024||bytes.length>50*1024*1024)throw fail('영상 크기가 올바르지 않습니다. (8KB~50MB)',bytes?.length>50*1024*1024?413:400);
  if(bytes.readUInt32BE(0)!==0x1a45dfa3||!bytes.subarray(0,64).includes(Buffer.from('webm')))throw fail('올바른 WebM 영상이 아닙니다.',415);
  return {};
@@ -32,6 +36,7 @@ export function inspectVideo(bytes){
 export function inspectPng(bytes){
  if(!Buffer.isBuffer(bytes)||bytes.length<1000||bytes.length>8*1024*1024)throw fail('PNG 크기가 올바르지 않습니다. (1KB~8MB)',bytes?.length>8*1024*1024?413:400);
  if(!bytes.subarray(0,8).equals(PNG_SIGNATURE)||bytes.readUInt32BE(8)!==13||bytes.toString('latin1',12,16)!=='IHDR'||!bytes.subarray(-12).equals(PNG_END))throw fail('올바른 PNG 이미지가 아닙니다.',415);
+ // PNG 구조: 8바이트 시그니처 뒤에 [길이 4B][종류 4B][데이터][CRC 4B] 청크가 이어지고, 첫 청크는 항상 IHDR(길이 13)입니다. 그래서 offset 8=길이(13), 12~16='IHDR', 16~20=가로, 20~24=세로(모두 빅엔디언 4바이트 정수)를 읽습니다.
  const width=bytes.readUInt32BE(16),height=bytes.readUInt32BE(20);
  if(width<100||height<100||width>10000||height>10000)throw fail('화면 크기가 올바르지 않습니다.');
  return {width,height};
@@ -59,6 +64,8 @@ export class ScreenCapture {
  // 확장용 토큰을 새로 발급합니다(이전 토큰은 무효가 됨). 평문 토큰은 이 반환값으로만 한 번 전달되고 저장소에는 해시만 남습니다.
  issue(room){
   if(!this.authorized(room))throw Error('실제 DJ 계정을 먼저 연결해주세요.');
+  // randomBytes(32) = 암호학적으로 안전한 난수 32바이트(256비트) → base64url 인코딩하면 43자(= server.mjs의 {43} 정규식과 대응). 유효기간 12시간(12*3600000ms).
+  // 같은 방에 다시 발급하면 r.screenCapture 전체가 새 객체로 교체되므로 이전 토큰과 대기 이벤트는 자동으로 무효가 됩니다.
   const token=randomBytes(32).toString('base64url'),expiresAt=this.now()+12*3600000;
   this.store.transaction(room,r=>{r.screenCapture={tokenHash:hash(token),expiresAt,events:[],sequence:0};});
   return {token,expiresAt,dj:this.store.load(room).name};
@@ -69,6 +76,7 @@ export class ScreenCapture {
  prune(){for(const room of this.store.ids()){const config=this.store.load(room)?.screenCapture;if(!config)continue;if(config.expiresAt<=this.now()||!this.authorized(room)){this.revoke(room);continue;}if(config.events.some(event=>this.now()-event.receivedAt>120000))this.store.transaction(room,r=>{r.screenCapture.events=r.screenCapture.events.filter(event=>this.now()-event.receivedAt<=120000);});}}
  // 확장이 보낸 토큰으로 방 ID를 찾습니다. 해시를 상수 시간 비교하고 만료·연결 상태까지 확인합니다. 없으면 null.
  resolve(token){
+  // 저장된 해시와 입력 토큰의 해시를 timingSafeEqual(항상 같은 시간이 걸리는 비교)로 견줍니다. 일반 ===는 앞부분이 다르면 빨리 끝나 응답 시간 차이로 값을 추측당할 수 있는데(타이밍 공격), 이를 막기 위함입니다. 길이가 같아야 하므로 64자(hex) 검사를 먼저 합니다.
   if(typeof token!=='string'||!/^[A-Za-z0-9_-]{43}$/.test(token))return null;const key=hash(token);
   for(const room of this.store.ids()){const data=this.store.load(room)?.screenCapture;if(data?.expiresAt>this.now()&&typeof data.tokenHash==='string'&&data.tokenHash.length===64&&timingSafeEqual(Buffer.from(key),Buffer.from(data.tokenHash))&&this.authorized(room))return room;}
   return null;
@@ -79,6 +87,7 @@ export class ScreenCapture {
   for(const value of [data?.time,data?.sentTime,data?.createdAt,data?.created,data?.timestamp]){
    if(value===undefined||value===null||value==='')continue;
    let ms=typeof value==='number'?value:/^\d+(\.\d+)?$/.test(String(value).trim())?Number(value):Date.parse(value);
+   // 1e11(= 1000억)은 밀리초로 보면 1973년이라 그보다 작은 값은 현실의 밀리초일 수 없고, 초 단위(Unix time)로 판단해 1000을 곱합니다. (초 단위 현재 시각은 약 1.7e9)
    if(Number.isFinite(ms)&&ms>0&&ms<1e11)ms*=1000; // 초 단위 값
    if(Number.isFinite(ms))return {ms,fromEvent:true};
   }
@@ -97,6 +106,8 @@ export class ScreenCapture {
   if(amount<min)return note('below-min');
   const {ms:time,fromEvent}=ScreenCapture.eventTime(data,now);
   if(fromEvent&&Math.abs(now-time)>120000)return note('stale');
+  // 같은 후원이 SSE로 두 번 와도 한 번만 기록하도록 이벤트 id(없으면 내용 전체)를 해시해 중복 키로 씁니다. 대기 목록(events)은 최근 2분(120000ms)·최대 100건만 유지합니다.
+  // result 기본값 'duplicate'는 트랜잭션 안에서 새로 push했을 때만 'recorded'로 바뀝니다(연동이 그 사이 만료됐으면 'not-connected').
   const id=hash(frame.id||JSON.stringify(data));let result='duplicate';
   this.store.transaction(room,r=>{const config=r.screenCapture;if(!config||config.expiresAt<=now){result='not-connected';return;}
    config.events=config.events.filter(event=>now-event.receivedAt<=120000);
@@ -114,6 +125,7 @@ export class ScreenCapture {
   if(!this.dir)throw fail('이 서버에는 캡처를 보관할 폴더가 설정되어 있지 않습니다.',503);
   const eventId=String(meta?.eventId||''),frame=Number(meta?.frame),amount=Number(meta?.amount),time=Number(meta?.time),nickname=String(meta?.nickname||'').normalize('NFKC').replace(/[\u0000-\u001f\u007f]/g,'').trim().slice(0,40)||'청취자';
   if(!/^[A-Za-z0-9_-]{1,80}$/.test(eventId)||!Number.isInteger(frame)||frame<1||frame>9||!Number.isSafeInteger(amount)||amount<0||!Number.isFinite(time))throw fail('캡처 정보가 올바르지 않습니다.');
+  // 속도 제한(슬라이딩 윈도): 방마다 최근 업로드 시각(ms) 배열을 두고 60초(60000ms) 이내 것만 남겨 개수를 셉니다. 한도(30장)에 이르면 429(Too Many Requests)로 거절합니다.
   const now=this.now(),recent=(this.hits.get(room)||[]).filter(at=>now-at<60000);
   if(recent.length>=30)throw fail('캡처 업로드가 너무 많습니다. 잠시 후 다시 시도해주세요.',429);
   const {width,height}=inspectPng(bytes);
@@ -125,6 +137,8 @@ export class ScreenCapture {
  // 파일 한 개를 디스크에 쓰고 목록(DB)에 기록한 뒤 보관 한도를 정리합니다. (사진과 영상이 함께 씁니다)
  // 파일을 임시 이름으로 쓰고 rename 하는 방식(중간에 끊겨도 반쪽 파일이 남지 않음)으로 저장한 뒤 DB에 기록하고 한도를 정리합니다. 경로는 해시된 방 키/날짜(한국시간)/파일명 구조입니다.
  persist(room,{eventId,frame,amount,time,nickname,bytes,width,height,ext,label},now){
+  // id: 난수 12바이트 = hex 24자(files()/file()의 24자 검사와 대응). stamp: 후원 시각에 9시간을 더한 KST 'YYYY-MM-DDTHH:MM:SS...' 문자열. roomKey: 방 ID를 해시한 앞 16자라 폴더 이름에 방 ID가 그대로 드러나지 않습니다.
+  // 파일명 예: 213045_500spoon_ab12cd34_f1_9f3a1c.png (시분초_금액_후원ID앞8자_종류_난수6자). 사용자 입력(닉네임)은 파일명에 넣지 않아 경로 조작이 불가능합니다.
   const id=randomBytes(12).toString('hex'),stamp=new Date(time+9*3600000).toISOString(),day=stamp.slice(0,10),roomKey=hash(room).slice(0,16);
   const file=`${stamp.slice(11,19).replaceAll(':','')}_${amount}spoon_${eventId.slice(0,8)}_${label}_${id.slice(0,6)}.${ext}`,relative=`${roomKey}/${day}/${file}`,full=join(this.dir,...relative.split('/'));
   mkdirSync(join(this.dir,roomKey,day),{recursive:true});
@@ -160,6 +174,7 @@ export class ScreenCapture {
  file(room,id){
   const row=/^[a-f0-9]{24}$/.test(String(id))?this.store.db.prepare('SELECT * FROM capture_files WHERE id=? AND room=?').get(id,room):null;
   if(!row||!this.dir)throw fail('보관된 캡처를 찾을 수 없습니다.',404);
+  // resolve가 '..' 같은 경로 조각을 정리한 최종 경로를 만들고, 그 경로가 보관 폴더(+구분자) 밖이면 거절합니다(path traversal 방지). 구분자(sep)를 붙여 'captures2' 같은 이웃 폴더와 앞부분이 같아서 통과하는 실수를 막습니다.
   const full=resolve(this.dir,...row.path.split('/'));
   if(!full.startsWith(this.dir+sep)||!existsSync(full))throw fail('캡처 파일이 서버에서 삭제되었습니다.',404);
   return {data:readFileSync(full),row,kind:row.path.endsWith('.webm')?'video':'image',mime:row.path.endsWith('.webm')?'video/webm':'image/png'};
@@ -190,6 +205,7 @@ export class ScreenCapture {
   if(old.length)this.remove(room,old);
   let {count,bytes}=this.usage(room);
   while(count>this.maxFiles||bytes>this.maxBytes){
+   // 반복마다 usage를 다시 계산해 한도 이하가 되면 멈춥니다. 지울 것이 없으면(oldest 비어 있음) 무한 루프를 막기 위해 break 합니다. 86400000ms = 하루(위의 기간 정리에서 retentionDays를 ms로 바꿀 때 사용).
    // 넘친 만큼만(개수 초과분, 용량 초과면 한 장씩) 가장 오래된 것부터 지웁니다.
    const oldest=this.store.db.prepare('SELECT id,size FROM capture_files WHERE room=? ORDER BY created ASC,rowid ASC LIMIT ?').all(room,Math.max(1,count-this.maxFiles));
    if(!oldest.length)break;
