@@ -787,7 +787,7 @@ export class Engine {
   // naturalReply 가 미리 만든 대화 답변을 트랜잭션 안에서 확정합니다: 조용 모드 확인, 지역 되묻기 대기 등록/해제,
   // lastResponse·말투 훈련용 lastTalk 기록, 로그. 한 메시지는 200자로 자르고 남는 쪽은 more 로 이어 보냅니다.
   naturalCommand(r,e,now,prepared){
-    if(r.settings.quiet&&prepared.trigger!=='call'&&prepared.trigger!=='session')return {text:null,suppressed:'quiet'}; // 조용 모드에서도 봇을 직접 부르면 대답
+    if(r.settings.quiet&&prepared.trigger!=='call')return {text:null,suppressed:'quiet'}; // 조용 모드: 봇 이름을 직접 부를 때만 대답(이어 말하기도 안 함)
     if(prepared.promptKey){
       this.diningPrompts.delete(prepared.promptKey);
       if(prepared.needsRegion){if(this.diningPrompts.size>=1000)this.diningPrompts.delete(this.diningPrompts.keys().next().value);this.diningPrompts.set(prepared.promptKey,{kind:prepared.assistantRequest.kind,arg:'',expires:now+120000});}
