@@ -53,6 +53,7 @@ import {touchQueue,applySongAction} from './song-queue.mjs';
 import {rewardListening} from './listening.mjs';
 import {recordLiveSlot,autoRegularSchedule,nextRegularBroadcast,untilText} from './regular-schedule.mjs';
 import {pickBalance,BALANCE_MINUTES} from './balance.mjs';
+import {pickManitto,manittoText,relayActive,relayStart,relayAdd,relayText,relayFinish,emojiActive,emojiStart,emojiQuestionText,emojiHint,emojiGuess,emojiGiveUp} from './fun-pack.mjs';
 import {compliment,joke} from './cheer.mjs';
 import {startChain,chainStatus,stopChain,playChain,finishIdle,chainBoard} from './word-chain.mjs';
 import {SpamGuard,SPAM_SAME_COUNT,SPAM_BURST_COUNT,SPAM_MUTE_MS} from './spam-guard.mjs';
@@ -360,7 +361,7 @@ const n=x=>Number(x).toLocaleString('ko-KR');
 // 느낌표 뒤 첫 낱말이 이 목록에 있으면 진짜 명령어입니다. "!간호사"처럼 정답만 입력한 말과 구분하는 데 쓰며, 겹치면 명령어가 우선입니다.
 const KNOWN_COMMANDS=['봇상태','봇수다','봇이름','채팅순위','채팅랭킹','채팅왕','내채팅','칭찬','아재개그','끝말잇기','잇기','목표','추첨','뭐먹지','메뉴추천','밸런스','밸런스게임','사연','익명사연','타이머','휴방','방문','생일','다음방송','정규시간','채팅방','전국날씨','날씨','맛집','카페','채팅','대화','내정보','출석','낚시','홀','짝','홀짝','복권','랭킹','랭킹조회','애청랭킹','경험치랭킹','애청지수','애청온도','온도','라디오메이트','봇호출','랭크','랭크조회','랭킹등록','랭크등록','초이스','초이스조회','초이스안내','초이스등급','초이스기준','방송기록','신청곡','신청취소','신청곡취소','신청곡목록','현재곡','다음곡','이전곡','재생','멈춤','삭제','도감','아이템','가방','버프','킵','룰렛','가위바위보','묵찌빠','주사위','숫자맞히기','퀴즈','정답','보이스카드','운세','방송시간','출석랭킹','내순번','순번','투표','방송요약','스푼','도움말','공지','낚시정보'];
 // 여러 낱말로 된 명령도 퀴즈 정답보다 먼저 인식합니다.
-KNOWN_COMMANDS.push('메뉴판','전체','전체애청지수','실드','쉴드','선물','명령어','말투','말투학습','말투좋아','말투별로','말투목록','말투삭제','말투초기화','후원순위','내후원','주제','디데이','골라줘','동전','응원','신청접수','규칙','소개','링크','출석현황','로또','랜덤','건배','굿나잇','잘자','명언','인기곡','신청왕','하이파이브','축하','궁합','기분','추천곡','럭키','타로','몇시','날짜','새해','별명','위로','연애운','금전운','건강운','박수','커피','봇점검','도배방지','초성','초성순위','끝말순위','언제','마무리','귀염','초성등록','초성삭제','초성목록','지난방송','도배기록','도배해제');
+KNOWN_COMMANDS.push('메뉴판','전체','전체애청지수','실드','쉴드','선물','명령어','말투','말투학습','말투좋아','말투별로','말투목록','말투삭제','말투초기화','후원순위','내후원','주제','디데이','골라줘','동전','응원','신청접수','규칙','소개','링크','출석현황','로또','랜덤','건배','굿나잇','잘자','명언','인기곡','신청왕','하이파이브','축하','궁합','기분','추천곡','럭키','타로','몇시','날짜','새해','별명','위로','연애운','금전운','건강운','박수','커피','봇점검','도배방지','초성','초성순위','끝말순위','언제','마무리','귀염','초성등록','초성삭제','초성목록','지난방송','도배기록','도배해제','마니또','릴레이','이모지퀴즈');
 // DJ 상태(자리비움·화장실 등)입니다. DJ가 '!화장실'처럼 바로가기로 정하고, 청취자가 같은 말을 입력하면 지금 상태를 알려 줍니다.
 KNOWN_COMMANDS.push('상태','디제이상태','복귀',...Object.keys(DJ_STATUS_PRESETS));
 // 쉬운 도움말: !시작/!처음(3단계 안내), !DJ도움말(DJ 필수 명령)
@@ -1491,6 +1492,53 @@ ${top===0?'참여한 사람이 없어요.':winners.length>1?`동점: ${winners.m
       r.clap.total++;return answer(`👏 ${who}님이 박수! 오늘 박수 ${n(r.clap.total)}번 · 짝짝짝`);
     }
     if(cmd==='커피'){const who=u?.name||e.user?.nickname||'청취자';return answer(`☕ ${who}님께 오늘의 한 잔: ${COFFEES[this.int(0,COFFEES.length-1)]}`);}
+    // ── 같이 놀기 3종 (fun-pack.mjs) ── 마니또 · 릴레이 소설 · 이모지 퀴즈. 프로필이 없어도 쓸 수 있고, 규칙 위반은 rule() 이 채팅 답변으로 바꿔 줍니다.
+    // !마니또: 오늘 하루 나만 아는 비밀 친구와 가벼운 미션(같은 날은 같은 짝). 후보는 최근 2시간 안에 채팅한 사람.
+    if(cmd==='마니또'){
+      const who=u?.name||e.user?.nickname||'청취자';
+      const pick=pickManitto(r,{id:e.user.id,name:who},now,dates(now).day,(a,b)=>this.int(a,b));
+      return answer(manittoText(who,pick));
+    }
+    // !릴레이: 한 사람이 한 문장씩 이어 쓰는 이야기. DJ: 시작 제시어 / 끝 · 누구나: 문장 · 결과(또는 인자 없음)
+    if(cmd==='릴레이'){
+      const sub=bits[0]||'';
+      if(sub==='시작'){
+        if(!dj)fail('릴레이는 DJ만 시작할 수 있어요. 시작되면 !릴레이 문장 으로 이어 쓰세요.');
+        rule(()=>relayStart(r,bits.slice(1).join(' '),now));this.store.log(r.id,e.user.id,'relay-start',{title:r.relay.title},now);
+        return answer(relayText(r,now));
+      }
+      if(sub==='끝'){
+        if(!dj)fail('릴레이 마무리는 DJ만 할 수 있어요.');
+        const text=rule(()=>relayFinish(r,now));this.store.log(r.id,e.user.id,'relay-end',{},now);
+        return answer(text);
+      }
+      if(!sub||sub==='결과')return answer(relayText(r,now));
+      const who=u?.name||e.user?.nickname||'청취자';
+      const added=rule(()=>relayAdd(r,{id:e.user.id,name:who},arg,now));
+      // 문장 수가 가득 차면 자동으로 완성 문구를 보내고 상태를 닫습니다.
+      if(added.done){const text=relayText(r,now,{done:true});delete r.relay;return answer(text);}
+      return answer(relayText(r,now));
+    }
+    // !이모지퀴즈: DJ가 시작하면 누구나 !이모지퀴즈 단어 로 맞힙니다. 인자 없이 치면 지금 문제 다시 보기. 10분 지나면 자동 종료.
+    if(cmd==='이모지퀴즈'){
+      const sub=bits[0]||'';
+      if(sub==='시작'){
+        if(!dj)fail('이모지 퀴즈는 DJ만 낼 수 있어요. 문제가 나오면 !이모지퀴즈 단어 로 맞혀 보세요.');
+        const q=emojiStart(r,now,(a,b)=>this.int(a,b));this.store.log(r.id,e.user.id,'emoji-quiz',{index:r.emojiQuiz.index},now);
+        return answer(emojiQuestionText(r.emojiQuiz));
+      }
+      if(sub==='포기'){
+        if(!dj)fail('문제 닫기는 DJ만 할 수 있어요.');
+        return answer(rule(()=>emojiGiveUp(r,now)));
+      }
+      const q=emojiActive(r,now);
+      if(!sub){return answer(q?emojiQuestionText(q):'🧩 진행 중인 이모지 퀴즈가 없어요. DJ가 !이모지퀴즈 시작 으로 낼 수 있어요.');}
+      if(sub==='힌트'){if(!q)fail('진행 중인 이모지 퀴즈가 없어요.');return answer(emojiHint(q));}
+      const who=u?.name||e.user?.nickname||'청취자';
+      const result=rule(()=>emojiGuess(r,arg,now));
+      if(result.correct)return answer(`🎉 ${who}님 정답! "${result.answer}" 맞아요! 다음 문제는 DJ가 !이모지퀴즈 시작`);
+      return answer(`🤔 아쉬워요, "${arg.slice(0,20)}"는 아니에요. 힌트: !이모지퀴즈 힌트`);
+    }
     // ── 청취자 상호작용 (누구나) ── !궁합 닉네임 · !기분 신남 · !추천곡 · !인기곡 · !신청왕 · !하이파이브 닉네임 · !축하 닉네임 [말]
     // 궁합(!궁합 바다): 나와 상대 이름, 그리고 오늘 날짜로 정해지는 재미용 점수예요. 하루 동안은 같은 값입니다.
     if(cmd==='궁합'){
