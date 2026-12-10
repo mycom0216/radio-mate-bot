@@ -27,6 +27,8 @@ export function stepStates({signedIn,phase,managerReady=false}={}){
 export function managerTip(view={}){
   if(view.phase!=='connected')return '';
   if(view.managerReady)return '✅ 모든 준비가 끝났어요! 방송 채팅에 !도움말 을 쳐 보세요.';
+  // 봇 자동 팔로우 권한을 새로 받아야 하는 DJ(예전에 동의한 DJ)에게만 보이는 안내. 다시 동의하면 다음 방송 연결 때 봇이 자동으로 팔로우해요.
+  if(view.followNeedsConsent)return '봇이 DJ님을 자동으로 팔로우하려면 위의 "스푼 계정으로 연결하기"로 한 번만 다시 동의해 주세요. 다시 동의한 뒤 방송을 켜면 봇이 알아서 팔로우하고, 스푼 앱에서 바로 고정 매니저로 지정할 수 있어요.';
   return `마지막 한 단계(선택): 입장 인사를 쓰려면 방송을 마친 뒤 스푼 앱 → 내 방송 설정 → 매니저에서 봇 계정을 고정 매니저로 지정해 주세요.${view.botFollowed?' 봇이 이미 DJ님을 팔로우해서 목록에서 바로 고를 수 있어요.':' 봇 계정이 DJ님을 팔로우하고 있어야 목록에 나와요.'} 채팅·신청곡·게임은 지금 바로 쓸 수 있어요.`;
 }
 export function waitingMeta(view={}){

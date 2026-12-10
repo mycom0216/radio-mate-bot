@@ -729,3 +729,13 @@ DJ가 `!말씨`로 봇의 말끝을 바꿀 수 있어요. (기본은 존댓말, 
 - 문구를 늘리려면 `fun-pack7.mjs` 의 `WORKOUTS`·`SNACKS`·`MOODS` 에 한 줄만 추가하면 되고, `test/fun-pack7.test.mjs` 가 길이·중복을 검사해요.
 
 코드: `fun-pack7.mjs`, `core.mjs`(handle 의 "가볍게 즐기기 6종" 구역), `public/app.js`(명령어 목록 그룹).
+
+## 42. 봇 자동 팔로우 — 재동의 안내
+
+봇이 DJ를 자동으로 팔로우하는 기능(`dj.follow` 권한 필요)은 원래 있었는데, 서버에 `SPOON_EXTRA_SCOPES=dj.follow` 를 켜기 **전에** 동의한 DJ는 토큰에 권한이 없어서 조용히 팔로우가 안 됐어요.
+
+- 서버에 `dj.follow` 가 설정돼 있고 DJ 토큰에 권한이 없으면 팔로우 상태를 `needs-consent` 로 기록해요(종료 상태가 아니라서 재동의 뒤 다음 연결 때 바로 팔로우).
+- 연결 화면의 마지막 단계 안내에 "스푼 계정으로 연결하기로 한 번만 다시 동의해 주세요"가 나와요. 팔로우가 끝나거나 매니저 지정까지 끝나면 사라져요.
+- 서버에 `dj.follow` 설정이 없으면(기본) 아무 안내도 나오지 않아요. DJ가 할 수 있는 일이 없기 때문이에요.
+
+코드: `spoon.mjs`(ensureFollow), `connection-state.mjs`(followNeedsConsent), `public/connect-ui.mjs`(managerTip), `test/easy-connect.test.mjs`.

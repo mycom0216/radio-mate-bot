@@ -29,7 +29,7 @@ const MESSAGES={
 
 // info: spoon.connectionInfo(room) → {phase, since, lastCheck}
 // 방 데이터(r)와 spoon.mjs의 연결 정보(info)를 합쳐 화면용 상태 객체를 만듭니다. 알 수 없는 phase는 starting으로 취급. waitingSeconds는 대기 경과 시간, hint는 오래 기다릴 때만 붙습니다.
-// 반환 {dj, connected, phase, state, waitingSeconds, managerReady, botFollowed, hint?}. managerReady=매니저 권한 확인 시각이 있는지, botFollowed=봇이 DJ를 팔로우했는지.
+// 반환 {dj, connected, phase, state, waitingSeconds, managerReady, botFollowed, followNeedsConsent, hint?}. managerReady=매니저 권한 확인 시각이 있는지, botFollowed=봇이 DJ를 팔로우했는지. followNeedsConsent=봇 자동 팔로우 권한(dj.follow)을 받으려면 DJ가 한 번 다시 동의해야 하는지.
 export function connectionView(r,info,now=Date.now()){
   // r.live가 참이면 info와 무관하게 connected. info.phase가 MESSAGES에 없으면(알 수 없는 값/없음) starting으로 안전하게 처리.
   const dj=djLabel(r),connected=!!r?.live;
@@ -37,7 +37,7 @@ export function connectionView(r,info,now=Date.now()){
   // waiting일 때만 since(시작 시각, 밀리초)부터 지금(now)까지의 경과 초를 반올림해 계산(음수 방지로 0 이상).
   const waitingSeconds=phase==='waiting'&&info?.since?Math.max(0,Math.round((now-info.since)/1000)):0;
   // 화면이 바로 쓰는 객체. state는 사용자에게 보여 줄 한 문장.
-  const view={dj,connected,phase,state:MESSAGES[phase](dj),waitingSeconds,managerReady:!!r?.presenceSeenAt,botFollowed:r?.botFollow?.status==='followed'};
+  const view={dj,connected,phase,state:MESSAGES[phase](dj),waitingSeconds,managerReady:!!r?.presenceSeenAt,botFollowed:r?.botFollow?.status==='followed',followNeedsConsent:r?.botFollow?.status==='needs-consent'};
   // 오래 기다릴 때만 힌트 추가: 동의할 때 방송 계정이 아닌 다른 스푼 계정으로 로그인했을 가능성을 안내합니다(스푼 아이디를 알면 그 아이디를 문구에 포함).
   if(phase==='waiting'&&waitingSeconds>=WRONG_ACCOUNT_HINT_AFTER)view.hint=`방송을 이미 켰는데도 연결이 안 되면, 동의할 때 방송 계정이 아닌 다른 스푼 계정으로 로그인했을 수 있어요. 스푼에 ${r?.spoonHandle?'@'+r.spoonHandle:'방송하는 계정'}으로 로그인돼 있는지 확인한 뒤 "다른 계정으로 연결하기"로 다시 동의해 주세요.`;
   return view;
