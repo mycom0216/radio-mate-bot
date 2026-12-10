@@ -21,6 +21,7 @@ import {takeDueTimers,timerDoneText} from './dj-tools.mjs';
 import {ScreenCapture} from './screen-capture.mjs';
 import {DonationVoice} from './donation-voice.mjs';
 import {expandWeatherTokens,hasWeatherTokens} from './weather-extras.mjs';
+import {isQuietHeldKey} from './bot-volume.mjs';
 import { createCipheriv, createDecipheriv, randomBytes, createHash } from 'node:crypto';
 // 방송 시작 전(404)에는 최대 10초 간격으로 다시 확인해 DJ가 방송을 켜면 10초 안에 연결합니다.
 // 오류로 실패한 경우에만 간격을 최대 60초까지 늘립니다.
@@ -139,7 +140,12 @@ export class Spoon {
     return false;
   }
   // 방의 대기열을 비우는 작업을 시작만 하고 기다리지 않습니다(void). 최대 8개를 이어서 보내며 오류는 삼킵니다(다음 tick에서 다시 시도).
-  kickOutbox(room){void this.outbox.flush(room,(text,row)=>this.deliverOutbox(room,text,row),Date.now(),{max:8}).catch(()=>{});}
+  // 조용 모드(settings.quiet)에서는 먼저 하는 말·환영·후원 감사 등(isQuietHeldKey)을 대기열에 남겨 둔 채 직접 답변만 내보냅니다.
+  // (조용 모드를 끄면 아직 10분이 안 지난 보류 메시지는 다음 전송 때 나갑니다.)
+  kickOutbox(room){
+    const quiet=this.store.load(room)?.settings.quiet===true;
+    void this.outbox.flush(room,(text,row)=>this.deliverOutbox(room,text,row),Date.now(),{max:8,allow:quiet?row=>!isQuietHeldKey(row.event_key):null}).catch(()=>{});
+  }
   // Outbox.flush가 부르는 실제 전송 함수. 봇이 꺼져 있으면 취소, 일반 문장은 간격을 지켜 전송, "봇이 먼저 말 거는 글(chat-opener)"은 전송 직전 조건(분위기가 아직 유효한지)을 한 번 더 확인합니다.
   async deliverOutbox(room,text,row){
     // 봇이 꺼져 있는 동안 쌓인 메시지(환영·후원 감사·안내 등)는 보내지 않고 버립니다. 켜기/끄기 확인 메시지만 보냅니다.
