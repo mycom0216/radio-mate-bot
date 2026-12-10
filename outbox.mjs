@@ -35,7 +35,9 @@ export class Outbox {
   cancel(room,id){this.db.prepare("UPDATE outbox SET status='cancelled' WHERE room=? AND id=? AND status IN ('pending','failed')").run(room,id);}
   // 대기열에서 보낼 메시지를 꺼내 보냅니다. 기본은 한 번에 1개이고, max를 늘리면 쌓여 있는 메시지를 이어서 보냅니다.
   // (이어 보낼 때 앞 메시지와의 간격은 send 함수가 알아서 기다립니다) 한 번이라도 '보냄'이 아니면 그 자리에서 멈춥니다.
-  async flush(room,send,now=Date.now(),{max=1}={}) {
+  // allow(row): 선택 조건. 주어지면 이 조건을 통과하는 가장 오래된 메시지만 보내고, 통과하지 못한 메시지는 pending 으로 그대로 둡니다
+  // (조용 모드가 "쌓아 두기만" 할 메시지를 지키는 용도, spoon.mjs kickOutbox 참고). 조건에 걸린 메시지가 앞에 있어도 뒤의 허용된 메시지는 막히지 않습니다.
+  async flush(room,send,now=Date.now(),{max=1,allow=null}={}) {
     // 동일 프로세스에서 같은 방의 전송 루프가 겹치지 않게 한다. 전송 함수가 실패해도 finally에서 방 잠금을 해제한다.
     if(this.locks.has(room))return;this.locks.add(room);
     try {
@@ -43,7 +45,10 @@ export class Outbox {
       // at: 첫 반복은 호출자가 준 now(테스트에서 시간 고정 가능), 이어 보내는 반복은 실제 현재 시각을 씁니다. 아래에서 10분(600000ms) 넘게 못 나간 대기 메시지는 오래된 소식이므로 만료 처리합니다.
       const at=count?Date.now():now;
       this.db.prepare("UPDATE outbox SET status='expired' WHERE room=? AND status='pending' AND created<?").run(room,at-600000);
-      const row=this.db.prepare("SELECT * FROM outbox WHERE room=? AND status='pending' AND due<=? ORDER BY created,rowid LIMIT 1").get(room,at);
+      // 조건(allow)이 없으면 가장 오래된 1개, 있으면 오래된 순 50개 중 조건을 통과하는 첫 번째(50개면 충분: 10분 지난 것은 위에서 만료 처리됨).
+      const row=allow
+        ?this.db.prepare("SELECT * FROM outbox WHERE room=? AND status='pending' AND due<=? ORDER BY created,rowid LIMIT 50").all(room,at).find(allow)
+        :this.db.prepare("SELECT * FROM outbox WHERE room=? AND status='pending' AND due<=? ORDER BY created,rowid LIMIT 1").get(room,at);
       if(!row)return;
       // Reserve before awaiting: a crash or ambiguous delivery never silently resends a message.
       this.db.prepare("UPDATE outbox SET status='sending',attempts=attempts+1 WHERE id=?").run(row.id);

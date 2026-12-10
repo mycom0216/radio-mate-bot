@@ -18,6 +18,20 @@ export const BOT_CAP_MAX=500;
 /** 상한이 차면 멈추는 "선택적" 발언의 outbox 키 접두어: 먼저 말 걸기·입장 환영·채팅 레이스 돌파/1위·애청지수 알림·신규 청취자 안내(guide:). */
 const OPTIONAL_PREFIXES=['chat-opener:','presence:','chat-race:','chat-leader:','affinity-notice:','guide:'];
 
+/**
+ * 조용 모드(!조용 on)에서 "내보내지 않고 쌓아 두기만" 하는 발언의 outbox 키 접두어.
+ * 먼저 하는 말(선택적 발언 전부) + 후원 감사·보상·목표·대결 종료 알림. 봇을 직접 부른 대답·명령어 답변·타이머·봇 켜기/끄기 확인은 포함하지 않습니다.
+ * 왜 필요한가: 예전에는 쌓아 두기만 하고 "보내기 시작" 호출만 건너뛰었습니다. 그런데 나중에 누가 봇을 불러 답이 나갈 때 대기열을 한꺼번에 비우면서
+ * 쌓여 있던 환영·후원 인사까지 같이 나가, 조용 모드인데도 봇이 계속 말하는 것처럼 보였습니다(Outbox.flush 의 allow 조건으로 막음).
+ */
+const QUIET_HELD_PREFIXES=[...OPTIONAL_PREFIXES,'donation:','donation-reward:','donation-tickets:','goal:','battle-end:'];
+
+/** 조용 모드에서 이 키의 발언은 보류해야 하는가? (true 면 대기열에 남겨 두고 보내지 않음) */
+export function isQuietHeldKey(key){
+  const k=String(key||'');
+  return QUIET_HELD_PREFIXES.some(p=>k.startsWith(p));
+}
+
 /** 이 outbox 키의 발언이 "선택적"(상한이 차면 건너뛰어도 되는 것)인가? */
 export function isOptionalKey(key){
   const k=String(key||'');
