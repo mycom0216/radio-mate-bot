@@ -23,6 +23,10 @@
 - **봇이 말할 때는 항상** `Outbox.enqueue(room, key, text)`를 거쳐요. 말투 변환(귀여운 말투)과 200자 제한, 같은 말 반복 방지가 여기서 일어나요.
 - **상태는 방(room)마다 하나의 객체 `r`** 로 들고 있고, 바꿀 때는 `store.transaction` 안에서 읽고-고치고-저장해요.
 
+## OBS 오버레이의 데이터 흐름
+
+`spoon.mjs`는 실제 방송에서 받은 명령·입장·좋아요·후원 이벤트를 `broadcast-overlay.mjs`에 넘깁니다. 이 모듈은 닉네임, 채팅 내용, 명령 인수와 후원 금액을 버리고 방송에 보여 줄 짧은 이벤트만 메모리에 담아요. `server.mjs`는 DJ가 발급한 비밀 링크에 대해서만 화면과 조회 API를 열고, 저장소의 `core.mjs`에서 미리 허용한 실제 명령 분기 코드를 잘라 제공합니다. `public/broadcast-overlay.mjs`는 이 데이터를 `textContent`로 그려 HTML 삽입을 막으며, OBS에서 읽기 쉬운 투명 카드 모양은 `public/broadcast-overlay.css`가 정합니다. 설정 카드와 링크 버튼은 `public/broadcast-overlay-ui.mjs`와 `public/app.js`에 있어요.
+
 ## 2. 처음 읽는 순서 (추천)
 
 1. `core.mjs` 맨 위 헤더 주석 — 섹션 지도와 데이터 흐름이 있어요.

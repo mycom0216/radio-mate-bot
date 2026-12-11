@@ -5,10 +5,10 @@
 //
 // ■ 라우트(HTTP 경로) 한눈에 보기 - 위에서 아래 순서대로 먼저 맞는 것이 처리됩니다(순서가 곧 우선순위).
 //  1) 확장·외부 기기용(토큰 인증): /api/profile-bridge/* (Bearer 키), /api/screen-capture/events|upload|video (Bearer 캡처 토큰), /extensions/*.zip (공개 다운로드)
-//  2) 공개 링크형(주소 자체가 비밀 토큰): /call/<토큰>, /api/bot-call-public/<토큰>, /api/bot-call-code, /api/chat-public/<토큰>, /chat/<토큰>, /api/voice-public/<토큰>, /v/<슬러그>
+//  2) 공개 링크형(주소 자체가 비밀 토큰): /call/<토큰>, /api/bot-call-public/<토큰>, /api/bot-call-code, /api/chat-public/<토큰>, /chat/<토큰>, /api/voice-public/<토큰>, /broadcast-overlay/<토큰>, /api/broadcast-overlay/<토큰>, /v/<슬러그>
 //  3) 공개 페이지·상태: /privacy, /health, /android, /android/RadioMate.apk, /listener/*(청취자 음성 확장 화면)
 //  4) 로그인 연결: /api/mobile/preview|exchange(모바일 코드), /api/android/exchange(앱 코드), /api/session, /api/demo(체험/로컬 데모), /oauth/start, /oauth/callback(스푼 OAuth)
-//  5) 관리자(DJ) API: /api/* 나머지 전부 - 로그인 세션 쿠키 필수. GET은 조회, POST는 변경(+CSRF·Origin 검사). 아래 "관리자 API" 구간 참고
+//  5) 관리자(DJ) API: /api/* 나머지 전부 - 로그인 세션 쿠키 필수. GET은 조회, POST는 변경(+CSRF·Origin 검사). OBS 링크 발급·해지는 POST /api/broadcast-overlay.
 //  6) 정적 파일: 그 외 GET은 public/ 의 허용 목록(files)에 있는 것만 제공, 나머지는 404
 //
 // ■ 인증 방식 정리
@@ -31,6 +31,7 @@ import {AIChat} from './ai-chat.mjs';
 import {Lifestyle} from './lifestyle.mjs';
 import {WeatherDb} from './weather-db.mjs';
 import {RoomChat} from './chat-room.mjs';
+import {BroadcastOverlay} from './broadcast-overlay.mjs';
 import {connectionView,djLabel} from './connection-state.mjs';
 import {setDjStatus,activeDjStatus} from './dj-status.mjs';
 import {quickSetup,applySetupStep} from './quick-setup.mjs';
@@ -101,6 +102,8 @@ process.on('exit',()=>{try{if(readFileSync(lockFile,'utf8')===String(process.pid
 const voiceRetention=Number(env.VOICE_RETENTION_DAYS||0);if(!Number.isSafeInteger(voiceRetention)||voiceRetention<0||voiceRetention>3650)throw Error('VOICE_RETENTION_DAYS는 0~3650 정수여야 합니다.');
 // 핵심 서비스 조립: store(SQLite 상태), engine(명령 처리), spoon(스푼 연결). identityKey는 이메일 별칭 해시용 비밀로 TOKEN_KEY를 재사용합니다.
 const store=new Store(join(DATA,'studio.sqlite')),engine=new Engine(store,{region:spoonRegion(env),identityKey:env.TOKEN_KEY}),spoon=new Spoon(store,engine,env);
+// OBS 방송 화면용 오버레이. 활동은 메모리에만 두고, 코드 화면에는 core.mjs의 허용된 조각만 보여줍니다.
+const broadcastOverlay=new BroadcastOverlay(store,{root:ROOT});spoon.broadcastOverlay=broadcastOverlay;
 // 실제 스푼 프로필 변경 연동 설정 파일(운영자가 data/profile-bridge.json 에 botId·key를 둠). 없으면 기능이 꺼진 상태입니다.
 const profileBridgeConfig=join(DATA,'profile-bridge.json');
 const profileBridge=new ProfileBridge(store,existsSync(profileBridgeConfig)?JSON.parse(readFileSync(profileBridgeConfig,'utf8')):null);
@@ -185,6 +188,18 @@ const server=createServer(async(req,res)=>{
     // 이후 코드(음성 접수 제한 등)가 쓰도록 요청 객체에 클라이언트 IP를 붙입니다.
     req.clientIp=clientIp(req);
     const url=new URL(req.url,env.PUBLIC_URL),path=url.pathname;
+    // [공개·비밀 링크] /broadcast-overlay/<토큰>은 OBS 브라우저 소스 화면입니다. 토큰이 유효해야 화면을 내려줍니다.
+    const broadcastPage=/^\/broadcast-overlay\/([A-Za-z0-9_-]{43})$/.exec(path);
+    if(broadcastPage&&req.method==='GET'){
+      broadcastOverlay.resolve(broadcastPage[1]);
+      res.setHeader('Cache-Control','no-store');res.setHeader('Referrer-Policy','no-referrer');
+      res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});res.end(readFileSync(join(ROOT,'public','broadcast-overlay.html')));return;
+    }
+    // [공개·비밀 링크] 공개 API에는 개인정보 없는 방송 상태·활동·실제 코드 발췌만 담습니다.
+    const broadcastApi=/^\/api\/broadcast-overlay\/([A-Za-z0-9_-]{43})$/.exec(path);
+    if(broadcastApi&&req.method==='GET'){
+      res.setHeader('Referrer-Policy','no-referrer');reply(res,200,broadcastOverlay.snapshot(broadcastApi[1]));return;
+    }
     // ===== 1) 확장 프로그램·외부 기기용 라우트 =====
     // 라우팅 방식: Express 같은 프레임워크 없이 path(요청 주소)와 req.method(GET/POST 등)를 if문으로 차례로 비교합니다. 맞는 곳에서 reply(...)로 응답하고 return 하므로 아래 줄은 실행되지 않습니다.
     // 정규식 {43}은 "43글자"라는 뜻입니다. 32바이트 난수를 base64url로 바꾸면 43자(영문·숫자·-·_)가 되어, 길이와 문자를 먼저 검사해 엉뚱한 주소를 빨리 걸러 냅니다.
@@ -505,6 +520,14 @@ const server=createServer(async(req,res)=>{
       // 여기 속도 제한의 키는 IP가 아니라 쿠키 해시입니다(로그인한 DJ 한 명 기준). 체험 방은 분당 60회, 실제 방은 180회까지.
       const key=digest(req.headers.cookie||'');const a=attempts.get(key)||{time:Date.now(),count:0};if(Date.now()-a.time>60000){a.time=Date.now();a.count=0;}if(++a.count>(sandbox?.has(roomId)?60:180))throw Object.assign(Error('요청이 너무 많습니다.'),{status:429});attempts.set(key,a);
       const b=await readJSON(req,{limit:path==='/api/settings'?512000:256000});
+      // [DJ] POST /api/broadcast-overlay {action:'issue'|'revoke'} : OBS 읽기 전용 링크를 발급하거나 즉시 해지합니다.
+      // 토큰 원문은 발급 응답에만 담기고 저장소에는 해시만 남습니다. 데모에서는 공개 링크를 만들 수 없습니다.
+      if(path==='/api/broadcast-overlay'){
+        if(isDemo(roomId))throw Error('실제 DJ 계정에 연결한 뒤 방송 오버레이 링크를 만들 수 있습니다.');
+        if(b.action==='issue'){const token=broadcastOverlay.issue(roomId);reply(res,200,{url:`${env.PUBLIC_URL}/broadcast-overlay/${token}`});return;}
+        if(b.action==='revoke'){broadcastOverlay.revoke(roomId);reply(res,200,{ok:true});return;}
+        throw Error('방송 오버레이 동작을 확인해주세요.');
+      }
       // [DJ] POST /api/screen-capture {action:'issue'|'revoke'} : 캡처 확장 연결 토큰 발급(12시간)/해제. 체험 방에서는 사용 불가.
       if(path==='/api/screen-capture'){
         if(isDemo(roomId))throw Error('후원 화면 캡처는 실제 DJ 계정에서 연결해주세요.');
@@ -725,6 +748,11 @@ const server=createServer(async(req,res)=>{
       throw Object.assign(Error('기능을 찾을 수 없습니다.'),{status:404});
     }
     // ===== 6) 정적 파일 =====
+    // OBS 오버레이용 모듈·스타일은 일반 정적 허용 목록에 들어가기 전에 명시적으로 제공합니다.
+    if(req.method==='GET'&&['/broadcast-overlay.mjs','/broadcast-overlay.css','/broadcast-overlay-ui.mjs'].includes(path)){
+      const ext=path.endsWith('.mjs')?'text/javascript; charset=utf-8':'text/css; charset=utf-8';
+      res.writeHead(200,{'Content-Type':ext,'Cache-Control':'no-cache'});res.end(readFileSync(join(ROOT,'public',path.slice(1))));return;
+    }
     // public/ 안에서 제공할 파일의 허용 목록(주소 -> 파일 이름). 목록에 없는 경로는 404이므로 새 화면/스크립트를 추가하면 여기에 등록해야 합니다.
     const files={'/source':'source.html','/source/':'source.html','/source.mjs':'source.mjs','/start':'invite.html','/start/':'invite.html','/guide':'guide.pdf','/guide.pdf':'guide.pdf','/commands.pdf':'commands.pdf','/donation-voice.mjs':'donation-voice.mjs','/voice-alert':'voice-alert.html','/voice-alert/':'voice-alert.html','/voice-alert.mjs':'voice-alert.mjs','/bot-profile-ui.mjs':'bot-profile-ui.mjs','/mobile':'mobile.html','/mobile/':'mobile.html','/mobile.mjs':'mobile.mjs','/call':'invite.html','/call/':'invite.html','/invite.css':'invite.css','/invite-tools.mjs':'invite-tools.mjs','/connect-ui.mjs':'connect-ui.mjs','/menu-paste.mjs':'menu-paste.mjs','/invite/':'invite.html','/invite':'invite.html','/invite.mjs':'invite.mjs','/manifest.webmanifest':'manifest.webmanifest','/sw.js':'sw.js','/offline.html':'offline.html','/app-icon.svg':'app-icon.svg','/pwa.css':'pwa.css','/pwa.mjs':'pwa.mjs','/playback-position.mjs':'playback-position.mjs','/affinity.mjs':'affinity.mjs','/spoon-charge.mjs':'spoon-charge.mjs','/weather-ui.mjs':'weather-ui.mjs','/travel-ui.mjs':'travel-ui.mjs','/dining-ui.mjs':'dining-ui.mjs','/dining-guide.mjs':'dining-guide.mjs','/community.mjs':'community.mjs','/community.css':'community.css','/sugar.css':'sugar.css','/bloom.css':'bloom.css','/radio-bloom.webp':'radio-bloom.webp','/radio-bloom-mini.webp':'radio-bloom-mini.webp','/operations-ui.mjs':'operations-ui.mjs','/diagnostics-ui.mjs':'diagnostics-ui.mjs','/request-json.mjs':'request-json.mjs','/petal.css':'petal.css','/radio-petal.png':'radio-petal.png','/radio-mini.png':'radio-mini.png','/minimi.js':'minimi.js','/':'index.html','/player':'index.html','/app.js':'app.js','/studio-state.mjs':'studio-state.mjs','/style.css':'style.css','/workspace.css':'workspace.css','/song-utils.mjs':'song-utils.mjs','/playback.mjs':'playback.mjs','/youtube-player.mjs':'youtube-player.mjs','/voice.js':'voice.js','/extra-ui.mjs':'extra-ui.mjs','/chat-levels.mjs':'chat-levels.mjs','/studio.css':'studio.css','/studio-icons.mjs':'studio-icons.mjs'};if(req.method!=='GET'||!Object.hasOwn(files,path)){reply(res,404,{error:'페이지를 찾을 수 없습니다.'});return;}
     // 확장자별 Content-Type 결정 후 파일을 내려줍니다(no-cache: 갱신 확인은 하되 변경 없으면 재사용).

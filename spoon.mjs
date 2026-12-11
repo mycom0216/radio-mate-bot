@@ -139,9 +139,13 @@ export class Spoon {
     const running=this.inflight.get(room)??new Set();this.inflight.set(room,running);
     if(running.size>=6)await Promise.race([...running]);
     const task=(async()=>{
-      try{const out=await this.engine.handleAsync(room,payload);
-        // 자연스러운 대화 답은 "타자 치는 시간"(humanDelayMs)만큼 보낼 시각(due)이 미뤄져 있어요. 그 시각에 맞춰 대기열을 한 번 더 비웁니다.
-        if(out.text){if(out.humanDelayMs>0)setTimeout(()=>this.kickOutbox(room),out.humanDelayMs+50).unref?.();else this.kickOutbox(room);}}
+      try{
+        const out=await this.engine.handleAsync(room,payload);
+        // 방송 오버레이에는 실방의 명령 이름만 전달합니다. 모듈 안에서 인수·닉네임·답변은 제거합니다.
+        if(payload.delivery)try{this.broadcastOverlay?.recordCommand(room,payload,out);}catch{/* 공개 화면 기록 오류가 명령 처리를 막지 않게 합니다. */}
+        // 자연스러운 대화 답은 타자 시간만큼 기다린 뒤 대기열을 비우고, 일반 명령은 바로 보냅니다.
+        if(out.text){if(out.humanDelayMs>0)setTimeout(()=>this.kickOutbox(room),out.humanDelayMs+50).unref?.();else this.kickOutbox(room);}
+      }
       catch(error){try{this.store.log(room,'system','chat-handle-error',{message:String(error?.message||error).slice(0,120)});}catch{/* 기록 실패가 처리를 막지 않게 */}}
       finally{running.delete(task);}
     })();
@@ -270,6 +274,8 @@ export class Spoon {
               }
             // 입장 알림: 방문 기록 -> 입장 인사(첫 입장 때만, 생일 축하가 나갔으면 생략) 대기열 등록. 조용 모드(quiet)면 쌓아 두기만 하고 즉시 전송은 하지 않습니다.
             }else if(f.event==='presence'){
+              // 입장 인사에는 청취자 이름이 포함될 수 있으므로 고정된 이벤트 종류만 공개합니다.
+              try{this.broadcastOverlay?.recordSignal(room,'청취자 입장');}catch{/* 오버레이 오류는 스푼 이벤트 처리를 막지 않습니다. */}
               this.engine.recordSpoonTemperature(room,f.data);
               try{this.engine.trackJoin(room,{...f.data.user,isManager:f.data.isManager===true},Date.now());}catch{}
               const birthday=this.queueBirthday(room,f.data.user);
@@ -281,10 +287,14 @@ export class Spoon {
               if(welcome&&!birthday){this.outbox.enqueue(room,'presence:'+createHash('sha256').update(f.id||`${f.data.time}:${f.data.user.id}`).digest('hex'),welcome);if(!s.quiet)this.kickOutbox(room);}}
             // 좋아요 인사: 전송에 성공했을 때만 기록(recordLike)해, 실패한 인사가 "보낸 것"으로 처리되지 않게 합니다.
             }else if(f.event==='like'){
+              // 좋아요 수량·보낸 사람을 제외하고 활동 종류만 방송 화면에 표시합니다.
+              try{this.broadcastOverlay?.recordSignal(room,'좋아요 도착');}catch{/* 오버레이 오류는 스푼 이벤트 처리를 막지 않습니다. */}
               const out=this.engine.likeGreeting(room,{...f.data,id:f.id||`${f.data.time}:${f.data.user.id}`},{commit:false});
               if(out.text&&await this.send(room,out.text))this.engine.recordLike(room,out.receipt);
             // 후원 처리: 화면 캡처 대상 기록, 공통 후원 로직(engine.processDonation), 음성 읽기 큐 등록 순으로 진행합니다.
             }else if(f.event==='donation'){
+              // 후원자 이름과 스푼 수는 공개하지 않고 후원 도착 사실만 표시합니다.
+              try{this.broadcastOverlay?.recordSignal(room,'후원 도착');}catch{/* 오버레이 오류는 스푼 이벤트 처리를 막지 않습니다. */}
               this.captures.record(room,f);
               this.engine.noteSeen(room,f.data.user);
               const s=this.store.load(room).settings;
