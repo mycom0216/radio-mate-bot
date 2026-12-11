@@ -52,6 +52,8 @@ import {parseDday,ddayLines,ddayLabel,parsePicks,DDAY_MAX,DDAY_NAME_MAX,INFO_CAR
 // 날씨·맛집·여행 같은 "어시스턴트 요청"(외부 호출이 필요한 말)인지 판별 / 자연 대화(AI) / 맛집·여행 질의 분석
 import {assistantRequest} from './lifestyle.mjs';
 import {Conversation,squash,callsBot,botNames,talkOf,fallbackChat} from './converse.mjs';
+// 사람처럼 말하기: 청취자 기억(ViewerNotes) · 타자 치는 시간(typingDelayMs) · 긴 답 두 줄 나누기(splitIntoLines)
+import {ViewerNotes,typingDelayMs,splitIntoLines} from './human-touch.mjs';
 import {diningQuery,diningPrompt,normalizeCommand} from './dining.mjs';
 import {travelKinds,travelQuery,travelPrompt} from './travel.mjs';
 import {DEFAULT_CHARGE_NOTICE,LEGACY_CHARGE_NOTICE,spoonChargeReply} from './public/spoon-charge.mjs';
@@ -382,7 +384,7 @@ const n=x=>Number(x).toLocaleString('ko-KR');
 // 느낌표 뒤 첫 낱말이 이 목록에 있으면 진짜 명령어입니다. "!간호사"처럼 정답만 입력한 말과 구분하는 데 쓰며, 겹치면 명령어가 우선입니다.
 const KNOWN_COMMANDS=['봇상태','봇수다','봇이름','채팅순위','채팅랭킹','채팅왕','내채팅','칭찬','아재개그','끝말잇기','잇기','목표','추첨','뭐먹지','메뉴추천','밸런스','밸런스게임','사연','익명사연','타이머','휴방','방문','생일','다음방송','정규시간','채팅방','전국날씨','날씨','맛집','카페','채팅','대화','내정보','출석','낚시','홀','짝','홀짝','복권','랭킹','랭킹조회','애청랭킹','경험치랭킹','애청지수','애청온도','온도','라디오메이트','봇호출','랭크','랭크조회','랭킹등록','랭크등록','초이스','초이스조회','초이스안내','초이스등급','초이스기준','방송기록','신청곡','신청취소','신청곡취소','신청곡목록','현재곡','다음곡','이전곡','재생','멈춤','삭제','도감','아이템','가방','버프','킵','룰렛','가위바위보','묵찌빠','주사위','숫자맞히기','퀴즈','정답','보이스카드','운세','방송시간','출석랭킹','내순번','순번','투표','방송요약','스푼','도움말','공지','낚시정보'];
 // 여러 낱말로 된 명령도 퀴즈 정답보다 먼저 인식합니다.
-KNOWN_COMMANDS.push('메뉴판','전체','전체애청지수','실드','쉴드','선물','명령어','말투','말투학습','말투좋아','말투별로','말투목록','말투삭제','말투초기화','후원순위','내후원','주제','디데이','골라줘','동전','응원','신청접수','규칙','소개','링크','출석현황','로또','랜덤','건배','굿나잇','잘자','명언','인기곡','신청왕','하이파이브','축하','궁합','기분','추천곡','럭키','타로','몇시','날짜','새해','별명','위로','연애운','금전운','건강운','박수','커피','봇점검','도배방지','초성','초성순위','끝말순위','언제','마무리','귀염','초성등록','초성삭제','초성목록','지난방송','도배기록','도배해제','마니또','릴레이','이모지퀴즈','삼행시','오늘의컬러','소라고둥','별자리','닮은동물','오늘의속담','mbti','MBTI','엠비티아이','사자성어','영어한마디','혈액형','우리말','감성한줄','오늘의칭호','오늘의도전','행운의장소','오늘의운동','오늘의간식','오늘의노래분위기','오늘의영화','오늘의취미','꿈풀이','이름풀이','하루점수','오늘의색조합',...CATALOG_COMMANDS);
+KNOWN_COMMANDS.push('메뉴판','전체','전체애청지수','실드','쉴드','선물','명령어','말투','말투학습','말투좋아','말투별로','말투목록','말투삭제','말투초기화','후원순위','내후원','주제','디데이','골라줘','동전','응원','신청접수','규칙','소개','링크','출석현황','로또','랜덤','건배','굿나잇','잘자','명언','인기곡','신청왕','하이파이브','축하','궁합','기분','추천곡','럭키','타로','몇시','날짜','새해','별명','위로','연애운','금전운','건강운','박수','커피','봇점검','도배방지','초성','초성순위','끝말순위','언제','마무리','귀염','초성등록','초성삭제','초성목록','지난방송','도배기록','도배해제','마니또','릴레이','이모지퀴즈','삼행시','오늘의컬러','소라고둥','별자리','닮은동물','오늘의속담','mbti','MBTI','엠비티아이','사자성어','영어한마디','혈액형','우리말','감성한줄','오늘의칭호','오늘의도전','행운의장소','오늘의운동','오늘의간식','오늘의노래분위기','오늘의영화','오늘의취미','꿈풀이','이름풀이','하루점수','오늘의색조합','사람처럼','내기억','내기억지우기',...CATALOG_COMMANDS);
 // DJ 상태(자리비움·화장실 등)입니다. DJ가 '!화장실'처럼 바로가기로 정하고, 청취자가 같은 말을 입력하면 지금 상태를 알려 줍니다.
 KNOWN_COMMANDS.push('상태','디제이상태','복귀',...Object.keys(DJ_STATUS_PRESETS));
 // 쉬운 도움말: !시작/!처음(3단계 안내), !DJ도움말(DJ 필수 명령)
@@ -497,7 +499,9 @@ export class Engine {
   // 생성자: 기본값 now=()=>Date.now() 는 "현재 시각(ms)을 돌려주는 함수"이고, int=(a,b)=>randomInt(a,b+1) 은 a~b(양 끝 포함) 난수 정수입니다.
   // (crypto.randomInt 는 끝값을 포함하지 않아서 b+1 을 넘깁니다.) 시각·난수를 바깥에서 바꿔 끼울 수 있게 해 두면 테스트에서 결과를 고정할 수 있습니다.
   // identityKey 는 32바이트 난수를 16진수 문자열로 바꾼 값입니다(서명 키 용도).
-  constructor(store,{now=()=>Date.now(),int=(a,b)=>randomInt(a,b+1),region='kr',identityKey=randomBytes(32).toString('hex')}={}){this.store=store;this.spam=new SpamGuard();this.now=now;this.int=int;this.region=region;this.identityKey=identityKey;this.diningPrompts=new Map();this.conversation=new Conversation({int});this.aiNotes=new Map();this.bulk=new Map();}
+  constructor(store,{now=()=>Date.now(),int=(a,b)=>randomInt(a,b+1),region='kr',identityKey=randomBytes(32).toString('hex')}={}){this.store=store;this.spam=new SpamGuard();this.now=now;this.int=int;this.region=region;this.identityKey=identityKey;this.diningPrompts=new Map();this.conversation=new Conversation({int});this.aiNotes=new Map();this.bulk=new Map();
+    // 청취자가 한 말에서 뽑은 짧은 기억(6시간·메모리 전용). 사람처럼 이어 말하기에 씁니다. !내기억 으로 보고 !내기억지우기 로 지울 수 있어요.
+    this.notes=new ViewerNotes();}
   // DJ가 입력한 메뉴판 항목을 넣습니다. 같은 금액이면 문구를 바꿉니다. 결과 안내 문장을 돌려줍니다.
   addMenuItems(r,e,items,now){
     const s=r.settings,reactions=s.donationReactions??={};
@@ -797,11 +801,15 @@ export class Engine {
     // 스푼 채팅은 답장이 8개 이상 밀려 있으면 AI도 부르지 않고 건너뜁니다. (쓸모없는 호출과 도배 방지)
     if(event.delivery&&this.replyQueueFull(roomId))return null;
     if(this.store.db.prepare('SELECT 1 FROM events WHERE room=? AND id=?').get(roomId,event.id))return null;
-    const plan=this.conversation.plan({roomId,event,settings:s,now,opener,isRegion:token=>!!this.lifestyle.resolveRegion?.(token),lastResponse:event.delivery?0:r.lastResponse}); // 스푼 채팅은 응답 간격에 걸려도 대기열로 보내므로 간격 때문에 건너뛰지 않음
+    // 맥락 기억: 청취자(DJ 제외)가 "나는 치킨 좋아해" 같은 말을 하면 6시간 동안 기억하고, 이어 말할 때 가끔 "아까 ~ 얘기했죠"라고 해요.
+    // 방금 새로 기억한 말(learned)이면 바로 되풀이하지 않고, 아니면 4번 중 1번 꼴(this.int(0,3)===0)로만 기억 한마디(note)를 준비합니다.
+    const learned=!fromDj?this.notes.learn(roomId,user,text,now):null;
+    const note=!fromDj&&!learned&&this.int(0,3)===0?this.notes.followUp(roomId,user,now,event.user?.nickname):'';
+    const plan=this.conversation.plan({roomId,event,settings:s,now,opener,note,isRegion:token=>!!this.lifestyle.resolveRegion?.(token),lastResponse:event.delivery?0:r.lastResponse}); // 스푼 채팅은 응답 간격에 걸려도 대기열로 보내므로 간격 때문에 건너뛰지 않음
     if(!plan||plan.kind==='service'&&this.bulkBlocked(roomId,event,now))return null;
     // 시간당 발언 상한(!봇상한)이 찼으면, 봇을 직접 부른 말(call)·이어 말하기(session)만 대답하고 평범한 말에 끼어드는 대답은 건너뜁니다.
     if(plan.trigger!=='call'&&plan.trigger!=='session'&&capReached(this.store.db,r,now))return null;
-    const context=this.chatContext(roomId,event,s,{natural:true,mayskip:plan.mayskip,song:r.current?.title,isDj:fromDj,opener}),promptKey=JSON.stringify([roomId,user]),started=Date.now();
+    const context=this.chatContext(roomId,event,s,{natural:true,mayskip:plan.mayskip,song:r.current?.title,isDj:fromDj,opener,notes:fromDj?[]:this.notes.recall(roomId,user,now),mood:plan.mood}),promptKey=JSON.stringify([roomId,user]),started=Date.now();
     let parts,request={kind:'chat',arg:''},needsRegion=false;
     if(plan.kind==='service'){
       request=plan.request;needsRegion=['맛집','카페'].includes(request.kind)&&!diningQuery(request.arg,request.kind).region;
@@ -818,7 +826,8 @@ export class Engine {
     }
     this.conversation.record(roomId,user,now,text,{sessionMs:talkOf(s).sessionMs}); // 호출 없이 이어 말하는 시간도 수다 정도에 따라 다름
     if(!fromDj)this.conversation.noteSpeaker(roomId,user,event.user?.nickname,now,{talked:true});
-    return {natural:true,trigger:plan.trigger,assistantRequest:request,assistantText:parts[0],assistantMore:parts.slice(1),promptKey,needsRegion,aiMs:Date.now()-started};
+    // human: 사람처럼 속도 조절(타자 시간 지연 + 긴 말 두 줄 나누기)을 할 답인지. 서비스 답(날씨·맛집)은 빨리 주는 게 좋아서 제외, DJ가 !사람처럼 끄기 하면 제외.
+    return {natural:true,human:plan.kind!=='service'&&!r.humanOff,trigger:plan.trigger,assistantRequest:request,assistantText:parts[0],assistantMore:parts.slice(1),promptKey,needsRegion,aiMs:Date.now()-started};
   }
   // naturalReply 가 미리 만든 대화 답변을 트랜잭션 안에서 확정합니다: 조용 모드 확인, 지역 되묻기 대기 등록/해제,
   // lastResponse·말투 훈련용 lastTalk 기록, 로그. 한 메시지는 200자로 자르고 남는 쪽은 more 로 이어 보냅니다.
@@ -828,14 +837,17 @@ export class Engine {
       this.diningPrompts.delete(prepared.promptKey);
       if(prepared.needsRegion){if(this.diningPrompts.size>=1000)this.diningPrompts.delete(this.diningPrompts.keys().next().value);this.diningPrompts.set(prepared.promptKey,{kind:prepared.assistantRequest.kind,arg:'',expires:now+120000});}
     }
-    const [text,...more]=[prepared.assistantText,...(prepared.assistantMore||[])].map(part=>String(part||'').trim()).filter(Boolean);
+    let [text,...more]=[prepared.assistantText,...(prepared.assistantMore||[])].map(part=>String(part||'').trim()).filter(Boolean);
     if(!text)return {text:null};
+    // 사람처럼 두 줄 나누기: 긴 한 덩어리 답(more 가 없을 때만)을 문장 경계에서 두 번의 채팅으로 나눕니다. 둘째 줄은 응답 간격(responseGap) 뒤에 나가요.
+    if(prepared.human&&!more.length){const lines=splitIntoLines(text);if(lines.length>1)[text,...more]=lines;}
     r.lastResponse=now;
     // 말투 훈련용: 봇이 방금 한 말과 그 말을 끌어낸 청취자 말 (DJ가 !말투좋아 / !말투별로 로 평가)
     r.lastTalk={q:String(e.message||'').slice(0,60),a:text.slice(0,120),at:now};
     // aiMs: AI·날씨 등 답을 만드는 데 걸린 시간(밀리초). 반응이 느릴 때 어디서 걸리는지 운영 기록에서 확인할 수 있습니다.
     this.store.log(r.id,e.user.id,'natural-chat',{trigger:prepared.trigger,kind:prepared.assistantRequest.kind,aiMs:prepared.aiMs},now);
-    return {text:text.slice(0,200),...(more.length?{more:more.map(part=>part.slice(0,200))}:{})};
+    // humanDelayMs: 사람이 읽고 타자 치는 시간만큼 보낼 시각을 미루는 값(밀리초). handle() 이 outbox 에 쌓을 때 due 로 반영해요.
+    return {text:text.slice(0,200),...(more.length?{more:more.map(part=>part.slice(0,200))}:{}),...(prepared.human?{humanDelayMs:typingDelayMs(text,this.int)}:{})};
   }
   /**
    * 채팅 이벤트를 "한 번만, 원자적으로" 처리하는 핵심 동기 함수입니다. (preparedLottery 는 handleAsync 가 만들어 준 사전 결과 묶음 — 이름은 옛 흔적)
@@ -885,7 +897,7 @@ export class Engine {
       if(result.text&&!preparedLottery?.assistantRequest&&normalizeCommand(event.message).startsWith('!'))this.diningPrompts.delete(JSON.stringify([roomId,event.user?.id]));
       // 실제 스푼 채팅(delivery)이면 응답을 outbox 에 쌓습니다. 키=event.id 라서 같은 이벤트가 다시 와도 중복 전송되지 않으며,
       // 여러 쪽 답(more)은 'event.id:2', ':3' … 키로 따로 쌓아 차례로 보냅니다. 봇 전원 명령은 별도 키 접두어('bot-power:')를 씁니다.
-      if(event.delivery&&result.text){const outbox=new Outbox(this.store);outbox.enqueue(roomId,result.botPower?'bot-power:'+event.id:event.id,result.text,now);result.more?.forEach((part,i)=>outbox.enqueue(roomId,event.id+':'+(i+2),part,now));}
+      if(event.delivery&&result.text){const outbox=new Outbox(this.store);const pace={delayMs:result.humanDelayMs||0};outbox.enqueue(roomId,result.botPower?'bot-power:'+event.id:event.id,result.text,now,pace);result.more?.forEach((part,i)=>outbox.enqueue(roomId,event.id+':'+(i+2),part,now,pace));}
       // 처리 완료 기록: (방, 이벤트 ID, 결과 JSON)을 events 표에 넣어 위의 중복 검사가 다음에 이 이벤트를 알아보게 합니다. 어시스턴트 요청이면 긴 답 대신 {assistant:true} 만 저장합니다.
       this.store.db.prepare('INSERT INTO events VALUES(?,?,?)').run(roomId,event.id,JSON.stringify(preparedLottery?.assistantRequest||assistantRequest(event.message)?{text:null,assistant:true}:result));
       // 여러 쪽 답변은 전송 큐가 쪽마다 따로 보내고, 테스트 화면처럼 큐를 안 쓰는 곳에는 한 덩어리로 돌려줍니다.
@@ -1755,6 +1767,18 @@ ${top===0?'참여한 사람이 없어요.':winners.length>1?`동점: ${winners.m
       return answer(`↩️ "${backupLabel(rows[0].reason)}" 시점의 설정으로 되돌렸어요. 다시 앞으로 가려면 !설정되돌리기 확인`);
     }
     // 귀여운 말투(!귀염 켜기·끄기·상태): 봇이 보내는 답을 해요체·'~'·이모티콘으로 다듬고, 먼저 말 걸 때는 애교를 더해요. (DJ 전용, 기본 켜짐)
+    // ── 사람처럼 말하기 (human-touch.mjs) ──
+    // !사람처럼 켜기|끄기|상태 (DJ 전용): 자연스러운 대화 답에 "타자 치는 시간 지연 + 긴 말 두 줄 나누기"를 쓸지. 기본 켜짐(r.humanOff 없음).
+    if(cmd==='사람처럼'){
+      if(!dj)fail('DJ 전용 명령어입니다.');
+      if(arg==='켜기'||arg==='끄기'){r.humanOff=arg==='끄기';r.settingsRevision=(r.settingsRevision||0)+1;this.store.log(r.id,e.user.id,'human-pace',{on:!r.humanOff},now);}
+      else if(arg&&arg!=='상태')fail('사용법: !사람처럼 켜기 · 끄기 · 상태');
+      return answer(r.humanOff?'사람처럼 말하기(대답 전 잠깐 뜸 들이기·두 줄로 나눠 말하기)가 꺼져 있어요. 켜려면 !사람처럼 켜기':'사람처럼 말하기가 켜져 있어요~ 대화 답은 타자 치듯 잠깐 뜸을 들이고, 긴 말은 두 줄로 나눠 말해요. 끄려면 !사람처럼 끄기');
+    }
+    // !내기억 (누구나): 봇이 내가 최근에 한 말에서 기억해 둔 것을 보여 줍니다(6시간·메모리 전용). !내기억지우기 로 내가 직접 지울 수 있어요.
+    if(cmd==='내기억'){const memo=this.notes.summary(r.id,e.user.id,now);return answer(memo?`제가 기억하고 있는 건: ${memo} (6시간 뒤 자동으로 잊어요 · 지우려면 !내기억지우기)`:'아직 기억해 둔 게 없어요. 대화하다가 "나는 치킨 좋아해"처럼 말해 주면 잠깐 기억할게요 ♡');}
+    // !내기억지우기 (누구나): 내 기억을 모두 지웁니다.
+    if(cmd==='내기억지우기'){const n=this.notes.forget(r.id,e.user.id);return answer(n?`기억해 둔 ${n}가지를 모두 지웠어요 ♡`:'지울 기억이 없어요. 아무것도 기억하고 있지 않아요 ㅎㅎ');}
     if(cmd==='귀염'){
       if(!dj)fail('DJ 전용 명령어입니다.');
       if(arg==='켜기'||arg==='끄기'){r.cuteOff=arg==='끄기';r.settingsRevision=(r.settingsRevision||0)+1;this.store.log(r.id,e.user.id,'cute-tone',{on:!r.cuteOff},now);}

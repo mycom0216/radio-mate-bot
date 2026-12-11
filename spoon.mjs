@@ -139,7 +139,9 @@ export class Spoon {
     const running=this.inflight.get(room)??new Set();this.inflight.set(room,running);
     if(running.size>=6)await Promise.race([...running]);
     const task=(async()=>{
-      try{const out=await this.engine.handleAsync(room,payload);if(out.text)this.kickOutbox(room);}
+      try{const out=await this.engine.handleAsync(room,payload);
+        // 자연스러운 대화 답은 "타자 치는 시간"(humanDelayMs)만큼 보낼 시각(due)이 미뤄져 있어요. 그 시각에 맞춰 대기열을 한 번 더 비웁니다.
+        if(out.text){if(out.humanDelayMs>0)setTimeout(()=>this.kickOutbox(room),out.humanDelayMs+50).unref?.();else this.kickOutbox(room);}}
       catch(error){try{this.store.log(room,'system','chat-handle-error',{message:String(error?.message||error).slice(0,120)});}catch{/* 기록 실패가 처리를 막지 않게 */}}
       finally{running.delete(task);}
     })();

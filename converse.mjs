@@ -9,6 +9,8 @@
 import {foodTypes,cafeTypes} from './public/dining-guide.mjs';
 import {koreaDate,shiftDate,weatherRange} from './weather-periods.mjs';
 import {firstSentence} from './ai-chat.mjs';
+// 사람처럼 말하기 도우미: 직전 문구 피하기(VarietyMemory) · 감정 알아보기(emotionOf) · 감정별 공감 문구(EMOTION_REPLIES)
+import {VarietyMemory,emotionOf,EMOTION_REPLIES} from './human-touch.mjs';
 
 // chatMode(방 설정): off=대답 안 함 / call=봇을 부르거나 이어 말할 때만 / auto=부름+서비스 질문(날씨·맛집)+인사 등 / all=거의 모든 채팅에 대답
 export const CHAT_MODES=['off','call','auto','all'];
@@ -145,34 +147,38 @@ export const fallbackChat='음, 그건 제가 잘 모르겠어요 ㅎㅎ 대신 
 const dayPart=hour=>hour>=5&&hour<11?'morning':hour>=11&&hour<18?'day':hour>=18&&hour<23?'evening':'night';
 // 시간대별 인사 문구. {who}는 smallTalk가 "하늘님"처럼 바꾸고, 이름이 없으면 비웁니다(공백·문장부호를 정리).
 const GREETINGS={
- morning:['{who} 좋은 아침이에요~ 오늘도 힘차게 시작해봐요 ♡','{who} 안녕하세요! 아침부터 와주셔서 반가워요 ㅎㅎ','굿모닝이에요 {who}! 오늘 하루도 잘 부탁해요 ♡'],
- day:['{who} 안녕하세요~ 반가워요! 오늘 하루는 어때요? ♡','어서 와요 {who}! 편하게 놀다 가세요 ㅎㅎ','{who} 반가워요~ 오늘 기분은 어때요?'],
- evening:['{who} 안녕하세요~ 오늘도 수고 많았어요 ♡','어서 와요 {who}! 오늘 하루는 어땠어요?','{who} 반가워요~ 저녁에 만나니 더 좋네요 ㅎㅎ'],
- night:['{who} 안녕하세요~ 이 밤에 와줘서 반가워요 ♡','어서 와요 {who}! 편안한 밤 보내고 있나요?','{who} 반가워요~ 밤엔 역시 라디오죠 ㅎㅎ'],
+ morning:['{who} 좋은 아침이에요~ 오늘도 힘차게 시작해봐요 ♡','{who} 안녕하세요! 아침부터 와주셔서 반가워요 ㅎㅎ','굿모닝이에요 {who}! 오늘 하루도 잘 부탁해요 ♡','{who} 일찍 왔네요! 아침 챙겨 먹었어요? ㅎㅎ','좋은 아침이에요~ {who} 오늘 컨디션은 어때요?'],
+ day:['{who} 안녕하세요~ 반가워요! 오늘 하루는 어때요? ♡','어서 와요 {who}! 편하게 놀다 가세요 ㅎㅎ','{who} 반가워요~ 오늘 기분은 어때요?','안녕하세요 {who}! 와줘서 고마워요 ♡','{who} 어서 와요~ 점심은 드셨어요? ㅎㅎ'],
+ evening:['{who} 안녕하세요~ 오늘도 수고 많았어요 ♡','어서 와요 {who}! 오늘 하루는 어땠어요?','{who} 반가워요~ 저녁에 만나니 더 좋네요 ㅎㅎ','오늘 하루 수고했어요 {who}! 편하게 쉬다 가요 ♡','{who} 안녕하세요~ 저녁은 챙겨 드셨어요?'],
+ night:['{who} 안녕하세요~ 이 밤에 와줘서 반가워요 ♡','어서 와요 {who}! 편안한 밤 보내고 있나요?','{who} 반가워요~ 밤엔 역시 라디오죠 ㅎㅎ','잠 안 오는 밤엔 같이 있어요 {who} ♡','{who} 안녕하세요~ 조용한 밤이네요 ㅎㅎ'],
 };
-const THANKS=['별말씀을요~ 도움이 됐다니 저도 기뻐요 ♡','언제든 편하게 말 걸어줘요 ㅎㅎ','에이~ 이 정도쯤이야요! 또 필요하면 불러줘요 ♡'];
-const BYES=['{who} 살펴 가세요~ 오늘도 함께해서 즐거웠어요 ♡','푹 쉬세요 {who}! 다음에 또 만나요 ㅎㅎ','잘 가요~ 와줘서 고마웠어요 ♡'];
-const NIGHT_BYES=['잘 자요 {who}~ 좋은 꿈 꿔요 ♡','{who} 푹 자고 내일 또 만나요 ㅎㅎ','편안한 밤 보내요~ 내일도 기다릴게요 ♡'];
-const HOW=['저는 방송 들으면서 기다리고 있었어요 ㅎㅎ 오늘은 어떻게 지냈어요?','저야 늘 여기 있죠~ 오늘 하루는 어땠어요?'];
+const THANKS=['별말씀을요~ 도움이 됐다니 저도 기뻐요 ♡','언제든 편하게 말 걸어줘요 ㅎㅎ','에이~ 이 정도쯤이야요! 또 필요하면 불러줘요 ♡','천만에요~ 같이 얘기해서 저도 좋았어요 ㅎㅎ','도움이 됐다니 뿌듯해요! 언제든 말 걸어요 ♡','헤헷, 별거 아니에요~ 또 불러주세요!'];
+const BYES=['{who} 살펴 가세요~ 오늘도 함께해서 즐거웠어요 ♡','푹 쉬세요 {who}! 다음에 또 만나요 ㅎㅎ','잘 가요~ 와줘서 고마웠어요 ♡','조심히 가요 {who}! 또 놀러 와요 ㅎㅎ','오늘도 고마웠어요~ 다음에 또 봐요 ♡'];
+const NIGHT_BYES=['잘 자요 {who}~ 좋은 꿈 꿔요 ♡','{who} 푹 자고 내일 또 만나요 ㅎㅎ','편안한 밤 보내요~ 내일도 기다릴게요 ♡','{who} 좋은 꿈 꾸고 푹 쉬어요 ♡','늦은 시간까지 같이 있어 줘서 고마워요 ㅎㅎ 잘 자요~'];
+const HOW=['저는 방송 들으면서 기다리고 있었어요 ㅎㅎ 오늘은 어떻게 지냈어요?','저야 늘 여기 있죠~ 오늘 하루는 어땠어요?','음~ 노래 들으면서 여러분 이야기 기다리고 있었어요 ㅎㅎ 오늘은 어때요?','저는 잘 지내요! {who} 오늘은 어떤 하루였어요?'];
 const COMFORT=['그랬군요… 제가 옆에서 같이 있을게요 ♡','에고, 마음이 쓰였겠어요. 여기서 편하게 얘기해도 돼요 ㅎㅎ','{who} 오늘 고생 많았어요. 잠깐 쉬어가도 괜찮아요 ♡'];
 // 규칙으로 답할 수 있는 말(인사·고마움·작별·소개·기능 문의 등)에만 대답하고, 모르는 말은 null입니다. emotion은 AI가 없을 때의 위로 한마디까지 허용합니다.
 // smallTalk 동작: 입력이 비면 null → bye(22시~5시는 밤 인사) → thanks → identity → help → howAreYou → greeting(30자 이하) → emotion(옵션) 순서로 규칙에 맞으면 한 문구를 돌려주고, 아무 것도 안 맞으면 null입니다.
 // int는 난수 정수 함수(테스트용 주입), hour는 KST 시(0~23), name은 청취자 닉네임(12자까지만 사용).
-export function smallTalk(text,{name='',botName=DEFAULT_CHAT_NAME,hour=12,int=randomIndex,emotion=false}={}){
+// memory(VarietyMemory)가 있으면 같은 자리에서 직전 문구를 피하고(scope 로 방별 구분), note 는 "아까 말한 것 기억해요" 같은 한마디(있으면 가끔 덧붙임).
+export function smallTalk(text,{name='',botName=DEFAULT_CHAT_NAME,hour=12,int=randomIndex,emotion=false,memory=null,scope='',note=''}={}){
  const t=squash(text).toLowerCase();if(!t)return null;
  // who: 닉네임을 12글자까지만 쓰고 '님'을 붙인 호칭(이름이 없으면 빈 문자열). pick: 목록에서 무작위 한 개. say: 문구의 {who}를 호칭으로 바꾼 뒤 연속 공백을 하나로, 문장부호 앞 공백을 지웁니다(who가 비었을 때 생기는 어색한 공백 정리).
- const who=name?[...String(name)].slice(0,12).join('')+'님':'',pick=list=>list[int(0,list.length-1)];
+ const who=name?[...String(name)].slice(0,12).join('')+'님':'',pick=(list,key='')=>memory?memory.pick(`${scope}|${key}`,list,int):list[int(0,list.length-1)];
+ // tail: 기억 한마디(note)가 있으면 3번 중 1번 꼴로 문장 뒤에 붙입니다(int(0,2)===0). 매번 붙으면 부담스러워서 가끔만 써요.
+ const tail=()=>note&&int(0,2)===0?' '+note:'';
  const say=template=>template.replaceAll('{who}',who).replace(/\s+/gu,' ').replace(/\s+([!~?,.])/gu,'$1').trim();
  const c=cues(t);
  // 아래는 위에서부터 먼저 맞는 규칙 하나만 적용합니다(순서가 곧 우선순위). 작별 문구는 밤 10시~새벽 5시 전(hour>=22 또는 hour<5)이면 "잘 자요" 계열을 씁니다.
- if(c.bye)return say(pick(hour>=22||hour<5?NIGHT_BYES:BYES));
- if(c.thanks)return say(pick(THANKS));
+ if(c.bye)return say(pick(hour>=22||hour<5?NIGHT_BYES:BYES,'bye'));
+ if(c.thanks)return say(pick(THANKS,'thanks'));
  if(c.identity)return `저는 ${botName}예요! DJ님 방송에서 수다도 떨고 날씨·맛집도 알려주는 채팅 친구(봇)예요 ♡`;
  if(c.help)return '저랑은 편하게 수다 떨면 돼요 ㅎㅎ "서울 날씨", "이번주 전국날씨", "광주 맛집 추천"처럼 말해도 알려드려요 ♡ 게임·신청곡은 !도움말';
- if(c.howAreYou)return say(pick(HOW));
+ if(c.howAreYou)return say(pick(HOW,'how'))+tail();
  // 인사는 30자 이하 짧은 말일 때만 받습니다(긴 문장 속에 '안녕'이 우연히 들어간 경우를 인사로 오해하지 않기 위함).
- if(c.greeting&&[...t].length<=30)return say(pick(GREETINGS[dayPart(hour)]));
- if(emotion&&c.emotion)return say(pick(COMFORT));
+ if(c.greeting&&[...t].length<=30)return say(pick(GREETINGS[dayPart(hour)],'greet'+dayPart(hour)))+tail();
+ // 감정 종류(슬픔·피곤·기쁨 등)를 알아내 종류별 공감 문구를 씁니다. 종류를 못 알아내면 예전 COMFORT 목록을 씁니다.
+ if(emotion&&c.emotion){const kind=emotionOf(t);return say(pick(EMOTION_REPLIES[kind]||COMFORT,'emo:'+(kind||'x')));}
  return null;
 }
 
@@ -259,7 +265,9 @@ export function naturalRequest(message,{isRegion=()=>false,now=Date.now()}={}){
 // 메모리 상태만 가집니다(재시작하면 초기화). 한 사람이나 한 방이 대화를 독점해 채팅이 도배되지 않도록 횟수도 제한합니다.
 // 메모리 상태: sessions(이어 말하기 만료 시각), logs·rooms(5분 안 대답 시각 기록), texts(같은 말 도배 방지), openers(방별 먼저 말 걸기 상태), speakers(방별 최근 채팅 청취자).
 export class Conversation{
- constructor({int=randomIndex}={}){this.int=int;this.sessions=new Map();this.logs=new Map();this.rooms=new Map();this.texts=new Map();this.openers=new Map();this.speakers=new Map();}
+ constructor({int=randomIndex}={}){this.int=int;this.sessions=new Map();this.logs=new Map();this.rooms=new Map();this.texts=new Map();this.openers=new Map();this.speakers=new Map();
+  // variety: 같은 상황에서 직전에 쓴 문구를 기억해 연속 반복을 피하는 장치(재시작하면 초기화되는 메모리 전용).
+  this.variety=new VarietyMemory();}
  // 방송 채팅에 말한 청취자(DJ 제외)를 기억합니다. talked=true는 봇과 대화한 사람(우선해서 말 걸기)입니다.
  noteSpeaker(room,id,name,now,{talked=false}={}){
   // 닉네임은 정리 후 12글자까지만 저장합니다. 사용자 ID가 없거나, 닉네임이 비었거나, ID가 방 ID와 같으면(방송 주인 자신) 기록하지 않습니다.
@@ -381,7 +389,8 @@ export class Conversation{
  // 3) trigger 결정(우선순위): call(부름) > session(이어 말하기) > service(날씨·맛집 질문) > social(인사·작별·고마움 등) > opener(봇이 건넨 말에 대한 답) > guess(질문·감정·호칭) > all(모든 채팅)
  // 4) 조용 모드·call 모드 제한, 그리고 allow()의 횟수 제한을 통과해야 합니다.
  // 반환 kind는 서비스 요청이면 'service'(request 포함), 아니면 'chat'(AI 또는 fallback 문구로 대화)입니다.
- plan({roomId,event,settings,now,names=botNames(settings),isRegion=()=>false,lastResponse=0,opener=''}){
+ // note: 청취자가 앞서 한 말을 기억해 둔 한마디(없으면 ''). 규칙 기반 답(fallback)에 가끔 덧붙입니다.
+ plan({roomId,event,settings,now,names=botNames(settings),isRegion=()=>false,lastResponse=0,opener='',note=''}){
   const talk=talkOf(settings);
   // 조용히 모드에서는 "모든 채팅에 대답"을 "자유 대화"처럼 줄여, 평범한 말에는 끼어들지 않습니다.
   let mode=settings?.chatMode??'auto';if(mode==='all'&&!talk.plainAll)mode='auto';
@@ -413,10 +422,11 @@ export class Conversation{
   if(!this.allow(roomId,user,now,{fast:trigger!=='guess'&&trigger!=='social'&&trigger!=='all',talk,call:trigger==='call'||trigger==='session'}))return null;
   // 서비스 요청은 모드가 auto/all이거나, 봇을 불렀거나·이어 말하는 중이거나·봇이 건넨 말에 답하는 경우에만 실제 서비스로 처리합니다(call 모드에서는 따로 부르지 않으면 앞에서 이미 걸러짐).
   const wantsService=!!service&&(mode==='auto'||mode==='all'||called||session||!!opener);
-  return {kind:wantsService?'service':'chat',request:wantsService?service:null,text,trigger,
+  // mood: 이 말에서 알아낸 감정 종류(없으면 ''). AI 지침에 "먼저 공감하세요" 같은 안내를 붙이는 데 씁니다.
+  return {kind:wantsService?'service':'chat',request:wantsService?service:null,text,trigger,mood:emotionOf(text),
    // 방 전체에 질문한 뒤에도 청취자끼리 나누는 말은 AI가 SKIP으로 건너뛸 수 있습니다.
    mayskip:trigger==='guess'||trigger==='opener',
    // fallback: AI를 쓸 수 없을 때 대신 보낼 규칙 기반 답(smallTalk, 없으면 null). 시각은 UTC에 9시간(32400000ms)을 더해 한국 시(0~23)로 바꿉니다. trim 설정이면 첫 문장만 남깁니다.
-   fallback:((reply)=>talk.trim?firstSentence(reply):reply)(smallTalk(text,{name:event.user.nickname,botName:settings?.chatName||DEFAULT_CHAT_NAME,hour:new Date(now+32400000).getUTCHours(),int:this.int,emotion:true}))};
+   fallback:((reply)=>talk.trim?firstSentence(reply):reply)(smallTalk(text,{name:event.user.nickname,botName:settings?.chatName||DEFAULT_CHAT_NAME,hour:new Date(now+32400000).getUTCHours(),int:this.int,emotion:true,memory:this.variety,scope:roomId,note}))};
  }
 }

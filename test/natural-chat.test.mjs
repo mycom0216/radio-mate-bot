@@ -47,7 +47,7 @@ test('calling the bot, cues and small talk follow the Korean wording',()=>{
  const talk=(text,options={})=>smallTalk(text,{name:'민수',hour:14,int:a=>a,emotion:true,...options});
  assert.match(talk('안녕하세요'),/^민수님 안녕하세요/);assert.match(talk('ㅎㅇ'),/민수님/);assert.match(talk('고마워요'),/별말씀/);
  assert.match(talk('너 누구야?',{botName:'봄이'}),/저는 봄이예요/);assert.match(talk('뭐 할 수 있어?'),/이번주 전국날씨/);
- assert.match(talk('잘 자요',{hour:23}),/잘 자요 민수님/);assert.match(talk('심심해'),/옆에서/);assert.equal(talk('심심해',{emotion:false}),null);assert.equal(talk('오늘 노래 좋네요'),null);
+ assert.match(talk('잘 자요',{hour:23}),/잘 자요 민수님/);assert.match(talk('심심해'),/심심했구나/);assert.equal(talk('심심해',{emotion:false}),null);assert.equal(talk('오늘 노래 좋네요'),null);
  assert.ok(fallbackChat.length<=200);
 });
 
@@ -69,7 +69,7 @@ test('the conversation planner answers calls, follow-ups, greetings and question
  assert.deepEqual(plan('이번주 전국날씨').request,{kind:'전국날씨',arg:'이번주'});
  assert.equal(plan('이번주 전국날씨',{lastResponse:now-1000}),null);   // 방금 다른 답이 나갔으면 겹치지 않음
  assert.equal(plan('오늘 뭐해요?','u9'.length&&{}).trigger,'social');
- const guess=plan('심심해');assert.equal(guess.trigger,'guess');assert.equal(guess.mayskip,true);assert.match(guess.fallback,/옆에서/);
+ const guess=plan('심심해');assert.equal(guess.trigger,'guess');assert.equal(guess.mayskip,true);assert.match(guess.fallback,/심심했구나/);
  // 대답 후 3분 동안은 이름을 부르지 않아도 이어 말하기, 그 뒤에는 다시 조용
  conversation.record('r','u1',now,'안녕하세요');now+=10000;
  assert.equal(plan('오늘 비가 와서 기분이 좀 그래요').trigger,'session');
@@ -197,7 +197,7 @@ test('AI trouble never leaks into the chat room: small talk answers instead and 
  const t=chatRoom();t.engine.lifestyle.converse=async()=>({text:null,reason:'error',message:'오늘 이 방송의 AI 호출 한도에 도달했습니다.'});
  const out=await t.say('안녕하세요');
  assert.match(out.text,/민수님/);assert.ok(!/한도|AI|API/.test(out.text));
- t.advance(20000);assert.match((await t.say('심심해',{user:'u2'})).text,/옆에서/);
+ t.advance(20000);assert.match((await t.say('심심해',{user:'u2'})).text,/심심했구나/);
  assert.equal(t.store.logs('room').filter(log=>log.type==='ai-chat-unavailable').length,1);
  const quiet=chatRoom();quiet.engine.lifestyle.converse=async()=>({text:null,reason:'skipped'});
  assert.equal((await quiet.say('심심해')).text,null);                 // 모델이 "내게 한 말이 아님"이라 판단
