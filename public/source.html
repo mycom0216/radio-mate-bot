@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>라디오메이트 소스코드 보기</title>
+<!--
+  [source.html] 방송 화면에 띄우는 "소스코드 보기" 페이지의 뼈대(HTML)와 모양(CSS)입니다.
+  동작(파일 목록 불러오기·코드 표시·자동 스크롤)은 /source.mjs 가 맡아요. 이 페이지는 읽기 전용이고 로그인이 필요 없어요.
+  CSS 는 이 파일 안에 함께 적었어요(다른 화면의 스타일과 섞이지 않게 하려고). 색은 CSS 변수(--이름)로 모아 두어 바꾸기 쉬워요.
+-->
+<style>
+  /* :root 는 문서 맨 위 요소(<html>). 여기에 적은 --변수를 아래 어디서든 var(--변수) 로 쓸 수 있어요. */
+  :root{--bg:#0f1220;--panel:#171b2e;--line:#2a3050;--text:#e8ebf7;--muted:#8b93b8;--accent:#ff8fb8;--comment:#7fd6a0;--code-size:15px}
+  /* box-sizing:border-box = 칸의 너비에 테두리·안쪽 여백을 포함해서 계산(레이아웃 계산이 쉬워져요). */
+  *{box-sizing:border-box}
+  html,body{height:100%;margin:0}
+  body{background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,'Segoe UI','Malgun Gothic',sans-serif;display:flex;flex-direction:column}
+  /* 맨 위 막대: 제목 · 검색 · 글자 크기 · 방송 모드 버튼 */
+  header{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:10px 14px;background:var(--panel);border-bottom:1px solid var(--line)}
+  header h1{font-size:16px;margin:0;color:var(--accent)}
+  header .stat{color:var(--muted);font-size:13px}
+  header .spacer{flex:1}
+  input[type=search]{background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:6px 10px;width:200px}
+  button{background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:6px 10px;cursor:pointer}
+  button:hover{border-color:var(--accent)}
+  button[aria-pressed=true]{background:var(--accent);color:#1a1020;border-color:var(--accent)}
+  label.speed{display:flex;align-items:center;gap:6px;color:var(--muted);font-size:13px}
+  /* 본문: 왼쪽 파일 목록 + 오른쪽 코드. min-height:0 은 flex 안에서 스크롤 영역이 줄어들 수 있게 하는 필수 설정이에요. */
+  main{flex:1;display:flex;min-height:0}
+  nav{width:300px;max-width:42vw;overflow:auto;border-right:1px solid var(--line);background:var(--panel);padding:8px 0}
+  nav h2{font-size:12px;letter-spacing:.04em;color:var(--muted);margin:10px 12px 4px;text-transform:uppercase}
+  nav button.file{display:block;width:100%;text-align:left;border:0;border-radius:0;background:transparent;padding:5px 12px;font-size:13px;word-break:break-all}
+  nav button.file[aria-current=true]{background:#262c4a;color:var(--accent)}
+  nav button.file small{color:var(--muted);margin-left:6px}
+  section{flex:1;min-width:0;display:flex;flex-direction:column}
+  #path{padding:8px 14px;font:13px ui-monospace,Consolas,monospace;color:var(--muted);border-bottom:1px solid var(--line)}
+  /* #code 가 실제로 스크롤되는 상자예요. 글자 크기는 --code-size 변수로 조절해요(A- / A+ 버튼). */
+  #code{flex:1;overflow:auto;margin:0;padding:10px 0;font:var(--code-size)/1.55 ui-monospace,Consolas,'D2Coding',monospace}
+  /* 한 줄 = 줄 번호(.n) + 내용(.t). white-space:pre 는 들여쓰기·공백을 그대로 보여 줘요. */
+  .row{display:flex;white-space:pre}
+  .n{flex:none;width:4.5em;padding-right:1em;text-align:right;color:var(--muted);user-select:none}
+  .t{padding-right:20px}
+  /* 주석 줄은 초록색 — 이 프로젝트는 "왜 이렇게 썼는지"를 주석으로 설명하기 때문에 눈에 띄게 해요. */
+  .row.c .t{color:var(--comment)}
+  .empty{padding:30px;color:var(--muted)}
+  @media (max-width:700px){nav{width:100%;max-width:none;max-height:35vh;border-right:0;border-bottom:1px solid var(--line)}main{flex-direction:column}}
+</style>
+<script src="/source.mjs" type="module"></script></head>
+<body>
+  <header>
+    <h1>📻 라디오메이트 소스코드</h1>
+    <span class="stat" id="stat">불러오는 중…</span>
+    <span class="spacer"></span>
+    <input type="search" id="q" placeholder="파일 이름 검색" aria-label="파일 이름 검색">
+    <button id="smaller" title="글자 작게" aria-label="글자 작게">A−</button>
+    <button id="bigger" title="글자 크게" aria-label="글자 크게">A＋</button>
+    <label class="speed">속도 <input type="range" id="speed" min="1" max="8" value="3" aria-label="자동 스크롤 속도"></label>
+    <button id="auto" aria-pressed="false" title="코드를 자동으로 천천히 넘기고, 끝나면 다음 파일로 이어서 보여 줘요">▶ 방송 모드</button>
+  </header>
+  <main>
+    <nav id="tree" aria-label="파일 목록"></nav>
+    <section>
+      <div id="path">왼쪽에서 파일을 골라 보세요</div>
+      <div id="code"><div class="empty">소스코드는 GitHub 에 공개되어 있어요. 이 화면은 읽기 전용이에요.</div></div>
+    </section>
+  </main>
+</body></html>
