@@ -49,6 +49,7 @@ import {parseMenuPaste,mergeMenu} from './menu-paste.mjs';
 import {affinityScore} from './affinity.mjs';
 import {temperatureLabel,temperatureReceivedTime,temperatureRank} from './affinity.mjs';
 import {operationsPanel,runtimeSummary} from './operations-ui.mjs';
+import {broadcastOverlayPanel} from './broadcast-overlay-ui.mjs';
 import {levelProgress,commandWait,suppressionMessage,parseTestHistory,sharedSettingsAction} from './studio-state.mjs';
 import {decorateStudio,decorateStats,studioIcon} from './studio-icons.mjs';
 import {createExtraUI} from './extra-ui.mjs';
@@ -269,6 +270,8 @@ function render(){
  if(page==='settings')html=`<div class="grid two">${card('운영 설정',`${field('방송 표시 이름','roomName',room.name,'text')}${field('개인별 명령어 대기시간 (초)','cooldown')}${field('방송 전체 응답 최소 간격 (초)','responseGap')}${field('레벨당 필요 EXP (임시)','levelStep')}${toggle('attendance','출석 ON — 하루 복권 20장')}${toggle('pauseItems','아이템 시간 일시정지 — 게임 OFF·방송 종료·조용 모드')}<p class="small">이 설정을 켜면 관련 게임을 쓸 수 있는 동안만 효과 시간이 줄어듭니다. 기존 운영과의 호환을 위해 기본 OFF입니다.</p><label class="field" style="margin-top:15px">금칙어 — 한 줄에 하나<textarea id="banned" rows="3">${esc(s.bannedWords.join('\n'))}</textarea></label><p class="small">금칙어는 감지·기록하며 해당 명령은 처리하지 않습니다. 공식 봇 API에 채팅 삭제·강퇴 기능이 없어 스푼에서 직접 조치해야 합니다. 기록 메뉴에서 banned-word로 검색하세요.</p>${saveButton()}`)}${card('백업 · 복원',`<p class="small">물고기·상점·방송 설정만 복원합니다. 청취자의 잔액이나 EXP는 변경하지 않습니다.</p><button data-action="backup">지금 설정 백업</button><div style="margin-top:18px">${room.backups.map(b=>`<div class="line"><span class="small">${new Date(b.time).toLocaleString('ko-KR',{timeZone:'Asia/Seoul'})} · <strong>${esc(b.reason||'자동 백업')}</strong></span><button data-restore="${esc(b.id)}">복원</button></div>`).join('')||empty('설정을 저장하면 자동 백업됩니다.')}</div>`)}</div><div class="card" style="margin-top:20px"><h2>스푼 연결 · 월간 순위</h2><p class="small">넥스트초이스 월 순위 API는 확인되지 않아 DJ가 직접 등록합니다. 지난달 순위는 이번 달에 표시하지 않습니다.</p><div class="fields">${field('이번 달 순위','monthlyRank',s.monthlyRank,'text')}${field('순위 기준 월','monthlyRankMonth',s.monthlyRankMonth||new Date(Date.now()+9*3600000).toISOString().slice(0,7),'month')}</div><div class="actions"><button data-action="save" class="primary">설정 저장</button><button data-action="reconnect">내 방송에 봇 호출</button><a href="/invite" target="_blank" rel="noopener">다른 DJ 호출 안내 ↗</a></div><form class="actions" method="get" action="/oauth/start"><label>스푼 @아이디 (선택) <input name="handle" value="${esc(room.spoonHandle||'')}" placeholder="@spoon_id" maxlength="101" autocomplete="username" spellcheck="false"></label><button type="submit">스푼 계정 연결 ↗</button></form></div>`;
  if(page==='settings')html=botProfilePanel(room,esc)+(room.id==='demo'?'':botAccountPanel(room,esc,location.origin))+speechPanel()+planPanel()+html+operationsPanel(room,esc);
  if(page==='settings')html=card('방송 운영 준비 점검',`<div id="diagnostics-panel">${diagnosticsHTML(diagnostics,esc)}</div>`)+html;
+ // 방송 오버레이는 OBS 브라우저 소스에 붙일 비밀 링크를 관리합니다. 입력한 링크는 발급 직후에만 이 화면에 표시합니다.
+ if(page==='settings')html+=broadcastOverlayPanel(room);
  // 나머지 화면은 extra-ui.mjs(자동채팅·음성), 아래 workspace 함수(테스트·도움말), community.mjs(채팅·생활·AI)가 그립니다.
  if(page==='autoChat')html=extraUI.autoChat(room.settings);
  if(page==='voice')html=extraUI.voice(voiceInbox);
@@ -486,6 +489,23 @@ document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)r
  if(b.dataset.page){if(busy){toast('처리 중입니다. 완료된 뒤 메뉴를 이동해 주세요.');return;}if(!mayLeave())return;const version=++navigationVersion,nextRoom=await api('/api/room'),nextVoice=b.dataset.page==='voice'?await api('/api/voice-inbox'):voiceInbox;if(version!==navigationVersion)return;voiceInbox=nextVoice;page=b.dataset.page;room=nextRoom;savedRoom=structuredClone(room);setDirty(false);render();void playback.sync(room);if(b.dataset.testCommand&&$('#test-form'))$('#test-form').message.value=b.dataset.testCommand;window.scrollTo({top:0,behavior:'instant'});return;}
  // a = 버튼의 data-action 값. 아래 if(a===...) 블록들이 동작별 처리기입니다.
  const a=b.dataset.action;
+ // OBS 오버레이 링크 발급: 서버는 원문 토큰을 한 번만 돌려주므로 복사할 때까지 입력칸에 유지합니다.
+ if(a==='broadcast-overlay-issue'){
+  if(!mayLeave())return;b.disabled=true;
+  try{const result=await api('/api/broadcast-overlay',{action:'issue'});const input=$('#broadcast-overlay-url'),copy=$('#broadcast-overlay-copy');input.value=result.url;input.hidden=false;copy.hidden=false;$('#broadcast-overlay-status').textContent='새 링크를 발급했습니다. OBS에 붙여 넣어 사용하세요. 이전 링크는 즉시 만료됩니다.';toast('OBS 방송 오버레이 링크를 발급했습니다.');}
+  finally{if(b.isConnected)b.disabled=false;}return;
+ }
+ // 링크 복사: clipboard API가 차단된 브라우저에서는 주소 입력칸을 선택해 수동 복사를 안내합니다.
+ if(a==='broadcast-overlay-copy'){
+  const input=$('#broadcast-overlay-url');if(!input?.value)return;
+  try{await navigator.clipboard.writeText(input.value);toast('OBS 링크를 복사했습니다.');}
+  catch{input.focus();input.select();toast('주소를 선택했습니다. Ctrl+C로 복사하세요.');}return;
+ }
+ // OBS 링크 해지: 공개 URL을 즉시 끊고 현재 페이지에 남아 있는 원문도 지웁니다.
+ if(a==='broadcast-overlay-revoke'){
+  if(!confirm('현재 OBS 링크를 끊을까요? 연결된 방송 화면은 바로 갱신을 멈춥니다.'))return;
+  await api('/api/broadcast-overlay',{action:'revoke'});const input=$('#broadcast-overlay-url'),copy=$('#broadcast-overlay-copy');input.value='';input.hidden=true;copy.hidden=true;$('#broadcast-overlay-status').textContent='기존 링크를 끊었습니다. 필요하면 새 링크를 발급하세요.';toast('OBS 방송 오버레이 링크를 끊었습니다.');return;
+ }
  // 자동 운영 켜기/끄기: 저장본의 설정 버전(settingsRevision)을 함께 보내 다른 기기에서 먼저 바뀐 경우 서버가 충돌로 거절하게 합니다(낙관적 잠금). finally 는 성공·실패와 상관없이 버튼을 다시 누를 수 있게 되돌립니다.
  // b.isConnected 는 버튼이 아직 화면(DOM)에 붙어 있는지 확인합니다(render() 로 지워졌다면 건드리지 않음).
  if(a==='automation-enable'||a==='automation-disable'){if(!mayLeave())return;b.disabled=true;try{await api('/api/automation',{enabled:a==='automation-enable',expectedRevision:savedRoom.settingsRevision||0});await reload();toast('자동 운영 설정을 반영했습니다.');}finally{if(b.isConnected)b.disabled=false;}return;}

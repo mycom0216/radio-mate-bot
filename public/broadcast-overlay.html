@@ -1,0 +1,37 @@
+<!doctype html>
+<!-- OBS 브라우저 소스용 전체 화면입니다. 기본 배경을 투명하게 두고, 정보 카드는 CSS에서만 칠합니다. -->
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>라디오메이트 방송 오버레이</title>
+  <link rel="stylesheet" href="/broadcast-overlay.css">
+  <script type="module" src="/broadcast-overlay.mjs"></script>
+</head>
+<body>
+  <main class="overlay" aria-live="polite">
+    <header class="topline">
+      <span class="brand-mark" aria-hidden="true">RM</span>
+      <div><p class="eyebrow">RADIO MATE · ON AIR</p><h1>방송 도우미</h1></div>
+      <span id="live-state" class="live-state"><i></i> 연결 확인 중</span>
+    </header>
+
+    <div class="columns">
+      <section class="card activity-card" aria-labelledby="activity-title">
+        <div class="section-title"><div><p class="eyebrow">LIVE ACTIVITY</p><h2 id="activity-title">최근 봇 활동</h2></div><span id="updated-at" class="updated-at">--:--</span></div>
+        <ol id="activity-list" class="activity-list"><li class="empty">방송이 시작되면 활동이 여기에 표시됩니다.</li></ol>
+        <div class="commands-area"><p class="eyebrow">LISTENER COMMANDS</p><h2>청취자 명령어</h2><ul id="command-list" class="command-list"></ul><p class="hint">자세한 명령은 채팅에 <code>!도움말</code></p></div>
+      </section>
+
+      <section class="card code-card" aria-labelledby="code-title">
+        <div class="section-title"><div><p class="eyebrow">SOURCE CODE · LIVE</p><h2 id="code-title">봇이 실행하는 코드</h2></div><span id="code-file" class="file-label">core.mjs</span></div>
+        <p id="code-caption" class="code-caption">명령어가 들어오면 실제 처리 위치를 보여줍니다.</p>
+        <pre class="code-window"><code id="code-content">// 방송 채팅을 처리하는 소스 코드를 불러오는 중입니다.</code></pre>
+        <p class="code-note"><span id="code-line">line --</span><span>저장소의 실제 명령 처리 코드</span></p>
+      </section>
+    </div>
+  </main>
+  <p id="overlay-error" class="overlay-error" role="alert" hidden>오버레이 링크가 만료되었어요. DJ에게 새 링크를 요청해 주세요.</p>
+</body>
+</html>
