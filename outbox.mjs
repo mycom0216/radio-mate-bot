@@ -15,7 +15,8 @@ export class Outbox {
   // store: 상태 저장소. db는 같은 SQLite 연결, locks는 "지금 전송 중인 방" 집합입니다(같은 프로세스 내 중복 전송 루프 방지).
   constructor(store) { this.store=store;this.db=store.db;this.locks=new Set(); }
   // 대기열에 문장 1개를 넣습니다. key는 이벤트 고유 키(같은 key는 무시되어 중복 발송을 막음), 글자 수는 스푼 채팅 한도에 맞춰 200자로 자릅니다([...text]는 이모지를 한 글자로 세기 위함).
-  enqueue(room,key,text,now=Date.now()) {
+  // delayMs: 지금부터 이만큼(밀리초) 뒤에 보내도록 due(보낼 시각)를 미룹니다. 사람이 타자 치는 시간처럼 보이게 하는 용도(기본 0=바로).
+  enqueue(room,key,text,now=Date.now(),{delayMs=0}={}) {
     if(!text)return;
     // 귀여운 말투: 방마다 !귀염 끄기 로 끌 수 있어요. 봇이 먼저 말 거는 글(chat-opener)은 매번 애교를 더해요. 봇 자신의 글이 되돌아와도 알아보도록 저장 문구를 바꿔서 보관해요.
     const roomData=this.store.load(room);
@@ -25,7 +26,7 @@ export class Outbox {
     // 말씨(!말씨 존댓말·반말·반항·섞기): 귀염을 입힌 "다음에" 말끝을 바꿉니다. 기본(존댓말)이면 아무것도 바꾸지 않습니다.
     if(roomData?.speechStyle)text=styleText(text,roomData.speechStyle,{key:String(key),now,since:roomData.speechSince||0});
     this.db.prepare('INSERT OR IGNORE INTO outbox(id,room,event_key,text,created,due,attempts,status) VALUES(?,?,?,?,?,?,0,?)')
-      .run(randomUUID(),room,key,[...text].slice(0,200).join(''),now,now,'pending');
+      .run(randomUUID(),room,key,[...text].slice(0,200).join(''),now,now+Math.max(0,Number(delayMs)||0),'pending');
   }
   // DJ 화면에 보여 줄 "아직 안 나간" 메시지 목록(최대 100개, 오래된 순).
   list(room){return this.db.prepare("SELECT id,text,created,attempts,status,due FROM outbox WHERE room=? AND status!='sent' ORDER BY created LIMIT 100").all(room);}

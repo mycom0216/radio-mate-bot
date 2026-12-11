@@ -21,9 +21,9 @@ test('plain chat gets a natural reply through the real SSE loop, without an AI k
         res.writeHead(200, { 'Content-Type': 'text/event-stream' });
         res.write(': hello\n\n');
         setTimeout(() => send(res, 'n1', { id: 'u1', nickname: '청취자' }, '안녕하세요'), 500);
-        setTimeout(() => send(res, 'n2', { id: 'dj-natural-1', nickname: 'DJ' }, '안녕하세요', { isDj: true }), 1500); // DJ 본인(봇 답변이 되돌아오는 경우 포함)
+        setTimeout(() => send(res, 'n2', { id: 'dj-natural-1', nickname: 'DJ' }, '안녕하세요', { isDj: true }), 3600); // DJ 본인(봇 답변이 되돌아오는 경우 포함). 봇은 사람처럼 1~3초 뜸을 들인 뒤 첫 답을 보내므로, 답이 나간 직후(4초 안)에 오게 늦췄어요.
         setTimeout(() => send(res, 'n3', { id: 'u2', nickname: '다른청취자' }, '오늘 노래 정말 좋네요'), 2500);        // 청취자끼리의 혼잣말
-        setTimeout(() => send(res, 'n4', { id: 'u3', nickname: '조용한청취자' }, '고마워요 메이트'), 5500);            // 봇을 부른 말은 대답(직전 답변과 방 응답 간격 3초를 넘겨서)
+        setTimeout(() => send(res, 'n4', { id: 'u3', nickname: '조용한청취자' }, '고마워요 메이트'), 8000);            // 봇을 부른 말은 대답(직전 답변과 방 응답 간격 3초를 넘겨서)
       } else if (req.url === '/v1/live/chat') { seen.chat.push(JSON.parse(body).message); res.writeHead(204); res.end(); }
       else { res.writeHead(404); res.end(); }
     });
@@ -49,7 +49,7 @@ test('plain chat gets a natural reply through the real SSE loop, without an AI k
     await new Promise(r => setTimeout(r, 4000)); // 더 이상 엉뚱한 대답이 나가지 않는지 기다려 봅니다.
     assert.equal(seen.chat.length, 2, `대답은 청취자의 인사와 봇을 부른 말, 두 번만 나가야 합니다: ${JSON.stringify(seen.chat)}`);
     assert.match(seen.chat[0], /청취자님/);        // 첫 인사에 닉네임을 넣어 사람처럼 대답
-    assert.match(seen.chat[1], /별말씀|언제든|이 정도쯤이야/);   // 고마움 표현에는 기본 대답(서버가 여러 문구 중 하나를 무작위로 고름)
+    assert.match(seen.chat[1], /별말씀|언제든|이 정도쯤이야|천만에요|뿌듯|별거 아니에요/);   // 고마움 표현에는 기본 대답(서버가 여러 문구 중 하나를 무작위로 고름)
     for (const message of seen.chat) {
       assert.ok(!/OpenAI|API 키|한도|오류|명령/.test(message), `채팅방에 설정·오류 문구가 보이면 안 됩니다: ${message}`);
       assert.ok([...message].length <= 200);

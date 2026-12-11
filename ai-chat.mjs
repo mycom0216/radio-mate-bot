@@ -8,6 +8,8 @@
 // 연결: tone-training.mjs(DJ가 가르친 말투 지침), converse.mjs(대답 여부 결정·firstSentence 사용), lifestyle.mjs(Lifestyle.ai로 생성)에서 사용합니다.
 import {createHash} from 'node:crypto';
 import {toneInstructions} from './tone-training.mjs';
+// 사람처럼 말하기 지침(반복 피하기·기억·감정 공감) 줄을 만들어 주는 함수
+import {humanGuideLines} from './human-touch.mjs';
 // 프롬프트에 끼워 넣을 값을 한 줄로 정리: 제어문자·따옴표·백틱을 공백으로 바꾸고 연속 공백을 줄여 max글자(코드 포인트 기준)까지만 씁니다. 닉네임·곡명·DJ 설명이 지침 구조를 깨는(프롬프트 주입) 것을 막습니다.
 // 정규식 [\u0000-\u001f\u007f"“”`]는 줄바꿈·탭 같은 제어문자, 큰따옴표(곧은/둥근), 백틱을 가리킵니다. value??'' 는 null/undefined일 때만 빈 문자열로 바꿉니다.
 // [...문자열].slice(0,max).join('')은 글자(코드 포인트) 단위로 자르는 방식이라 이모지 중간이 깨지지 않습니다.
@@ -65,7 +67,7 @@ export class AIChat{
   this.histories.set(key,{expires:now+1800000,messages:[...this.history(context),{role:'user',content:String(question).slice(0,1000)},{role:'assistant',content:String(reply).slice(0,500)}].slice(-12)});
  }
  // 방송 채팅용 성격·말투 지침. 닉네임·곡명·DJ 설명은 한 줄로 정리해 지침 구조를 깨지 못하게 합니다.
- instructions({channel,nickname,botName,persona,song,mayskip,talk,isDj,opener,tone}={},now=this.now()){
+ instructions({channel,nickname,botName,persona,song,mayskip,talk,isDj,opener,tone,notes,mood}={},now=this.now()){
   // 한국 시각(KST): 서버 시계(UTC 기준 ms)에 9시간(32400000ms)을 더한 뒤 getUTCHours로 시(0~23)를 얻습니다. 서버가 어느 나라에 있어도 한국 시간이 됩니다.
   // style은 수다 정도(talk)별 설정이고 모르는 값이면 lively(활발)로 대체합니다. 아래 clock은 0~23시를 '오전/오후 1~12시'로 바꿉니다(0시와 12시는 12시로 표시).
   const spoon=channel==='spoon',name=oneLine(botName,12)||'메이트',hour=new Date(now+32400000).getUTCHours(),style=TALK_STYLE[talk]||TALK_STYLE.lively,limit=style.chars;
@@ -82,6 +84,8 @@ export class AIChat{
    extra?`DJ가 정한 우리 방 분위기: ${extra}`:'',
    // DJ가 가르친 말투 예시와 피할 말투 (방송마다 따로)
    ...(spoon?toneInstructions(tone):[]),
+   // 사람처럼 말하기: 같은 말투 반복 금지 · 청취자가 최근 한 말(notes) 가볍게 언급 · 감정(mood)에 먼저 공감
+   ...(spoon?humanGuideLines({notes,mood}):[]),
    spoon&&talk==='hyper'?'에너지가 넘치고 신나는 분위기로, 반응을 크게 해 주고 재미있는 되묻기나 한마디를 꼭 덧붙여 대화가 끊기지 않게 이어가요. 그래도 이모티콘은 많아야 하나, 문장은 두세 문장 안쪽으로 해요.':'',
    spoon&&isDj?'지금 말을 건 상대는 이 방송의 DJ예요. 방송을 함께 진행하는 말동무로 답하세요.':'',
    spoon&&opener?`당신이 방금 방송 채팅에 건넨 질문: ${oneLine(opener,100)} 해당 질문에 대한 답이면 상대가 말한 내용에 맞추어 이어가세요.`:'',
