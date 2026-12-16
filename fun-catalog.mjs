@@ -1,5 +1,5 @@
 // ==============================================================================
-// fun-catalog.mjs : "표 하나로 명령 만들기" — 가볍게 즐기기 카탈로그 (100개 이상 명령)
+// fun-catalog.mjs : "표 하나로 명령 만들기" — 가볍게 즐기기 카탈로그 (140개 이상 명령)
 // ==============================================================================
 // fun-pack2~8.mjs 는 명령마다 함수를 따로 만들었어요. 이 파일은 같은 종류의 놀이를 "표(데이터)"로 한 번에 정의합니다.
 // 명령을 하나 늘리려면 fun-catalog-data-*.mjs 의 배열에 항목 하나만 추가하면 돼요. 코드를 고칠 필요가 없습니다.
@@ -24,15 +24,17 @@
 // 저장하는 상태가 없고 채팅·DB를 건드리지 않는 순수 함수라서 테스트하기 쉬워요.
 //
 // 호출 위치: core.mjs 의 handle() — "같이 놀기 3종" 처리 바로 앞(누구나 쓰는 명령 구역).
-// 문구 데이터: fun-catalog-data-a/b/c/d.mjs (각 파일이 항목 배열을 default 로 내보냄).
+// 문구 데이터: fun-catalog-data-a/b/c/d/e/f.mjs (각 파일이 항목 배열을 default 로 내보냄. 지금 146개).
 import {hashText,CHAT_LIMIT} from './fun-pack2.mjs';
 import dataA from './fun-catalog-data-a.mjs';
 import dataB from './fun-catalog-data-b.mjs';
 import dataC from './fun-catalog-data-c.mjs';
 import dataD from './fun-catalog-data-d.mjs';
+import dataE from './fun-catalog-data-e.mjs';   // 배움·취미·몸 돌보기·일·공부 (23개)
+import dataF from './fun-catalog-data-f.mjs';   // 마음 나누기·상상 놀이 (19개)
 
-/** 모든 항목(배열). 테스트와 문서 생성이 이 목록을 그대로 읽어요. */
-export const CATALOG_ENTRIES=[...dataA,...dataB,...dataC,...dataD];
+/** 모든 항목(배열). 테스트와 문서 생성이 이 목록을 그대로 읽어요. 새 데이터 파일을 만들면 위에서 불러와 여기에 한 줄만 더하면 됩니다. */
+export const CATALOG_ENTRIES=[...dataA,...dataB,...dataC,...dataD,...dataE,...dataF];
 
 /** 명령 이름 → 항목. core.mjs 가 cmd 로 바로 찾을 때 씁니다(Map 이라 빠르고, 중복 이름은 테스트가 막아요). */
 export const FUN_CATALOG=new Map(CATALOG_ENTRIES.map(entry=>[entry.cmd,entry]));

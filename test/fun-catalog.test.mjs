@@ -1,4 +1,4 @@
-// fun-catalog.mjs (표로 만드는 가볍게 즐기기 100개+) 검증 테스트: 모든 항목의 형식·중복·길이를 자동으로 검사하고 core 연결을 확인합니다.
+// fun-catalog.mjs (표로 만드는 가볍게 즐기기 140개+) 검증 테스트: 모든 항목의 형식·중복·길이를 자동으로 검사하고 core 연결을 확인합니다.
 // 문구를 추가했을 때 이 테스트가 통과하면 형식은 안전해요.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -12,8 +12,8 @@ const coreSource=readFileSync(new URL('../core.mjs',import.meta.url),'utf8');
 // 이모지 1개(키캡·국기 제외한 일반 이모지 시퀀스 포함)를 느슨하게 확인: 한글·영문·숫자가 아니고 1~8 코드포인트.
 const iconOk=icon=>typeof icon==='string'&&len(icon)>=1&&len(icon)<=8&&!/[가-힣A-Za-z0-9\s]/u.test(icon);
 
-test('카탈로그 규모: 명령 100개 이상', () => {
-  assert.ok(CATALOG_ENTRIES.length>=100,`현재 ${CATALOG_ENTRIES.length}개`);
+test('카탈로그 규모: 명령 140개 이상', () => {
+  assert.ok(CATALOG_ENTRIES.length>=140,`현재 ${CATALOG_ENTRIES.length}개`);
   assert.equal(FUN_CATALOG.size,CATALOG_ENTRIES.length,'명령 이름이 중복되면 Map 크기가 줄어요');
 });
 
