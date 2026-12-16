@@ -1,19 +1,55 @@
 # Public HTTPS deployment
 
-## PC를 계속 켜두지 않는 Render 호스팅
+## Oracle Always Free 배포
 
-이 앱은 웹 화면만 정적으로 올리는 사이트가 아닙니다. DJ가 동의한 방송마다 공식 Spoon 이벤트 스트림을 계속 연결하고 SQLite에 설정·상태를 저장하는 Node 서버가 필요합니다. Render Blueprint를 쓰면 Render가 서버를 실행하므로 운영 PC 전원이 꺼져도 사이트와 봇 연결이 유지됩니다.
+이 앱은 정적 홈페이지가 아닙니다. DJ가 동의한 Spoon 방송의 이벤트 스트림을 계속 연결하고 SQLite에 설정·상태를 보관하는 서버가 필요합니다. Oracle Cloud의 Always Free VM 한도에 앱과 영구 볼륨을 함께 두면 운영 PC를 켜두지 않고 사용할 수 있고, 유료 서비스로 전환하지 않는 한 월 이용료가 발생하지 않는 구성을 목표로 합니다.
 
-1. Render 계정의 [Blueprint 생성 화면](https://dashboard.render.com/blueprints/new)에서 `mycom0216/radio-mate-bot` 저장소의 `main` 브랜치를 연결하고 `render.yaml`을 적용합니다. Blueprint는 싱가포르 리전, HTTPS 웹 서비스, `/app/data` 영구 디스크, `/health` 상태 확인을 설정합니다.
-2. 비밀값 입력 화면에서 `TOKEN_KEY`, `SPOON_CLIENT_ID`, `SPOON_CLIENT_SECRET`을 입력합니다. `TOKEN_KEY`는 PowerShell에서 `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"`로 새로 만들 수 있습니다. 64자리 값을 Render 화면에만 붙여 넣으세요. 이 키는 DB의 DJ 토큰 암호화와 전체 백업에 필요하며 GitHub나 채팅에 올리지 않습니다.
-3. 첫 배포가 끝나 Render가 알려 준 HTTPS 사이트 주소를 확인합니다. Spoon Developers 앱의 Redirect URI에 정확히 `https://<Render가-발급한-주소>/oauth/callback`을 등록하고 앱 승인을 마칩니다. 주소의 끝 `/`는 붙이지 않습니다. Blueprint가 같은 주소를 `PUBLIC_URL`로 자동 설정합니다.
-4. DJ마다 사이트에서 자신의 Spoon 계정으로 로그인해 앱 연결을 승인합니다. DJ별 동의 토큰이 해당 방송에 연결되는 구조라서 URL 접속만으로 동의 절차를 건너뛸 수는 없습니다. 운영 주소를 공유하면 여러 DJ가 각자 연결할 수 있습니다.
+### 먼저 알아둘 점
 
-Render 무료 웹 서비스는 유휴 시 잠들고 영구 디스크를 지원하지 않으므로 이 봇의 상시 방송 연결에 적합하지 않습니다. Blueprint는 상시 실행되는 유료 `0.5c-512mb` 서비스와 2GB 디스크를 시작값으로 씁니다. 현재 가격은 [Render 가격표](https://render.com/pricing)에서 확인하세요. 디스크가 붙은 SQLite 서비스는 단일 인스턴스로 운영되며, 이 설정만으로 동시 방송 수나 이용자 수를 보장하지 않습니다. 메모리·CPU 사용량을 확인해 필요한 경우 서비스 등급을 올리세요.
+- Oracle 무료 계정 등록 때 전화번호와 신용카드 확인을 요구할 수 있습니다. Oracle은 유료 계정으로 업그레이드하지 않는 한 등록 카드에 청구하지 않는다고 안내합니다. 결제수단을 전혀 등록하지 않으려면 이 배포안은 사용할 수 없습니다.
+- 무료 Ampere A1 할당량은 현재 Always Free 계정 기준 월 1,500 OCPU 시간과 9,000 GB 시간(최대 2 OCPU, 12 GB RAM)이며, 부팅 디스크는 Always Free 총 200 GB 한도 안에서 사용합니다. 콘솔에서 반드시 **Always Free Eligible** 표시가 있는 인스턴스와 이미지인지 확인하세요. 체험 크레딧 전용 리소스, 유료 백업·로드밸런서·서비스는 추가하지 말고 계정을 Pay As You Go로 업그레이드하지 마세요.
+- Oracle은 7일 동안 CPU 95백분위·네트워크·A1 메모리 사용량이 각각 20% 미만인 무료 VM을 유휴로 판단해 회수할 수 있습니다. 무료 리전의 호스트 용량이 없으면 인스턴스 생성도 거절될 수 있습니다. 따라서 비용은 0원으로 유지할 수 있지만 가동시간·용량은 보장되지 않습니다.
+- 공식 안내에 따르면 Always Free VM은 가입 때 선택한 홈 리전에서만 만들 수 있습니다. 한국 리전을 고를 수 있다면 서울을 우선 검토하세요. 대한민국 북부(춘천) 리전은 A1 인스턴스 생성 제외 조건이 있습니다.
+- 수치와 계정 조건은 변할 수 있으니 가입 전에 [Oracle Always Free 리소스](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm)와 [Free Tier 계정 안내](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier.htm)를 다시 확인하세요.
+- 기존 PC의 `data/`와 Spoon 동의 정보는 새 서버에 자동으로 옮겨지지 않습니다. 새 주소에서 DJ들이 다시 로그인하고 앱 연결을 승인해야 합니다.
 
-클라우드로 처음 옮기면 PC의 `data/` 폴더와 기존 Spoon 동의 상태를 자동으로 복사하지 않습니다. 새 클라우드 DB가 만들어지므로 DJ가 새 주소에서 다시 동의해야 합니다. Spoon 토큰은 DB 안에서 AES-256-GCM으로 암호화하지만, Render 운영 계정과 `TOKEN_KEY`를 관리하는 사람은 운영 데이터를 관리할 수 있습니다. 배포 후에는 Render 계정 보호와 키 보관을 직접 관리하세요.
+### 1. 무료 VM과 네트워크 만들기
 
-한 번 배포해 주소를 만들면 이후 DJ는 그 웹 주소만 브라우저에서 열면 됩니다. Render 계정 연결, Spoon 개발자 앱 승인, 최초 비밀값 설정은 서비스 운영자가 한 번 진행해야 합니다.
+1. [Oracle Cloud Free Tier](https://www.oracle.com/cloud/free/) 계정을 만들고 홈 리전을 정합니다. 등록 중 카드 정보를 입력하더라도 유료 계정으로 업그레이드하지 않습니다.
+2. 콘솔에서 VM.Standard.A1.Flex, Ubuntu 24.04 ARM64, **Always Free Eligible** 표시를 확인하고 1 OCPU / 6 GB RAM 정도로 시작합니다. 최소 47~50 GB 부팅 볼륨은 무료 용량 안에서 선택합니다. 공인 IPv4 주소를 연결하고 인스턴스를 종료·삭제하지 않는 동안 주소를 유지합니다.
+3. 가상 클라우드 네트워크의 보안 규칙과 VM의 운영체제 방화벽에서 인바운드 TCP `80`, `443`을 공개합니다. SSH `22`는 본인 IP에서만 허용합니다. UDP `443`은 HTTP/3용 선택 항목입니다.
+4. [DuckDNS](https://www.duckdns.org/)에서 무료 호스트 이름을 하나 만들고, 그 A 레코드를 VM의 공인 IPv4 주소로 지정합니다. 별도 도메인 구매는 필요하지 않습니다. DNS가 반영된 뒤 다음 단계를 진행합니다.
+
+### 2. 서버에서 앱 설정
+
+Ubuntu VM에 SSH로 접속한 후 저장소를 받아 설치 스크립트를 실행합니다. 스크립트는 Docker를 설치하고 Spoon 비밀값을 대화형으로 직접 입력받아 권한이 제한된 `deploy/https.env` 파일에 저장한 다음 앱과 Caddy HTTPS 프록시를 실행합니다.
+
+```sh
+git clone https://github.com/mycom0216/radio-mate-bot.git
+cd radio-mate-bot
+./deploy/oracle-free-setup.sh
+```
+
+스크립트가 도메인을 물으면 예를 들어 `my-radio-mate.duckdns.org`처럼 DuckDNS 호스트 이름만 입력합니다. 출력되는 `https://<호스트 이름>/oauth/callback` 주소를 Spoon Developers 앱의 Redirect URI에 먼저 등록하고 승인한 후, Spoon 앱의 Client ID와 Secret을 SSH 터미널에 입력합니다. 비밀값은 채팅이나 GitHub에 붙이지 않습니다. `TOKEN_KEY`는 스크립트가 생성하므로 직접 전달할 필요가 없습니다. 값은 ChatGPT로 전송되지 않고 Oracle VM의 권한 제한 환경 파일에 저장되지만, 그 VM의 관리자와 클라우드 사업자는 서버 안의 파일에 접근할 수 있습니다.
+
+DNS·방화벽이 맞으면 Caddy가 무료 HTTPS 인증서를 자동으로 발급합니다. 상태 확인은 `https://<호스트 이름>/health`에서 합니다. 오류가 나면 `sudo docker compose --env-file deploy/https.env -f deploy/compose.https.yaml logs --tail=100 studio caddy`로 서버 안에서 로그를 확인합니다.
+
+### 3. 여러 DJ가 접속
+
+사이트 주소를 공유합니다. 각 DJ는 자신의 Spoon 계정으로 로그인하고 앱 연결을 승인해야 합니다. 주소 접속만으로 동의 절차를 건너뛸 수는 없습니다. Spoon 토큰은 DB 안에서 AES-256-GCM으로 암호화하지만, 서버와 `TOKEN_KEY`를 관리하는 사람은 운영 데이터를 관리할 수 있으므로 VM의 SSH 키와 환경 파일 권한을 지키세요.
+
+### 업데이트와 백업
+
+새 버전을 가져와 재빌드하려면 VM에서 저장소 폴더로 이동해 다음을 실행합니다.
+
+```sh
+git pull --ff-only
+sudo docker compose --env-file deploy/https.env -f deploy/compose.https.yaml up -d --build
+```
+
+SQLite와 음성 파일은 `studio-data` Docker 볼륨에 저장됩니다. 전체 백업은 서버에서 주기적으로 생성되며 별도 사본은 운영자가 내려받아 안전한 곳에 보관해야 합니다. `TOKEN_KEY`를 잃으면 암호화된 DB를 복구할 수 없습니다. 볼륨·백업은 OCI 무료 저장공간 한도를 넘지 않도록 관리하세요.
+
+## 다른 Linux 서버에서 HTTPS로 운영
 
 Requires a Linux server with Docker Compose and a domain you control.
 Set the domain A record to the server public IPv4. If you publish an AAAA record,

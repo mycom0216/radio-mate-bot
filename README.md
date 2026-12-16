@@ -4,9 +4,9 @@
 
 ## PC 없이 쓰는 공용 웹사이트
 
-운영 PC를 꺼도 여러 DJ가 각자 Spoon 계정을 연결해 함께 사용할 수 있도록 Render 상시 호스팅 Blueprint를 제공합니다. Render에서 이 저장소의 `main` 브랜치와 `render.yaml`을 연결해 한 번 배포한 뒤, 발급된 HTTPS 주소를 공유하면 됩니다. 서비스는 Render에서 계속 실행되고 데이터는 Render 영구 디스크에 저장됩니다.
+운영 PC를 꺼도 여러 DJ가 각자 Spoon 계정을 연결할 수 있도록 Oracle Cloud의 Always Free VM에서 앱을 운영할 수 있습니다. 무료 VM에 Node 서버와 SQLite 영구 볼륨을 함께 두며, 무료 DuckDNS 주소와 Caddy HTTPS를 연결하는 설치 안내와 대화형 스크립트를 제공합니다. Oracle 계정 생성·리전 용량·유휴 인스턴스 회수 정책 때문에 상시 가동을 보장하지는 않습니다.
 
-배포 순서와 Spoon 앱 설정은 [Render 배포 안내](deploy/README.md#pc를-계속-켜두지-않는-render-호스팅)를 참고하세요. Spoon 공식 API 정책에 따라 각 DJ는 자신의 방송 계정으로 최초 연결 동의를 해야 합니다. 무료 호스팅은 잠자기와 데이터 초기화 제한이 있어 상시 방송 봇에는 사용하지 않습니다.
+[Oracle 무료 배포 안내](deploy/README.md#oracle-always-free-배포)를 따라 Always Free 리소스만 선택하고, 서버 쉘에서 비밀값을 직접 입력하세요. 유휴 Render 무료 인스턴스는 잠들고 영구 디스크도 없으므로 이 봇의 지속 연결용으로 설정하지 않습니다. Spoon 공식 API 정책에 따라 각 DJ는 자신의 방송 계정으로 최초 연결 동의를 해야 합니다.
 
 ## 방송 화면에 봇 활동과 실제 코드 표시 (2026-12-11)
 
@@ -95,7 +95,7 @@ PC·모바일 최초 연결은 `/invite`에서 시작합니다. 이 화면에는
 
 - Windows 로그인 시, 그리고 그 뒤 5분마다 작업 스케줄러가 짧은 실행기(`tools/managed-runtime.mjs`)를 돌려 관리자가 없으면 **콘솔 없는 별도 프로세스(`--daemon`)로 띄웁니다.** 관리자·서버·터널이 모두 숨은 콘솔에 매이지 않아 콘솔 창이 닫혀도 함께 죽지 않고, 관리자만 사라져도 서버·터널은 계속 돌며 다음 실행기가 새 관리자를 띄워 **떠 있는 서버·터널을 이어받습니다**(방송 연결이 끊기지 않음). 관리자는 15초 주기로 상태를 확인하고, 일시 장애 1회에는 재시작하지 않으며 연속 3회 실패 시 해당 프로세스만 복구합니다. 반복 장애에는 최대 5분 대기 시간을 적용합니다.
 - 문제가 생기면 `deploy/automation.log`(관리자 시작, 종료 사유 `manager-signal:*`·`manager-exit:*`, 서버·터널 재시작), `deploy/automation-error.log`, `deploy/tunnel-out.log`, `deploy/public-error.log`(날씨 수집 실패 포함)와 DJ 화면 **진단**의 날씨 항목을 확인하세요. `node tools/managed-runtime.mjs`를 직접 실행하면 관리자를 띄우고 바로 끝납니다(디버깅은 `--daemon`). 아래 `RADIOMATE_STATE_DIR`를 설정했다면 이 로그들은 `deploy`가 아니라 그 폴더에 있습니다.
-- 기존 PC 터널 주소: https://radiomate-mycom0216.gallanttamarind4.chatgpt.site — PC에서 실행 중인 봇 서버로 요청을 전달하는 레거시 방식입니다. 운영 PC가 꺼지거나 절전 상태이면 사이트와 봇도 사용할 수 없습니다. PC 없이 쓰려면 위의 Render 호스팅 방식을 사용하세요. Render 배포 후 공유할 주소는 Render가 새로 발급합니다.
+- 기존 PC 터널 주소: https://radiomate-mycom0216.gallanttamarind4.chatgpt.site — PC에서 실행 중인 봇 서버로 요청을 전달하는 레거시 방식입니다. 운영 PC가 꺼지거나 절전 상태이면 사이트와 봇도 사용할 수 없습니다. PC 없이 쓰려면 위의 Oracle Always Free 배포 방식을 사용하세요. 배포 후 공유할 주소는 본인이 설정한 HTTPS 주소입니다.
 - 설치: `node tools/install-automation.mjs`. 예약 작업 등록이 허용되지 않으면 현재 사용자 시작프로그램 바로가기를 사용합니다. 해제: `node tools/install-automation.mjs remove`. 수면·PC 전원 OFF·로그아웃 중 상시 운영을 보장하지 않습니다.
 - 설정 `deploy/automation.json`과 `deploy/gateway-router.key`는 Git에서 제외됩니다. 이 PC에 설정이 준비돼야 설치할 수 있습니다. 라우터 키는 고정 중계 서버의 `ROUTER_KEY`와 일치해야 합니다.
 - **OneDrive 같은 동기화 폴더에서 돌릴 때**: `deploy/temporary.env`에 `RADIOMATE_STATE_DIR=<로컬 폴더>`(예: `C:/Users/<사용자>/RadioMate/state`)를 한 줄 적으면, 실행 중 계속 바뀌는 파일(`automation.json`·`automation-status.json`·`automation.pid`·`automation.lock`·`automation.log`·`automation-error.log`·`public.pid`·`public-out.log`·`public-error.log`·`tunnel-out.log`)이 `deploy` 대신 그 폴더에 만들어집니다. 동기화 프로그램이 15초마다 바뀌는 상태 파일을 붙잡아 교체가 실패하거나 계속 업로드되는 일을 막습니다. DB도 `DATA_DIR`로 동기화 밖에 두세요. 비워 두면 예전처럼 `deploy`를 씁니다. 이미 쓰던 `deploy/automation.json`은 새 폴더에 없을 때 첫 실행에서 한 번만 복사됩니다. `temporary.env`·`gateway-router.key`·`cloudflared.exe`는 읽기만 하므로 `deploy`에 그대로 둡니다. 폴더를 바꾸려면 `node tools/install-automation.mjs remove`로 멈추고 값을 바꾼 뒤 다시 설치하세요. `AppData` 아래는 피하세요. Microsoft Store(MSIX) 앱이 연 터미널에서 만든 `AppData` 폴더는 작업 스케줄러가 보는 실제 폴더와 달라질 수 있습니다(같은 경로인데 서로 다른 내용이 보임).
