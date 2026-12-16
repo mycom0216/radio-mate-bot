@@ -2,6 +2,12 @@
 
 > 📘 **처음이라면: [봇 사용 가이드](docs/BOT-GUIDE.md)** ([PDF](docs/RadioMate-bot-guide.pdf)) — DJ 연결 3분 안내, 매니저 지정, 관리 화면, 명령어, 자주 묻는 질문을 한곳에 모았어요. 봇 사이트에서는 `/guide.pdf`로 열 수 있습니다.
 
+## PC 없이 쓰는 공용 웹사이트
+
+운영 PC를 꺼도 여러 DJ가 각자 Spoon 계정을 연결해 함께 사용할 수 있도록 Render 상시 호스팅 Blueprint를 제공합니다. Render에서 이 저장소의 `main` 브랜치와 `render.yaml`을 연결해 한 번 배포한 뒤, 발급된 HTTPS 주소를 공유하면 됩니다. 서비스는 Render에서 계속 실행되고 데이터는 Render 영구 디스크에 저장됩니다.
+
+배포 순서와 Spoon 앱 설정은 [Render 배포 안내](deploy/README.md#pc를-계속-켜두지-않는-render-호스팅)를 참고하세요. Spoon 공식 API 정책에 따라 각 DJ는 자신의 방송 계정으로 최초 연결 동의를 해야 합니다. 무료 호스팅은 잠자기와 데이터 초기화 제한이 있어 상시 방송 봇에는 사용하지 않습니다.
+
 ## 방송 화면에 봇 활동과 실제 코드 표시 (2026-12-11)
 
 **운영 · 백업 → 방송 화면에 명령어와 코드 표시**에서 OBS 브라우저 소스용 링크를 발급합니다. 방송 중 최근 명령어·입장·좋아요·후원 이벤트와 실제 `core.mjs` 명령 처리 코드, 자주 쓰는 청취자 명령을 투명한 오버레이에 보여 줍니다. 닉네임, 채팅 내용, 명령어 인수, 후원 금액은 표시하지 않으며, 최대 24건의 활동은 서버 메모리에만 보관합니다. 링크를 다시 발급하거나 끊으면 이전 주소는 바로 무효화됩니다. 자세한 설치 방법은 [봇 사용 가이드](docs/BOT-GUIDE.md)를 참고하세요.
@@ -89,7 +95,7 @@ PC·모바일 최초 연결은 `/invite`에서 시작합니다. 이 화면에는
 
 - Windows 로그인 시, 그리고 그 뒤 5분마다 작업 스케줄러가 짧은 실행기(`tools/managed-runtime.mjs`)를 돌려 관리자가 없으면 **콘솔 없는 별도 프로세스(`--daemon`)로 띄웁니다.** 관리자·서버·터널이 모두 숨은 콘솔에 매이지 않아 콘솔 창이 닫혀도 함께 죽지 않고, 관리자만 사라져도 서버·터널은 계속 돌며 다음 실행기가 새 관리자를 띄워 **떠 있는 서버·터널을 이어받습니다**(방송 연결이 끊기지 않음). 관리자는 15초 주기로 상태를 확인하고, 일시 장애 1회에는 재시작하지 않으며 연속 3회 실패 시 해당 프로세스만 복구합니다. 반복 장애에는 최대 5분 대기 시간을 적용합니다.
 - 문제가 생기면 `deploy/automation.log`(관리자 시작, 종료 사유 `manager-signal:*`·`manager-exit:*`, 서버·터널 재시작), `deploy/automation-error.log`, `deploy/tunnel-out.log`, `deploy/public-error.log`(날씨 수집 실패 포함)와 DJ 화면 **진단**의 날씨 항목을 확인하세요. `node tools/managed-runtime.mjs`를 직접 실행하면 관리자를 띄우고 바로 끝납니다(디버깅은 `--daemon`). 아래 `RADIOMATE_STATE_DIR`를 설정했다면 이 로그들은 `deploy`가 아니라 그 폴더에 있습니다.
-- 고정 공용 주소: https://radiomate-mycom0216.gallanttamarind4.chatgpt.site — Sites의 중계 서버가 바뀐 임시 터널 주소를 서명된 요청으로 갱신합니다. 봇 DB·스푼/네이버/OpenAI 키는 PC에 유지하고 중계 서버에는 전달하지 않습니다. 로그인·음성 등 실제 HTTP 트래픽은 중계 주소를 거칩니다.
+- 기존 PC 터널 주소: https://radiomate-mycom0216.gallanttamarind4.chatgpt.site — PC에서 실행 중인 봇 서버로 요청을 전달하는 레거시 방식입니다. 운영 PC가 꺼지거나 절전 상태이면 사이트와 봇도 사용할 수 없습니다. PC 없이 쓰려면 위의 Render 호스팅 방식을 사용하세요. Render 배포 후 공유할 주소는 Render가 새로 발급합니다.
 - 설치: `node tools/install-automation.mjs`. 예약 작업 등록이 허용되지 않으면 현재 사용자 시작프로그램 바로가기를 사용합니다. 해제: `node tools/install-automation.mjs remove`. 수면·PC 전원 OFF·로그아웃 중 상시 운영을 보장하지 않습니다.
 - 설정 `deploy/automation.json`과 `deploy/gateway-router.key`는 Git에서 제외됩니다. 이 PC에 설정이 준비돼야 설치할 수 있습니다. 라우터 키는 고정 중계 서버의 `ROUTER_KEY`와 일치해야 합니다.
 - **OneDrive 같은 동기화 폴더에서 돌릴 때**: `deploy/temporary.env`에 `RADIOMATE_STATE_DIR=<로컬 폴더>`(예: `C:/Users/<사용자>/RadioMate/state`)를 한 줄 적으면, 실행 중 계속 바뀌는 파일(`automation.json`·`automation-status.json`·`automation.pid`·`automation.lock`·`automation.log`·`automation-error.log`·`public.pid`·`public-out.log`·`public-error.log`·`tunnel-out.log`)이 `deploy` 대신 그 폴더에 만들어집니다. 동기화 프로그램이 15초마다 바뀌는 상태 파일을 붙잡아 교체가 실패하거나 계속 업로드되는 일을 막습니다. DB도 `DATA_DIR`로 동기화 밖에 두세요. 비워 두면 예전처럼 `deploy`를 씁니다. 이미 쓰던 `deploy/automation.json`은 새 폴더에 없을 때 첫 실행에서 한 번만 복사됩니다. `temporary.env`·`gateway-router.key`·`cloudflared.exe`는 읽기만 하므로 `deploy`에 그대로 둡니다. 폴더를 바꾸려면 `node tools/install-automation.mjs remove`로 멈추고 값을 바꾼 뒤 다시 설치하세요. `AppData` 아래는 피하세요. Microsoft Store(MSIX) 앱이 연 터미널에서 만든 `AppData` 폴더는 작업 스케줄러가 보는 실제 폴더와 달라질 수 있습니다(같은 경로인데 서로 다른 내용이 보임).
@@ -506,7 +512,7 @@ ERD는 실제 SQLite 7개 테이블과 방송 JSON 내부 모델을 구분했습
 - 전체 DB 백업은 임시 파일로 생성한 후 교체합니다. 생성 실패 시 이전 백업을 보존하며, 잘못된 보관 수는 정리 전에 거부합니다.
 - 공개 서버의 헤더 대기시간은 15초, 요청 수신은 120초, 유휴 연결은 5초로 제한합니다.
 - GitHub Actions에서 Windows/Linux Node 24 테스트와 Linux Docker 이미지 빌드·운영 모드 기동을 실행하도록 설정했습니다. push·PR 때 자동으로 돌지 않고, Actions 탭의 Verify → Run workflow로 필요할 때 직접 실행합니다(결제 한도 문제로 자동 실행이 실패 표시되던 것을 막기 위함).
-- 고정 도메인 HTTPS 배포 설정은 [배포 안내](deploy/README.md)를 참고하세요. 임시 터널 주소는 다시 실행하면 바뀝니다.
+- PC 없이 실행하는 클라우드 배포와 직접 관리하는 서버 배포는 [배포 안내](deploy/README.md)를 참고하세요.
 
 ### 추가된 운영 기능
 
