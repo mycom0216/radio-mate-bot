@@ -12,7 +12,6 @@ services:
     # 저장소는 GitHub Actions를 수동 실행으로 유지하므로, main에 push되면 Render가 바로 배포합니다.
     autoDeployTrigger: commit
     healthCheckPath: /health
-    maxShutdownDelaySeconds: 120
     disk:
       name: radiomate-data
       mountPath: /app/data
