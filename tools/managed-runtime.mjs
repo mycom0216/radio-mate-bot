@@ -9,6 +9,7 @@
 //   - `--daemon` 으로 실행된 프로세스(= main)가 진짜 관리자이며 15초마다 상태를 점검(tick)하는 일을 계속합니다.
 // 주의(부작용): 프로세스를 시작·종료하고 파일(상태·로그·PID)을 쓰며 외부 게이트웨이에 요청을 보냅니다. 함부로 실행하지 마세요. 설정 파일·키 값은 이 주석에 적지 않습니다.
 import {readFileSync,writeFileSync,existsSync,openSync,closeSync,statSync,renameSync,mkdirSync,unlinkSync} from 'node:fs';
+import {Resolver} from 'node:dns/promises';import {request} from 'node:https';
 import {dirname,join,resolve} from 'node:path';import {fileURLToPath} from 'node:url';import {parseEnv} from 'node:util';import {spawn,execFileSync} from 'node:child_process';import {createHmac} from 'node:crypto';import {recoveryDecision,restartDelay,stateDir,prepareState} from './runtime-policy.mjs';
 // 경로 상수: ROOT=프로젝트 루트, DEPLOY=deploy 폴더, STATE=상태 폴더, CONFIG=automation.json(자동 실행 설정), PID=관리자 프로세스 번호 기록,
 // STATUS=automation-status.json(현재 상태 요약). PID(Process ID)는 운영체제가 실행 중인 프로그램마다 붙이는 번호입니다.
@@ -30,6 +31,18 @@ function ownership(pid,kind){const p=info(pid);if(!p)return alive(pid)?'unknown'
 const owned=(pid,kind)=>ownership(pid,kind)==='ours';
 // 상태 점검: 주소에 GET 요청(5000ms=5초 제한)을 보내 응답이 정상이고 JSON 의 ok 가 true 일 때만 true. 어떤 오류든 false.
 async function healthy(url){try{const r=await fetch(url,{signal:AbortSignal.timeout(5000)});return r.ok&&(await r.json()).ok===true;}catch{return false;}}
+// 터널 점검 전용: 통신사 DNS(예: 168.126.63.1)는 방금 만든 trycloudflare 주소를 1분 가까이 "없는 이름"으로 답하기도 합니다.
+// 그러면 관리자가 멀쩡한 터널을 45초 만에 갈아타고, 새 주소도 다시 1분을 기다려야 해 몇 분씩 연결되지 않습니다.
+// 그래서 평소 DNS로 실패하면 공용 DNS(8.8.8.8·1.1.1.1)로 IP를 찾아 같은 주소로 다시 확인합니다. TLS 인증서는 원래 주소 이름(servername)으로 그대로 검사합니다.
+// direct/resolve/viaIp 는 시험에서 바꿔 끼울 수 있게 인자로 받습니다(기본값이 실제 동작).
+export async function tunnelHealthy(origin,{direct=healthy,resolve=publicResolve4,viaIp=healthyViaIp}={}){
+ if(await direct(origin+'/health'))return true;
+ try{const host=new URL(origin).hostname;for(const ip of (await resolve(host)).slice(0,2))if(await viaIp(origin+'/health',ip))return true;}catch{}
+ return false;
+}
+async function publicResolve4(host){const r=new Resolver({timeout:3000,tries:1});r.setServers(['8.8.8.8','1.1.1.1']);return await r.resolve4(host);}
+// 주소의 이름 대신 정해 준 IP로 접속하되 Host 헤더와 TLS 이름은 원래 주소로 보내, 응답이 200 이고 JSON 의 ok 가 true 인지 확인합니다(5초 제한, 본문 4KB까지만 읽음).
+function healthyViaIp(url,ip){return new Promise(done=>{const u=new URL(url);const req=request({host:ip,servername:u.hostname,port:443,path:u.pathname+u.search,headers:{host:u.hostname},timeout:5000},res=>{let body='';res.setEncoding('utf8');res.on('data',c=>{if(body.length<4096)body+=c;});res.on('end',()=>{try{done(res.statusCode===200&&JSON.parse(body).ok===true);}catch{done(false);}});res.on('error',()=>done(false));});req.on('timeout',()=>req.destroy(Error('timeout')));req.on('error',()=>done(false));req.end();});}
 // 게이트웨이에 현재 터널 주소를 알립니다(POST {gatewayUrl}/__radiomate/route). export 라서 시험에서 fetcher 를 가짜로 바꿔 쓸 수 있습니다.
 // 인증: 현재 시각(밀리초)과 본문을 "시각 + 줄바꿈 + 본문" 으로 이어 비밀키로 HMAC-SHA256 서명한 값을 헤더로 보냅니다. 게이트웨이(gateway-worker.mjs)가 같은 방식으로 검증하며 시각이 2분 넘게 어긋나면 거절합니다.
 // sequence: 시각 또는 (이전 값+1) 중 큰 값 → 항상 증가하는 순번. 게이트웨이는 더 큰 순번만 받아들이므로 늦게 도착한 옛 요청이 새 주소를 덮지 못합니다. 15000ms(15초) 제한. 성공해야 config.sequence 를 갱신합니다.
@@ -89,7 +102,7 @@ async function main(){
   state.localHealthy=await healthy(local+'/health');let decision=recoveryDecision({alive:alive(serverPid),healthy:state.localHealthy,failures:serverFailures,nextStartAt:nextServer,now});serverFailures=decision.failures;
   if(decision.action==='restart'){const who=alive(serverPid)?ownership(serverPid,'server'):'gone';if(who==='unknown'){state.lastError='server-owner-unknown';return;}if(who==='ours')process.kill(serverPid);startServer();nextServer=now+restartDelay(serverStarts++);state.localHealthy=false;}
   if(state.localHealthy)serverStarts=0;
-  state.tunnelHealthy=state.localHealthy&&!!config.tunnelOrigin&&await healthy(config.tunnelOrigin+'/health');
+  state.tunnelHealthy=state.localHealthy&&!!config.tunnelOrigin&&await tunnelHealthy(config.tunnelOrigin);
   decision=recoveryDecision({alive:alive(tunnelPid),healthy:!state.localHealthy||state.tunnelHealthy,failures:tunnelFailures,nextStartAt:nextTunnel,now});tunnelFailures=decision.failures;
   if(state.localHealthy&&decision.action==='restart'){const who=alive(tunnelPid)?ownership(tunnelPid,'tunnel'):'gone';if(who==='unknown'){state.lastError='tunnel-owner-unknown';return;}if(who==='ours')process.kill(tunnelPid);startTunnel();nextTunnel=now+Math.max(30000,restartDelay(tunnelStarts++));state.tunnelHealthy=false;}
   if(state.tunnelHealthy){tunnelStarts=0;if(routeDirty||now-lastPublished>300000){await publishRoute(config,key);save(CONFIG,config);lastPublished=now;routeDirty=false;}state.gatewayHealthy=await healthy(config.gatewayUrl+'/health');if(!state.gatewayHealthy)routeDirty=true;}
