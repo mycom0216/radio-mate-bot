@@ -8,7 +8,7 @@
 // 요청마다 session.csrf 를 X-CSRF-Token 으로 보냅니다(로그인 전에는 빈 값).
 import {requestJSON} from './request-json.mjs';
 import {callToken,portableCallUrl,watchConnection,copyCallUrl} from './invite-tools.mjs';
-import {connectStartUrl,inAppBrowser,chromeIntentUrl,stepStates,waitingMeta,managerTip} from './connect-ui.mjs';
+import {connectStartUrl,inAppBrowser,externalBrowserUrl,autoExternal,inviteHandle,inviteLink,inviteMessage,stepStates,waitingMeta,managerTip} from './connect-ui.mjs';
 // 연결 도우미: 한 화면에서 1) 스푼 계정 동의 2) 방송 켜기 3) 봇 자동 연결 순서를 보여 주고, 3초마다 상태를 스스로 새로 고칩니다.
 // [준비] 화면 요소(#invite-*, #connect-*)와 현재 주소에서 호출 토큰을 읽어 둡니다.
 // document.querySelector 의 짧은 이름. 아래 변수들은 invite.html 의 요소 id 와 1:1 대응하므로 id 를 바꾸면 여기도 고쳐야 합니다(없는 id 면 null 이라 첫 사용 때 오류).
@@ -18,6 +18,13 @@ const card=$('#connect-card'),hint=$('#connect-hint'),meta=$('#connect-meta'),fo
 // token: 주소 /call/<토큰> 의 토큰(없으면 빈 값). codeEntry: 코드 입력 전용 주소(/call)인지 여부. 코드 입력 패널은 이 주소에서만 보입니다.
 const token=callToken(location.pathname),codeEntry=/^\/call\/?$/.test(location.pathname);
 $('#device-code-panel').hidden=!codeEntry;
+// '다른 DJ 초대하기'는 처음 연결하는 일반 화면에서만 보여 줍니다(호출 링크·코드 입력 화면에서는 숨김).
+$('#invite-other').hidden=!!token||codeEntry;
+// 초대 링크(/start?dj=아이디)의 아이디. 로그인 전 화면(initialize의 로그인 전 분기)에서만 미리 채워, 이미 로그인된 다른 DJ의 상태와 섞이지 않게 합니다.
+const consentAccount=$('#consent-account');
+const showConsentAccount=raw=>{const handle=inviteHandle('?dj='+encodeURIComponent(String(raw||'').trim()));consentAccount.textContent=handle?`@${handle} 계정`:'방송하는 내 계정';};
+const invited=token||codeEntry?'':inviteHandle(location.search);let prefilled=false;
+handleInput.addEventListener('input',()=>showConsentAccount(handleInput.value));
 // session: /api/session 결과, checking: 상태 확인이 겹쳐 실행되지 않게 하는 잠금.
 let session=null,checking=false;
 const request=(path,data)=>requestJSON(path,data,{csrf:session?.csrf||''});
@@ -26,9 +33,36 @@ const request=(path,data)=>requestJSON(path,data,{csrf:session?.csrf||''});
 const endpoint=token?'/api/bot-call-public/'+token:'/api/reconnect';
 
 // 카카오톡 등 앱 안 브라우저 안내
-const inApp=inAppBrowser(navigator.userAgent);
-if(inApp){$('#inapp-warning').hidden=false;const intent=chromeIntentUrl(location.href,navigator.userAgent);const open=$('#inapp-open');if(intent)open.href=intent;else open.hidden=true;
- $('#inapp-copy').onclick=async()=>{status.textContent=await copyCallUrl(location.href,linkBox)?'주소를 복사했어요. Chrome·Safari 주소창에 붙여 넣으세요.':'아래 주소를 길게 눌러 복사하세요.';};}
+// 카카오톡(아이폰 포함)·라인은 외부 브라우저 열기 주소가 있어, 아직 로그인하지 않은 첫 연결 화면에서만 한 번 자동으로 Chrome·Safari로 넘깁니다(initialize 뒤 maybeAutoExternal).
+// 이미 로그인된 화면(/mobile 코드로 들어온 휴대폰 등)·호출 링크(/call/토큰)·코드 입력(/call)은 넘기지 않습니다. 넘기면 새 브라우저에 로그인 쿠키가 없어 다시 스푼 로그인을 해야 하기 때문입니다.
+// inAppContinue: 밖으로 넘기기를 한 번 시도했거나 넘길 방법이 없을 때, 다음 누름은 이 앱 안에서 그대로 동의를 시작한다는 표시입니다.
+// 넘기기 시도는 sessionStorage(TRIED)에도 {넘긴 화면·넘겨서 열 화면의 경로, 그때 세션 지문}으로 적어 둡니다. 라인처럼 넘기기 주소가 같은 https 주소라
+// 앱이 화면을 다시 불러와도 다음 누름은 이 앱에서 그대로 진행됩니다. 동의를 마쳐 세션이 바뀌면(로그인·다른 계정 연결) 기록을 지워 버튼이 원래대로 돌아옵니다.
+// 세션 지문은 세션마다 고정되고 새 세션이면 바뀌는 CSRF 값의 앞 8자입니다(로그인 전에는 빈 값).
+// foreignInvite: 로그인된 브라우저에서 다른 DJ(@초대 아이디)의 초대 링크를 열었는지(로그인된 DJ의 @아이디를 알 때만 판단). 이때 동의는 초대 아이디로 시작합니다.
+const inApp=inAppBrowser(navigator.userAgent),outside=inApp?externalBrowserUrl(location.href,navigator.userAgent):null,TRIED='radiomate-inapp-tried';let inAppContinue=false,foreignInvite=false,noticeShown=false;
+const CONTINUE_LABEL='그래도 이 앱에서 계속하기';
+const sessionMark=()=>String(session?.csrf||'').slice(0,8);
+function triedOutside(){
+ if(!inApp)return false;
+ try{const record=JSON.parse(sessionStorage.getItem(TRIED)||'null');if(!record)return false;
+  if(record.session!==sessionMark()){sessionStorage.removeItem(TRIED);return false;}
+  return Array.isArray(record.paths)&&record.paths.includes(location.pathname);}catch{return false;}
+}
+// 동의를 시작할 @아이디: 실제 DJ로 로그인된 브라우저(테스트 세션 제외)에서 초대 링크를 열었고, 다른 DJ가 로그인돼 있거나(안내가 뜸) 입력칸이 비어 있으면 초대 아이디,
+// 그 밖에는 입력칸 값. 사용자가 직접 적은 아이디는 몰래 바꾸지 않습니다(테스트·로그인 전 화면은 입력칸에 초대 아이디가 미리 채워져 있어 고친 값이 그대로 쓰임).
+const chosenHandle=()=>invited&&session?.loggedIn&&!session.testing&&(foreignInvite||!handleInput.value.trim())?'@'+invited:handleInput.value;
+// 주소 복사: 첫 연결 화면이면 동의할 @아이디를 담은 초대 주소를, 호출 링크·코드 화면이면 지금 주소를 그대로 복사합니다.
+const shareableHere=()=>{if(token||codeEntry)return location.href;try{return inviteLink(location.origin,chosenHandle());}catch{return location.href;}};
+if(inApp){$('#inapp-warning').hidden=false;const open=$('#inapp-open');
+ if(outside)open.href=outside;else{open.hidden=true;$('#inapp-help').textContent='이 앱에서는 바로 넘길 수 없어요. 「주소 복사」를 누른 뒤 Chrome·Safari 주소창에 붙여 넣어 주세요. 앱 메뉴(··· 또는 ⋮)에 "브라우저로 열기"가 있으면 그것을 눌러도 돼요.';}
+ $('#inapp-copy').onclick=async()=>{status.textContent=await copyCallUrl(shareableHere(),linkBox)?'주소를 복사했어요. Chrome·Safari 주소창에 붙여 넣으세요.':'아래 주소를 길게 눌러 복사하세요.';};}
+// 서버가 "로그인 안 됨"을 확인해 준 경우에만 넘깁니다(세션 조회가 실패해 모르는 경우도 넘기지 않음).
+function maybeAutoExternal(){
+ if(!outside||!autoExternal(navigator.userAgent)||token||codeEntry||!session||session.loggedIn)return;
+ let tried=false;try{tried=sessionStorage.getItem('radiomate-external-open')===location.href;sessionStorage.setItem('radiomate-external-open',location.href);}catch{}
+ if(!tried)location.href=outside;
+}
 
 // 3단계 표시(.connect-steps)를 상태에 맞춰 done/current 클래스로 칠합니다. stepStates 는 connect-ui.mjs 의 순수 함수입니다.
 function markSteps(state){const s=stepStates(state);document.querySelectorAll('.connect-steps li').forEach(li=>{li.classList.toggle('done',s[li.dataset.step]==='done');li.classList.toggle('current',s[li.dataset.step]==='current');});}
@@ -38,19 +72,26 @@ function render(view){
  hint.hidden=!view.hint;hint.textContent=view.hint||'';meta.textContent=waitingMeta(view);
  markSteps({signedIn:true,phase:view.phase,managerReady:view.managerReady});
  const tip=managerTip(view),tipBox=document.querySelector('#manager-tip');if(tipBox){tipBox.hidden=!tip;tipBox.textContent=tip;}
- if(view.phase==='reconsent'){authorize.textContent='스푼 계정으로 다시 동의하기';authorize.classList.add('primary');}
+ if(view.phase==='reconsent'){authorize.textContent=inAppContinue?CONTINUE_LABEL:'스푼 계정으로 다시 동의하기';authorize.classList.add('primary');}
 }
 // 상태를 서버에서 한 번 확인해 render() 합니다(화면이 숨겨져 있거나 이미 확인 중이면 건너뜀). watchConnection 이 3초마다 호출합니다.
 // 상태 확인 한 번: 토큰 모드면 공개 API, 본인 모드면 /api/connect-status 를 조회합니다. 테스트 세션(session.testing)에서는 조회하지 않습니다. 사용자가 아이디 입력칸을 쓰는 중이거나 이미 값이 있으면 입력값을 덮어쓰지 않습니다. 실패는 status 문구로만 표시하고 반복 확인은 계속됩니다.
 async function check(){if(document.hidden||checking)return;checking=true;try{
  if(token)render(await request(endpoint));
- else if(session?.loggedIn&&!session.testing){const view=await request('/api/connect-status');render(view);if(document.activeElement!==handleInput&&!handleInput.value)handleInput.value=view.handle?'@'+view.handle:'';}
+ else if(session?.loggedIn&&!session.testing){const view=await request('/api/connect-status');render(view);if(document.activeElement!==handleInput&&!handleInput.value)handleInput.value=view.handle?'@'+view.handle:'';markForeignInvite(view);}
 }catch(error){status.textContent=error.message;}finally{checking=false;}}
+// 로그인된 브라우저에서 초대 링크(?dj=)를 열었을 때: 로그인된 DJ의 @아이디를 알고 그것이 초대 아이디와 다를 때만 안내합니다(같거나 모르면 안내하지 않음).
+// 상태를 확인할 때마다 다시 판단하므로, 처음 확인이 늦거나 실패해도 다음 확인에서 바로잡힙니다. 화면은 로그인된 DJ의 상태 그대로 두고 입력칸도 덮어쓰지 않습니다.
+function markForeignInvite(view){
+ const foreign=!!invited&&!!view?.handle&&view.handle.toLowerCase()!==invited.toLowerCase();if(foreign===foreignInvite)return;foreignInvite=foreign;
+ if(foreign){status.textContent=`@${invited} 님 초대 링크예요. 지금 보이는 것은 이 브라우저에 로그인된 DJ(@${view.handle})의 연결 상태예요. @${invited} 계정으로 새로 동의하려면 "다른 계정으로 연결하기"를 누르세요.`;noticeShown=true;}
+ else if(noticeShown){status.textContent='';noticeShown=false;}
+}
 
 // 첫 진입: /api/session 으로 로그인 여부를 보고 화면 모드(DJ 본인 / 호출 링크 / 코드 입력)를 정합니다.
 // 화면을 다시 그릴 때(새로고침 버튼 포함) 여러 번 호출될 수 있으므로 버튼 표시 상태를 먼저 초기 상태로 돌립니다.
 async function initialize(){try{
- button.hidden=true;copy.hidden=true;$('#invite-device-code').hidden=true;
+ button.hidden=true;copy.hidden=true;$('#invite-device-code').hidden=true;inAppContinue=false;
  if(token){
   $('#invite-title').textContent='이 방송에 봇 호출';$('#invite-help').textContent='이미 동의한 DJ 방송의 봇 연결만 다시 시도하는 링크예요. 스푼에 다시 로그인할 필요가 없어요. 방송 중에도 누를 수 있어요.';
   form.hidden=true;button.hidden=false;button.textContent='이 방송에 봇 호출';$('#invite-device-code').hidden=false;$('#invite-dashboard').hidden=true;
@@ -61,22 +102,44 @@ async function initialize(){try{
  // 여기서부터 일반 모드: 서버 설정(configured) -> 로그인 여부(loggedIn)/테스트 세션 여부에 따라 분기합니다.
  session=await request('/api/session');
  if(!session.configured){account.textContent='서버의 스푼 연결 설정을 확인해야 합니다.';form.hidden=true;return;}
+ // 로그인 여부를 안 뒤에 넘기기 기록을 읽습니다(로그인 전 기록은 동의가 끝났으면 지워짐). 버튼 문구는 항상 이 상태와 함께 정합니다.
+ inAppContinue=triedOutside();
  if(session.loggedIn&&!session.testing){
   button.hidden=false;copy.hidden=false;$('#invite-device-code').hidden=false;saveHandle.hidden=false;
-  authorize.textContent='다른 계정으로 연결하기';authorize.classList.remove('primary');
+  authorize.textContent=inAppContinue?CONTINUE_LABEL:'다른 계정으로 연결하기';authorize.classList.remove('primary');
   $('#connect-handle-label').textContent='연결한 스푼 @아이디 (표시용)';
   await check();
  }else{
   // 로그인 전: 단계 표시를 처음 상태로 두고, 사용자가 @아이디 입력 후 '스푼 계정으로 연결하기'(form 제출)를 누르길 기다립니다.
   markSteps({signedIn:false});card.dataset.phase='signed-out';
+  authorize.textContent=inAppContinue?CONTINUE_LABEL:'스푼 계정으로 연결하기';authorize.classList.add('primary');
   account.textContent='아직 연결된 스푼 계정이 없어요. 방송하는 계정의 @아이디를 적고 "스푼 계정으로 연결하기"를 눌러 주세요.';
+  // 초대 링크로 왔으면 아이디를 한 번만 채우고, 어느 계정으로 로그인해야 하는지 제목·체크리스트에 적습니다(새로 고침해도 사용자가 고친 값은 유지).
+  if(invited&&!prefilled){prefilled=true;handleInput.value='@'+invited;$('#invite-title').textContent=`@${invited} 님 방송에 봇 연결`;showConsentAccount(invited);}
  }
 }catch(error){status.textContent=error.message;}}
 // 첫 구성 후 watchConnection 이 check 를 주기적으로(약 3초) 호출해 연결 상태를 계속 새로 고칩니다(invite-tools.mjs).
-await initialize();watchConnection(check);
+await initialize();maybeAutoExternal();watchConnection(check);
 
 // 스푼 계정 연결 시작: 입력한 @아이디를 검증해 /oauth/start 로 이동합니다. 아이디 형식이 틀리면 예외 문구를 표시하고 입력칸으로 돌아갑니다.
-form.onsubmit=event=>{event.preventDefault();try{location.assign(connectStartUrl(handleInput.value));}catch(error){status.textContent=error.message;handleInput.focus();}};
+// 앱 안 브라우저에서는 스푼 로그인 쿠키가 막히거나 로그인 창이 안 열리는 일이 많아, 동의를 시작하기 전에 같은 화면(@아이디 포함)을 Chrome·Safari로 먼저 엽니다.
+// 밖으로 넘기기를 시도했는데 넘어가지 않았거나(앱이 막음·Chrome 없음) 넘길 방법이 없으면, 버튼을 한 번 더 눌렀을 때 이 앱 안에서 그대로 진행합니다.
+form.onsubmit=event=>{event.preventDefault();try{
+ // 로그인된 브라우저에서 남의 초대 링크를 열었으면 입력칸(로그인된 DJ의 표시용 아이디) 대신 초대 아이디로 동의를 시작합니다(chosenHandle).
+ const chosen=chosenHandle(),next=connectStartUrl(chosen);
+ if(inApp&&!inAppContinue){
+  const handoff=inviteLink(location.origin,chosen),target=externalBrowserUrl(handoff,navigator.userAgent);
+  inAppContinue=true;authorize.textContent=CONTINUE_LABEL;
+  if(target){try{sessionStorage.setItem(TRIED,JSON.stringify({paths:[location.pathname,new URL(handoff).pathname],session:sessionMark()}));}catch{}status.textContent='Chrome·Safari에서 열린 화면에서 "스푼 계정으로 연결하기"를 다시 눌러 주세요. 넘어가지 않았다면 버튼을 한 번 더 눌러 이 앱에서 계속할 수 있어요.';location.href=target;return;}
+  status.textContent='이 앱 안에서는 스푼 로그인이 막힐 수 있어요. 위의 「주소 복사」로 Chrome·Safari에서 여는 것을 권해요. 그래도 계속하려면 버튼을 한 번 더 누르세요.';return;
+ }
+ location.assign(next);
+}catch(error){status.textContent=error.message;handleInput.focus();}};
+// 다른 DJ 초대: 적은 @아이디로 맞춤 링크(/start?dj=아이디)와 붙여 넣을 안내문을 만들어 복사·공유합니다. 서버에는 아무것도 저장하지 않습니다.
+const otherStatus=$('#invite-other-status'),otherText=$('#invite-other-text');
+const buildInvite=()=>{const link=inviteLink(location.origin,$('#invite-other-handle').value);return inviteMessage(link,inviteHandle(new URL(link).search));};
+$('#invite-other-form').onsubmit=async event=>{event.preventDefault();try{otherStatus.textContent=await copyCallUrl(buildInvite(),otherText)?'초대 안내문을 복사했어요. 카카오톡 등에 붙여 넣어 보내세요.':'아래 안내문을 길게 눌러 복사하세요.';}catch(error){otherStatus.textContent=error.message;}};
+$('#invite-other-share').onclick=async()=>{try{const text=buildInvite();if(navigator.share)try{await navigator.share({title:'라디오메이트 봇 연결 안내',text});return;}catch(error){if(error.name==='AbortError')return;}otherStatus.textContent=await copyCallUrl(text,otherText)?'공유를 지원하지 않아 안내문을 복사했어요.':'아래 안내문을 길게 눌러 복사하세요.';}catch(error){otherStatus.textContent=error.message;}};
 // 표시용 스푼 @아이디만 저장합니다(연결/권한과는 무관). 빈 값을 저장하면 지우기.
 saveHandle.onclick=async()=>{saveHandle.disabled=true;try{const result=await request('/api/spoon-handle',{handle:handleInput.value});status.textContent=result.handle?`@${result.handle}(으)로 표시할게요.`:'표시용 아이디를 지웠어요.';await check();}catch(error){status.textContent=error.message;}finally{saveHandle.disabled=false;}};
 // '봇 호출/다시 확인' 버튼: endpoint 로 POST 해 즉시 재연결을 요청합니다. preview(테스트 공간)이면 실제 호출이 아님을 알리고, 응답 후 상태를 다시 확인합니다.
