@@ -1,4 +1,4 @@
-import {copyFileSync,existsSync,mkdirSync,readFileSync} from 'node:fs';import {join,resolve} from 'node:path';import {parseEnv} from 'node:util';
+import {copyFileSync,existsSync,mkdirSync,readFileSync,rmSync} from 'node:fs';import {join,resolve} from 'node:path';import {parseEnv} from 'node:util';
 export const restartDelay=count=>Math.min(300000,Math.max(2000,2000*2**Math.min(count,8)));
 export function recoveryDecision({alive,healthy,failures=0,nextStartAt=0,now=Date.now()}){
  if(healthy)return {action:'keep',failures:0};
@@ -20,3 +20,9 @@ export function prepareState(root,env=process.env){
  if(dir!==join(root,'deploy')&&!existsSync(current)&&existsSync(legacy))copyFileSync(legacy,current);
  return dir;
 }
+// tools/server-move.mjs 가 기존 PC에서 내보내는 동안 상태 폴더에 남기는 "내보내기 진행 중" 표시 파일입니다(원래 자동 실행이 켜져 있었는지 기록).
+// 사용자가 install-automation.mjs 로 자동 실행을 직접 켜거나 끄면 그 결정이 우선하므로 이 표시를 지웁니다.
+// 단, server-move 자신이 서버를 끄려고 부르는 해제(remove, RADIOMATE_MOVE_EXPORT=1)는 방금 쓴 표시를 지우면 안 되므로 남깁니다.
+export const EXPORT_MARK='server-move-export.json';
+export const clearsExportMark=(remove,env=process.env)=>!remove||env.RADIOMATE_MOVE_EXPORT!=='1';
+export function clearExportMark(dir){rmSync(join(dir,EXPORT_MARK),{force:true});}
