@@ -5,3 +5,5 @@
 .connect-form{margin:16px 0}.connect-form label{display:block;font-weight:700;margin-top:8px}.connect-form input{margin:8px 0 4px}
 .connect-more{margin:14px 0;padding:10px 12px;border:1px solid #eedbe6;border-radius:12px}.connect-more summary{cursor:pointer;font-weight:700;min-height:32px}.connect-tips{padding-left:18px;line-height:1.8}
 @media(max-width:480px){.connect-steps{flex-direction:column}}
+.consent-checklist{margin:12px 0;padding:12px 12px 12px 32px;border-radius:12px;background:#f4f8ff;border:1px solid #d6e2f5;line-height:1.8}.consent-checklist li{margin:2px 0}
+.invite-main textarea{width:100%;box-sizing:border-box;font-size:15px;line-height:1.6;margin:10px 0;padding:10px;border:1px solid #e4c9d9;border-radius:12px;resize:vertical}
