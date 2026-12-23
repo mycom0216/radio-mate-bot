@@ -1,0 +1,29 @@
+# 유료 웹 서비스 한 개가 관리 화면과 Spoon 이벤트 수신을 함께 담당합니다.
+# 방송 도중 코드 변경으로 연결이 끊기지 않도록 새 버전 배포는 수동으로 합니다.
+services:
+  - type: web
+    name: radio-mate-bot
+    runtime: docker
+    dockerfilePath: ./deploy/Render.Dockerfile
+    region: singapore
+    plan: 0.5c-512mb
+    numInstances: 1
+    autoDeployTrigger: "off"
+    healthCheckPath: /ready
+    # DB, 음성, 백업을 같은 디스크에 둡니다. 용량은 사용량에 맞게 늘리세요.
+    disk:
+      name: radio-mate-data
+      mountPath: /var/data
+      sizeGB: 5
+    envVars:
+      # 최초 생성 시 대시보드에서만 입력합니다. 기존 DB 이전 시 키도 그대로 옮깁니다.
+      - key: SPOON_CLIENT_ID
+        sync: false
+      - key: SPOON_CLIENT_SECRET
+        sync: false
+      - key: TOKEN_KEY
+        sync: false
+      - key: SPOON_REGION
+        value: kr
+      - key: TRUST_PROXY
+        value: "1"
