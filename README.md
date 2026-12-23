@@ -16,6 +16,8 @@
 
 ## PC 없이 쓰는 공용 웹사이트
 
+[클라우드 전환 점검표](deploy/CLOUD-RUNBOOK-KO.md)에서 설치와 실제 전환 순서를 확인하세요. HTTPS 컨테이너는 시작 전에 주소와 저장 경로를 검사하고, 로컬 응답이 연속으로 멈추면 서버를 종료하여 Docker가 복구하도록 합니다. PC 설치본은 기존 실행 방식을 유지합니다. 새 VM에는 테스트용 DJ부터 연결하세요.
+
 **Windows용 설치 파일**은 [설치 안내](deploy/windows/README-KO.txt)에 따라 압축을 풀고 `Install-RadioMate.exe`로 실행합니다. 먼저 본인 소유의 무료 Ubuntu VM, 호스트 이름, Spoon 앱 승인이 필요합니다. 설치기를 직접 만들 때는 Windows x64의 저장소 루트에서 `python tools/build-cloud-kit.py RadioMate.zip`을 실행하세요. Git HEAD에 있는 실행 파일로만 구성됩니다.
 
 설치 후 DJ에게 `https://본인호스트이름/start`를 공유합니다. 최초 동의가 끝나면 서버가 방송 연결을 유지하고, 재시작할 때도 저장된 권한으로 다시 연결을 시도합니다. 브라우저 화면 캡처, OBS 출력, 로그인된 브라우저로 실제 Spoon 프로필을 변경하는 기능은 해당 기기가 따로 필요합니다. 기존 PC의 방송 데이터는 자동 이전되지 않습니다.

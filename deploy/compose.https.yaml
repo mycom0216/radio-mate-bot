@@ -3,6 +3,9 @@ services:
     build:
       context: ..
     restart: unless-stopped
+    # 컨테이너 전용 감시자가 멈춘 웹 프로세스를 정리하면 Docker가 재기동한다.
+    command: ["node", "cloud-start.mjs"]
+    stop_grace_period: 15s
     env_file: ./https.env
     environment:
       NODE_ENV: production

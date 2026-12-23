@@ -15,7 +15,7 @@ REQUIRED = {
     ".dockerignore", "Dockerfile", "package.json", "weather-districts.json",
     "weather-dongs.json", "travel-airports.json", "deploy/Caddyfile",
     "deploy/compose.https.yaml", "deploy/oracle-free-setup.sh",
-    "deploy/verify-cloud.mjs", "server.mjs", "server-lock.mjs",
+    "deploy/verify-cloud.mjs", "cloud-start.mjs", "server.mjs", "server-lock.mjs",
     "public/invite.html", "public/guide.pdf", "public/commands.pdf",
     "extensions/listener-voice/manifest.json", "extensions/profile-bridge/manifest.json",
     "extensions/donation-capture/manifest.json",
@@ -81,6 +81,7 @@ def build(target: Path) -> None:
         "Install-RadioMate.exe": windows_launcher(revision),
         "SHA256.txt": (digest + "\r\n").encode(),
         "VERSION.txt": (revision + "\r\n").encode(),
+        "CLOUD-RUNBOOK-KO.md": git("show", f"{revision}:deploy/CLOUD-RUNBOOK-KO.md"),
     }
     guide = git("show", f"{revision}:deploy/windows/README-KO.txt").decode("utf-8-sig")
     files["README-KO.txt"] = guide.replace("\r\n", "\n").replace("\n", "\r\n").encode("utf-8-sig")
