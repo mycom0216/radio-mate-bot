@@ -4,6 +4,8 @@
 
 ## PC 없이 쓰는 공용 웹사이트
 
+**[Oracle 무료 VM 설치와 기존 PC 백업 복원](deploy/README.md#oracle-always-free-배포)** · 기존 PC 자동 실행을 해제한 뒤 한 서버에서만 봇을 운영하세요. 설치 후에는 휴대폰에서 새 주소의 `/start`로 연결합니다. 서버가 응답하지 않으면 내부 감시 프로그램과 Docker가 복구를 시도합니다.
+
 운영 PC를 꺼도 여러 DJ가 각자 Spoon 계정을 연결할 수 있도록 Oracle Cloud의 Always Free VM에서 앱을 운영할 수 있습니다. 무료 VM에 Node 서버와 SQLite 영구 볼륨을 함께 두며, 무료 DuckDNS 주소와 Caddy HTTPS를 연결하는 설치 안내와 대화형 스크립트를 제공합니다. Oracle 계정 생성·리전 용량·유휴 인스턴스 회수 정책 때문에 상시 가동을 보장하지는 않습니다.
 
 [Oracle 무료 배포 안내](deploy/README.md#oracle-always-free-배포)를 따라 Always Free 리소스만 선택하고, 서버 쉘에서 비밀값을 직접 입력하세요. 유휴 Render 무료 인스턴스는 잠들고 영구 디스크도 없으므로 이 봇의 지속 연결용으로 설정하지 않습니다. Spoon 공식 API 정책에 따라 각 DJ는 자신의 방송 계정으로 최초 연결 동의를 해야 합니다.

@@ -3,6 +3,15 @@ services:
     build:
       context: ..
     restart: unless-stopped
+    # VM 디스크가 로그로 가득 차지 않도록 서비스별 회전 한도를 설정합니다.
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    # 내부 HTTP 무응답이 지속되면 감시 프로세스가 종료하고 Docker가 재시작합니다.
+    command: ["node", "oracle-supervisor.mjs"]
+    stop_grace_period: 15s
     env_file: ./https.env
     environment:
       NODE_ENV: production
@@ -21,6 +30,12 @@ services:
   caddy:
     image: caddy:2-alpine
     restart: unless-stopped
+    # VM 디스크가 로그로 가득 차지 않도록 서비스별 회전 한도를 설정합니다.
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     environment:
       STUDIO_DOMAIN: ${STUDIO_DOMAIN:?Set STUDIO_DOMAIN in deploy/https.env}
     ports:

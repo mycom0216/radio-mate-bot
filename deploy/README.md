@@ -11,7 +11,7 @@
 - Oracle은 7일 동안 CPU 95백분위·네트워크·A1 메모리 사용량이 각각 20% 미만인 무료 VM을 유휴로 판단해 회수할 수 있습니다. 무료 리전의 호스트 용량이 없으면 인스턴스 생성도 거절될 수 있습니다. 따라서 비용은 0원으로 유지할 수 있지만 가동시간·용량은 보장되지 않습니다.
 - 공식 안내에 따르면 Always Free VM은 가입 때 선택한 홈 리전에서만 만들 수 있습니다. 한국 리전을 고를 수 있다면 서울을 우선 검토하세요. 대한민국 북부(춘천) 리전은 A1 인스턴스 생성 제외 조건이 있습니다.
 - 수치와 계정 조건은 변할 수 있으니 가입 전에 [Oracle Always Free 리소스](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm)와 [Free Tier 계정 안내](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier.htm)를 다시 확인하세요.
-- 기존 PC의 `data/`와 Spoon 동의 정보는 새 서버에 자동으로 옮겨지지 않습니다. 새 주소에서 DJ들이 다시 로그인하고 앱 연결을 승인해야 합니다.
+- 기존 PC 데이터는 자동 이전되지 않습니다. 기존 DJ 설정과 포인트를 유지하려면 아래 백업 단계를 먼저 진행하세요. 신규 설치 또는 동의 만료 시 DJ가 새 주소에서 다시 연결해야 합니다.
 
 ### 1. 무료 VM과 네트워크 만들기
 
@@ -20,19 +20,33 @@
 3. 가상 클라우드 네트워크의 보안 규칙과 VM의 운영체제 방화벽에서 인바운드 TCP `80`, `443`을 공개합니다. SSH `22`는 본인 IP에서만 허용합니다. UDP `443`은 HTTP/3용 선택 항목입니다.
 4. [DuckDNS](https://www.duckdns.org/)에서 무료 호스트 이름을 하나 만들고, 그 A 레코드를 VM의 공인 IPv4 주소로 지정합니다. 별도 도메인 구매는 필요하지 않습니다. DNS가 반영된 뒤 다음 단계를 진행합니다.
 
+### 기존 PC를 이전하는 경우
+
+1. 기존 서버의 실제 데이터 폴더와 TOKEN_KEY를 확인하세요. PC 자동 실행을 설치했다면 프로젝트에서 `node tools/install-automation.mjs remove`로 해제하고 서버가 멈췄는지 확인합니다. 중복 접속하면 스푼이 한 연결을 종료할 수 있습니다.
+2. Node 24에서 실제 운영 폴더가 data이고 키가 .env에 있다면 `node --env-file=.env backup.mjs backup data before-cloud.rmbak`을 실행합니다. 다른 설정이면 실제 경로로 바꾸세요. 기존 자동 백업 중 최신 .rmbak을 이용할 수도 있습니다. 백업 시점 이후 변경 사항은 포함되지 않습니다.
+3. SSH 키와 VM 주소를 실제 값으로 바꿔 `scp -i KEY_PATH before-cloud.rmbak ubuntu@VM_IP:/home/ubuntu/before-cloud.rmbak`로 옮깁니다. 원본과 키는 따로 안전하게 보관하고 채팅이나 Git에 올리지 마세요.
+4. 설치 중 백업 경로에 `/home/ubuntu/before-cloud.rmbak`을 입력하고 **기존 TOKEN_KEY**와 같은 앱의 자격증명을 사용합니다. 신규 설치는 경로 입력에서 Enter를 누릅니다. 복원 대상은 볼륨 안의 /app/data/restored이며 서버가 이미 쓰던 DB는 덮어쓰지 않습니다.
+
 ### 2. 서버에서 앱 설정
 
-Ubuntu VM에 SSH로 접속한 후 저장소를 받아 설치 스크립트를 실행합니다. 스크립트는 Docker를 설치하고 Spoon 비밀값을 대화형으로 직접 입력받아 권한이 제한된 `deploy/https.env` 파일에 저장한 다음 앱과 Caddy HTTPS 프록시를 실행합니다.
+PR #99가 main에 합쳐지기 전에는 아래 git clone 명령에서 clone 바로 뒤에 `--branch feat/cloud-spoon-recovery`를 추가하세요. 비공개 저장소는 GitHub 읽기 권한이 필요합니다. Ubuntu VM에 SSH로 접속한 후 저장소를 받아 설치 스크립트를 실행합니다. 스크립트는 Docker를 설치하고 Spoon 비밀값을 대화형으로 직접 입력받아 권한이 제한된 `deploy/https.env` 파일에 저장한 다음 앱과 Caddy HTTPS 프록시를 실행합니다.
 
 ```sh
 git clone https://github.com/mycom0216/radio-mate-bot.git
 cd radio-mate-bot
-./deploy/oracle-free-setup.sh
+bash deploy/oracle-free-setup.sh
 ```
 
-스크립트가 도메인을 물으면 예를 들어 `my-radio-mate.duckdns.org`처럼 DuckDNS 호스트 이름만 입력합니다. 출력되는 `https://<호스트 이름>/oauth/callback` 주소를 Spoon Developers 앱의 Redirect URI에 먼저 등록하고 승인한 후, Spoon 앱의 Client ID와 Secret을 SSH 터미널에 입력합니다. 비밀값은 채팅이나 GitHub에 붙이지 않습니다. `TOKEN_KEY`는 스크립트가 생성하므로 직접 전달할 필요가 없습니다. 값은 ChatGPT로 전송되지 않고 Oracle VM의 권한 제한 환경 파일에 저장되지만, 그 VM의 관리자와 클라우드 사업자는 서버 안의 파일에 접근할 수 있습니다.
+스크립트가 도메인을 물으면 예를 들어 `my-radio-mate.duckdns.org`처럼 DuckDNS 호스트 이름만 입력합니다. 출력되는 `https://<호스트 이름>/oauth/callback` 주소를 Spoon Developers 앱의 Redirect URI에 먼저 등록하고 승인한 후, Spoon 앱의 Client ID와 Secret을 SSH 터미널에 입력합니다. 비밀값은 채팅이나 GitHub에 붙이지 않습니다. 신규 설치의 `TOKEN_KEY`는 스크립트가 생성합니다. 값은 ChatGPT로 전송되지 않고 Oracle VM의 권한 제한 환경 파일에 저장되지만, 그 VM의 관리자와 클라우드 사업자는 서버 안의 파일에 접근할 수 있습니다.
 
 DNS·방화벽이 맞으면 Caddy가 무료 HTTPS 인증서를 자동으로 발급합니다. 상태 확인은 `https://<호스트 이름>/health`에서 합니다. 오류가 나면 `sudo docker compose --env-file deploy/https.env -f deploy/compose.https.yaml logs --tail=100 studio caddy`로 서버 안에서 로그를 확인합니다.
+
+### 설치 결과와 장애 확인
+
+- `bash deploy/oracle-check.sh`로 HTTPS, 앱 필수 설정 존재 여부와 DB 조회를 다시 확인합니다. /ready 성공은 스푼 계정 인증 성공을 보장하지 않습니다. PC를 끈 채 휴대폰에서 새 주소의 /start로 접속해 방송 연결과 채팅 응답을 확인합니다. 기존 PC 터널 링크는 새 주소로 교체하세요.
+- 복원 실패 시 deploy/https.env를 서버 안에서 수정한 다음 `bash deploy/oracle-restore.sh /home/ubuntu/before-cloud.rmbak`을 실행합니다. 복원이 성공하면 아래 업데이트 명령 중 docker compose 명령을 실행하세요. 기존 복원 폴더가 있다면 삭제하지 말고 원인을 먼저 확인합니다.
+- 앱이 30초 간격의 내부 HTTP 점검에 연속 3회 실패하면 감시 프로세스가 앱을 종료하고 Docker가 재시작합니다. 일시적인 스푼 장애는 앱 안에서 재시도합니다. VM 자체가 회수되면 별도 VM과 외부 백업이 필요합니다.
+- 방송 중 브라우저 오디오·OBS·화면 캡처를 쓰는 기기는 별도로 켜야 합니다. 채팅 명령과 자동 공지는 VM이 처리합니다.
 
 ### 3. 여러 DJ가 접속
 

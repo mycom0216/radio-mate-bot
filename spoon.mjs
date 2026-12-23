@@ -235,9 +235,23 @@ export class Spoon {
       try{
         this.status.set(room,'방송 대기 / 연결 중');
         const token=await this.access(room);if(signal.aborted)return;
-        // AbortSignal.any([...]): 둘 중 하나라도 발동하면 요청을 끊습니다 — stop()의 중지 신호 또는 65분(65*60*1000ms) 타임아웃. 스트림은 원래 오래 열어 두는 연결이라 요청 자체의 타임아웃은 길게 잡고, 끊기면 바깥 while이 자동으로 다시 연결합니다.
-        // Accept: text/event-stream은 "SSE로 보내 달라"는 헤더, Bearer는 access_token을 실어 보내는 인증 방식입니다.
-        const res=await fetch(`${this.base}/v1/live/events`,{headers:{Authorization:`Bearer ${token}`,Accept:'text/event-stream'},signal:AbortSignal.any([signal,AbortSignal.timeout(65*60*1000)])});
+        // 응답 헤더를 못 받는 동안에는 30초만 기다립니다. 이 시간이 지나면
+        // 아래 catch의 재시도 절차로 넘어갑니다. 연결 후 조용한 방송은 끊지 않습니다.
+        const opening=new AbortController();
+        const deadline=setTimeout(()=>opening.abort(),30000);
+        let res;
+        try{
+          // 수동 중지와 기존 65분 상한은 응답 본문을 읽을 때에도 유효합니다.
+          res=await fetch(`${this.base}/v1/live/events`,{
+            headers:{Authorization:`Bearer ${token}`,Accept:'text/event-stream'},
+            signal:AbortSignal.any([signal,opening.signal,AbortSignal.timeout(65*60*1000)])
+          });
+        }finally{
+          clearTimeout(deadline);
+        }
+        // 대기 중 반복되는 404 등은 본문을 읽지 않습니다. 연결 자원을 바로 반환합니다.
+        // 401·403은 아래에서 차단 사유를 판별해야 하므로 본문을 남겨 둡니다.
+        if(!res.ok&&res.status!==401&&res.status!==403)await res.body?.cancel?.().catch(()=>{});
         if(signal.aborted)return;
         // 404 = 아직 방송이 시작되지 않음. 오류가 아니므로 짧은 간격으로 다시 확인합니다.
         if(res.status===404){this.setLive(room,false);this.status.set(room,'방송 시작 대기');this.setPhase(room,'waiting');waitingForLive=true;}

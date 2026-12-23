@@ -86,6 +86,10 @@ function clientIp(req){if(trustProxy){const f=String(req.headers['x-forwarded-fo
 if(production&&(!env.PUBLIC_URL.startsWith('https://')||!/^[a-fA-F0-9]{64}$/.test(env.TOKEN_KEY||'')))throw Error('운영 환경에는 PUBLIC_URL HTTPS와 TOKEN_KEY가 필요합니다.');
 // DATA: DB(studio.sqlite)·음성·캡처·백업이 쌓이는 폴더. STATE_DIR: 자동 운영 관리자가 상태 JSON을 두는 폴더.
 const DATA=env.DATA_DIR||join(ROOT,'data'),STATE_DIR=env.RADIOMATE_STATE_DIR?resolve(ROOT,env.RADIOMATE_STATE_DIR):join(ROOT,'deploy'); // 자동 운영 관리자가 상태 파일을 두는 폴더(tools/runtime-policy.mjs의 stateDir와 같은 규칙)
+// 기존 PC 백업을 복구한 운영자는 디스크 누락 시 빈 DB로 조용히 전환되지 않아야 합니다.
+if(env.REQUIRE_EXISTING_DB==='1'&&!existsSync(join(DATA,'studio.sqlite'))){
+  throw Error('복원한 studio.sqlite를 찾을 수 없습니다. 데이터 볼륨을 확인하세요.');
+}
 mkdirSync(DATA,{recursive:true});
 // TOKEN_KEY가 없으면(로컬 개발) DATA 폴더에 임의 키를 한 번 만들어 계속 재사용합니다(권한 0600). 운영에서는 위에서 이미 필수로 막혀 있습니다. 이 키를 잃으면 토큰·세션·백업을 복호화할 수 없습니다.
 if(!env.TOKEN_KEY){const p=join(DATA,'local-key');if(!existsSync(p))writeFileSync(p,randomBytes(32).toString('hex'),{mode:0o600});env.TOKEN_KEY=readFileSync(p,'utf8').trim();}
@@ -93,7 +97,14 @@ if(!env.TOKEN_KEY){const p=join(DATA,'local-key');if(!existsSync(p))writeFileSyn
 const lockFile=join(DATA,'server.lock');
 if(existsSync(lockFile)){
   const pid=Number(readFileSync(lockFile,'utf8'));if(!Number.isSafeInteger(pid)||pid<1)throw Error('서버 잠금 파일을 확인하세요.');
-  let active=true;try{process.kill(pid,0);}catch(e){if(e.code==='ESRCH')active=false;else throw e;}
+  // 컨테이너가 강제 종료되면 다음 Node가 이전과 같은 PID(예: 1)를 받기도 합니다.
+  // 현재 PID는 지금 시작 중인 이 프로세스입니다. 다른 PID만 생존 여부를 확인합니다.
+  // 컨테이너 간 PID는 겹칠 수 있으므로 운영 볼륨은 서버 한 대에만 연결합니다.
+  let active=pid!==process.pid;
+  if(active){
+    try{process.kill(pid,0);}
+    catch(e){if(e.code==='ESRCH')active=false;else throw e;}
+  }
   if(active)throw Error('같은 데이터 폴더를 사용하는 서버가 이미 실행 중입니다.');unlinkSync(lockFile);
 }
 const lockHandle=openSync(lockFile,'wx',0o600);writeFileSync(lockHandle,String(process.pid));closeSync(lockHandle);
@@ -321,6 +332,17 @@ const server=createServer(async(req,res)=>{
       reply(res,200,file);return;
     }
     // [공개] GET /health : 살아 있는지 확인(모니터링·터널 점검용).
+    // 클라우드 준비 상태는 필수 설정과 SQLite 조회로만 판단합니다.
+    // 방송 대기나 Spoon 장애로 전체 서버를 재시작하지 않으며 DJ 정보도 노출하지 않습니다.
+    if(path==='/ready'){
+      let ready=false;
+      try{
+        store.db.prepare('SELECT 1 FROM tokens LIMIT 1').get();
+        ready=spoon.configured()&&!shuttingDown;
+      }catch{ /* DB 조회 실패는 아래의 503으로 통일합니다. */ }
+      reply(res,ready?200:503,{ok:ready});
+      return;
+    }
     if(path==='/health'){reply(res,200,{ok:true});return;}
     // ===== 운영자 전용 (OPERATOR_TOKEN) =====
     // 인증: Authorization: Bearer <OPERATOR_TOKEN 환경변수>. 토큰이 없거나 24자 미만이면 이 주소들 자체가 없는 것처럼(404) 동작합니다.
@@ -771,7 +793,37 @@ const server=createServer(async(req,res)=>{
 // 느린 연결 공격(slowloris) 방어용 타임아웃.
 server.headersTimeout=15000;server.requestTimeout=120000;server.keepAliveTimeout=5000;
 // 서버 시작 시 모든 방을 한 번 정비합니다: 자동 운영·규칙 버전 마이그레이션(변경 전 백업), 음성 접수 주소 복구, 방송 상태를 꺼짐으로 초기화한 뒤 스푼 이벤트 수신(spoon.start)을 재개합니다.
-for(const id of store.ids())if(id!==demoId){store.transaction(id,r=>{if(env.AUTO_OPERATIONS==='1'&&r.automation===undefined&&store.db.prepare('SELECT 1 FROM tokens WHERE room=?').get(id)){store.backup(id);setAutomation(r,true);}if((r.rulesVersion||0)<RULES_VERSION){store.backup(id);updateRequestedRules(r);}r.voiceInboxUrl=voice.url(id,env.PUBLIC_URL);if(r.settings.pauseItems){for(const u of Object.values(r.users)){u.buffPaused??={};for(const item of r.settings.items)u.buffPaused[item.id]??=r.itemCheckedAt||Date.now();}}r.live=false;r.listenerSnapshot={};engine.syncBuffs(r);});spoon.start(id);}
+for(const id of store.ids()){
+  // 데모 방에는 실제 Spoon 수신기를 붙이지 않습니다.
+  if(id===demoId)continue;
+  store.transaction(id,r=>{
+    // DJ가 이전에 직접 끈 자동 운영 설정은 재시작해도 유지합니다.
+    if(env.AUTO_OPERATIONS==='1'&&r.automation===undefined&&
+        store.db.prepare('SELECT 1 FROM tokens WHERE room=?').get(id)){
+      store.backup(id);
+      setAutomation(r,true);
+    }
+    // 규칙 변경 전에는 이전 상태를 복원할 수 있도록 스냅샷을 남깁니다.
+    if((r.rulesVersion||0)<RULES_VERSION){
+      store.backup(id);
+      updateRequestedRules(r);
+    }
+    // PC에서 클라우드로 주소가 바뀌었을 때 새 공개 주소로 음성 링크를 만듭니다.
+    r.voiceInboxUrl=voice.url(id,env.PUBLIC_URL);
+    if(r.settings.pauseItems){
+      for(const user of Object.values(r.users)){
+        user.buffPaused??={};
+        for(const item of r.settings.items)user.buffPaused[item.id]??=r.itemCheckedAt||Date.now();
+      }
+    }
+    // 종료 직전의 방송 상태와 청취자 목록은 현재 상태를 보장하지 않습니다.
+    r.live=false;
+    r.listenerSnapshot={};
+    engine.syncBuffs(r);
+  });
+  // DB 변경이 확정된 뒤 수신을 시작합니다. start가 토큰 유무와 중복 실행을 확인합니다.
+  spoon.start(id);
+}
 // 5초마다 스케줄러(공지·퀴즈·대결·전송 대기열 등)를 돌립니다. 오류는 서버를 죽이지 않고 로그만 남깁니다.
 // (참고: spoon.mjs의 tick 설명에는 "1초 단위"라고 적혀 있으나 실제 호출 간격은 아래 5000ms = 5초입니다. 겹쳐 실행은 tick 안의 ticking 플래그가 막습니다.)
 const timer=setInterval(()=>spoon.tick().catch(e=>console.error('scheduler:',e.message)),5000);
