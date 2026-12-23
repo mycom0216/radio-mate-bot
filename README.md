@@ -2,6 +2,14 @@
 
 > 📘 **처음이라면: [봇 사용 가이드](docs/BOT-GUIDE.md)** ([PDF](docs/RadioMate-bot-guide.pdf)) — DJ 연결 3분 안내, 매니저 지정, 관리 화면, 명령어, 자주 묻는 질문을 한곳에 모았어요. 봇 사이트에서는 `/guide.pdf`로 열 수 있습니다.
 
+## 클라우드 배포 없이 PC를 꺼도 방송 채팅 유지
+
+운영자 본인의 안드로이드폰(Termux)이나 Linux 기기 한 대에서 이미 동의한 여러 DJ의 방송을 직접 처리할 수 있습니다. 방송 중 이 기기는 켜져 있고 인터넷에 연결되어 있어야 합니다. 프로그램은 웹 포트를 열지 않습니다. 기존 안드로이드 관리 앱과 별도로 실행합니다.
+
+[기기 단독 실행과 암호화 이전 안내](device/README.md)를 확인하세요. Git과 Python 3.10 이상에서 `python tools/build-device-kit.py RadioMate-Device.zip`으로 현재 커밋의 프로그램만 묶을 수 있습니다. ZIP에는 실제 계정과 DB가 들어 있지 않습니다. 원본 PC 방송 종료 후 본인 기기로만 이전하고, 같은 DJ를 두 곳에서 동시에 실행하지 마세요.
+
+새 계정 동의와 권한 재승인에는 기존 OAuth 절차가 필요합니다. 웹 관리 화면, 웹 음성 접수와 플레이어는 기기 모드에서 열리지 않습니다. Android 배터리 관리에 따라 백그라운드 연결이 중단될 수 있습니다.
+
 ## PC 없이 쓰는 공용 웹사이트
 
 **Windows용 설치 파일**은 [설치 안내](deploy/windows/README-KO.txt)에 따라 압축을 풀고 `Install-RadioMate.exe`로 실행합니다. 먼저 본인 소유의 무료 Ubuntu VM, 호스트 이름, Spoon 앱 승인이 필요합니다. 설치기를 직접 만들 때는 Windows x64의 저장소 루트에서 `python tools/build-cloud-kit.py RadioMate.zip`을 실행하세요. Git HEAD에 있는 실행 파일로만 구성됩니다.

@@ -17,6 +17,13 @@ jobs:
         with:
           node-version: 24
       - run: npm test
+      - name: Check local device package with mock DJ accounts
+        shell: bash
+        run: |
+          python tools/build-device-kit.py device-kit.zip
+          python -m zipfile -e device-kit.zip device-kit
+          node tools/verify-device-kit.mjs device-kit
+          bash device-kit/run.sh --check
       - name: Build and check Windows installation kit
         if: runner.os == 'Windows'
         shell: powershell

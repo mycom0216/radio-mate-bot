@@ -1,4 +1,6 @@
 .git
+**/device-state
+**/*.rmdevice
 # 운영 PC에만 필요한 관리 도구와 비밀 파일은 Docker 빌드 컨텍스트에도 넣지 않는다.
 **/*.key
 **/*.pem

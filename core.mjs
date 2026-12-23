@@ -1241,6 +1241,13 @@ export class Engine {
     if(cmd==='도움말'&&helpTopicName(arg))return answer(helpTopic(helpTopicName(arg),s));
     if(cmd==='도움말'&&arg==='2')return answer('더보기 | 신청곡 !내순번(내 대기 순서) | 후원 !메뉴판(리액션 목록) | DJ상태 !상태 · DJ !화장실·!자리비움·!통화중 → !복귀 | 투표 !투표 번호 · !투표 결과 · DJ !투표 시작 보기1 | 보기2 · !투표 종료 | !전체 애청지수 [페이지] | DJ !방송요약(신청·후원 집계) | 게임 !묵찌빠 가위/바위/보 → 묵/찌/빠');
     if(cmd==='도움말')return answer(`시작 !내정보 · !출석 | 신청곡 !신청곡 · !이전곡 · !현재곡 · !다음곡 · DJ !재생 !멈춤 !삭제 | 정보 !랭킹 · !킵 · !스푼 · !운세 · !방송시간 · !출석랭킹 · !보이스카드 | 게임 !복권${s.fishing?' · !낚시':''}${s.odd?' · !홀/!짝':''}${s.roulette?' · !룰렛':''}${s.rps?' · !가위바위보':''}${s.dice?' · !주사위':''}${s.numberGuess?' · !숫자맞히기':''}${s.quiz?' · !퀴즈 → 정답만 입력 · !포기':''} | !도움말 2`);
+    // 기기 단독 실행 중에는 이전 서버의 링크와 비공개 접수 코드를 채팅에 보내지 않는다.
+    // 저장된 URL과 설정은 건드리지 않아 나중에 웹 서버로 복귀할 수 있다.
+    if(this.deviceOnly){
+      if(cmd==='채팅방'||cmd==='보이스카드')return answer('기기 단독 모드에서는 웹 채팅방과 음성 접수를 이용할 수 없습니다.');
+      if(cmd==='라디오메이트'||cmd==='봇호출')return answer('기기 단독 모드입니다. 이미 연결에 동의한 방송만 운영합니다.');
+      if(cmd==='소스')return answer('봇 소스코드 https://github.com/mycom0216/radio-mate-bot');
+    }
     if(cmd==='채팅방')return answer(r.chat?.enabled&&r.chat.token?`우리 방송 대화방 ♡ ${this.publicUrl}/chat/${r.chat.token} (스푼과 별도 채팅방)`:'DJ가 아직 앱 채팅방을 열지 않았습니다.');
     if(cmd==='보이스카드')return answer(r.voiceInboxUrl?`음성 보내기(링크를 눌러 녹음): ${r.voiceInboxUrl}\n휴대폰·PC에서 녹음·전송할 수 있습니다. 스푼 앱 내부 자동 녹음은 지원되지 않습니다.`:'DJ가 아직 음성메시지 접수를 열지 않았습니다.');
     if(cmd==='스푼')return answer(spoonChargeReply(s.spoonNotice,this.region));
@@ -1969,6 +1976,7 @@ ${top===0?'참여한 사람이 없어요.':winners.length>1?`동점: ${winners.m
     if(cmd==='신청곡목록'||cmd==='신청곡'&&!arg)return answer(chatPage('신청곡',r.songs.map((v,i)=>`${i+1}. ${[...v.title].slice(0,70).join('')} (${[...v.name].slice(0,20).join('')})`),arg,'신청곡목록','대기 중인 신청곡이 없습니다. !신청곡 가수 - 제목으로 신청하세요.'));
     if(cmd==='재생'||cmd==='멈춤'){
       if(!dj)fail('재생·멈춤은 DJ 전용 명령입니다.');
+      if(this.deviceOnly)return answer('기기 단독 모드에서는 웹 플레이어를 제어할 수 없습니다.');
       if(arg)fail('사용법: !재생 또는 !멈춤');
       // !재생: 재생할 곡(현재곡·대기열·선택된 곡)이 있을 때만 대기열 규칙(applySongAction 'start')으로 곡을 시작시킵니다. 규칙 위반이면 선택을 지우고 그 안내를 답으로 씁니다.
       // 이후 playbackControl(고유 id+동작+시각)을 기록하면 웹 플레이어가 그것을 읽어 실제 재생/일시정지합니다. (봇이 직접 음악을 틀지는 않음)

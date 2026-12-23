@@ -1,4 +1,8 @@
 data/
+device-state/
+*.rmdevice/
+*.rmdevice
+__pycache__/
 .env
 .env.*
 !.env.example
