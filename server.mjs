@@ -57,7 +57,7 @@ import {readJSON,readBytes,parseRange,publicOrigin} from './http-utils.mjs';
 import {fullBackup} from './backup.mjs';
 import {renameSync,rmSync,readdirSync} from 'node:fs';
 import {deleteRoom,deleteListener,expireVoice} from './privacy.mjs';
-import {unlinkSync,openSync,closeSync} from 'node:fs';
+import {acquireServerLock} from './server-lock.mjs';
 import {VoiceInbox,audioRange} from './voice.mjs';
 import {keepName} from './public/song-utils.mjs';
 import { createServer } from 'node:http';
@@ -89,15 +89,8 @@ const DATA=env.DATA_DIR||join(ROOT,'data'),STATE_DIR=env.RADIOMATE_STATE_DIR?res
 mkdirSync(DATA,{recursive:true});
 // TOKEN_KEY가 없으면(로컬 개발) DATA 폴더에 임의 키를 한 번 만들어 계속 재사용합니다(권한 0600). 운영에서는 위에서 이미 필수로 막혀 있습니다. 이 키를 잃으면 토큰·세션·백업을 복호화할 수 없습니다.
 if(!env.TOKEN_KEY){const p=join(DATA,'local-key');if(!existsSync(p))writeFileSync(p,randomBytes(32).toString('hex'),{mode:0o600});env.TOKEN_KEY=readFileSync(p,'utf8').trim();}
-// 단일 실행 잠금: 잠금 파일의 PID가 살아 있으면 시작 거부, 죽은 프로세스의 잔재면 지우고 이어갑니다. 정상 종료 시 exit 훅에서 자기 PID일 때만 삭제합니다.
-const lockFile=join(DATA,'server.lock');
-if(existsSync(lockFile)){
-  const pid=Number(readFileSync(lockFile,'utf8'));if(!Number.isSafeInteger(pid)||pid<1)throw Error('서버 잠금 파일을 확인하세요.');
-  let active=true;try{process.kill(pid,0);}catch(e){if(e.code==='ESRCH')active=false;else throw e;}
-  if(active)throw Error('같은 데이터 폴더를 사용하는 서버가 이미 실행 중입니다.');unlinkSync(lockFile);
-}
-const lockHandle=openSync(lockFile,'wx',0o600);writeFileSync(lockHandle,String(process.pid));closeSync(lockHandle);
-process.on('exit',()=>{try{if(readFileSync(lockFile,'utf8')===String(process.pid))unlinkSync(lockFile);}catch{}});
+// PID가 재사용되는 Docker에서도 같은 볼륨을 한 서버만 열도록 OS가 회수하는 잠금과 PID 표식을 함께 쓴다.
+process.once('exit', acquireServerLock(DATA));
 // 음성 메시지 보관 일수(0=DJ가 지울 때까지). 개인정보 처리방침 페이지에도 표시됩니다.
 const voiceRetention=Number(env.VOICE_RETENTION_DAYS||0);if(!Number.isSafeInteger(voiceRetention)||voiceRetention<0||voiceRetention>3650)throw Error('VOICE_RETENTION_DAYS는 0~3650 정수여야 합니다.');
 // 핵심 서비스 조립: store(SQLite 상태), engine(명령 처리), spoon(스푼 연결). identityKey는 이메일 별칭 해시용 비밀로 TOKEN_KEY를 재사용합니다.
@@ -322,6 +315,18 @@ const server=createServer(async(req,res)=>{
     }
     // [공개] GET /health : 살아 있는지 확인(모니터링·터널 점검용).
     if(path==='/health'){reply(res,200,{ok:true});return;}
+    // /health는 프로세스 응답, /ready는 공용 서버의 필수 설정과 DB 조회 가능 여부를 구분한다.
+    // 실제 Spoon 로그인 성공이나 개별 DJ의 연결 상태를 보장하지 않으며 계정·토큰·방 수를 공개하지 않는다.
+    if(path==='/ready' && req.method==='GET'){
+      let ready = false;
+      try {
+        store.db.prepare('SELECT 1 FROM tokens LIMIT 1').get(); // 신규 설치의 빈 테이블도 정상이다.
+        ready = production && !publicDemo && spoon.configured();
+      } catch { /* 임시 DB 오류는 아래의 503으로만 응답한다. */ }
+      res.setHeader('Cache-Control','no-store');
+      reply(res,ready?200:503,{ready});
+      return;
+    }
     // ===== 운영자 전용 (OPERATOR_TOKEN) =====
     // 인증: Authorization: Bearer <OPERATOR_TOKEN 환경변수>. 토큰이 없거나 24자 미만이면 이 주소들 자체가 없는 것처럼(404) 동작합니다.
     // 토큰은 해시로 비교하고 응답·로그에 남기지 않습니다. 인증을 통과하면 true, 아니면 알맞은 응답(404/401)을 보내고 false 를 돌려줍니다.

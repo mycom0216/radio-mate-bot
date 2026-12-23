@@ -17,6 +17,13 @@ jobs:
         with:
           node-version: 24
       - run: npm test
+      - name: Build and check Windows installation kit
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          python tools/build-cloud-kit.py "$env:RUNNER_TEMP/kit.zip"
+          Expand-Archive -LiteralPath "$env:RUNNER_TEMP/kit.zip" -DestinationPath "$env:RUNNER_TEMP/kit"
+          & "$env:RUNNER_TEMP/kit/Install-RadioMate.exe" --check
   docker:
     runs-on: ubuntu-latest
     steps:
@@ -24,7 +31,14 @@ jobs:
       - name: Validate HTTPS deployment configurations
         shell: bash
         run: |
+          bash -n deploy/oracle-free-setup.sh
+          bash tools/test-cloud-setup.sh
+          python3 tools/build-cloud-kit.py "$RUNNER_TEMP/radiomate.tar.gz"
+          mkdir "$RUNNER_TEMP/studio"
+          tar -xzf "$RUNNER_TEMP/radiomate.tar.gz" -C "$RUNNER_TEMP/studio"
           cat > deploy/https.env <<'ENV'
+          SPOON_CLIENT_ID=ci-id
+          SPOON_CLIENT_SECRET=ci-placeholder
           STUDIO_DOMAIN=radio.example.com
           PUBLIC_URL=https://radio.example.com
           TOKEN_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
@@ -32,18 +46,22 @@ jobs:
           touch deploy/tunnel-token.txt
           docker compose --env-file deploy/https.env -f deploy/compose.https.yaml config --quiet
           docker compose -f deploy/compose.tunnel.yaml config --quiet
-      - run: docker build -t radio-mate:test .
+      - run: docker build -t radio-mate:test "$RUNNER_TEMP/studio"
       - name: Start and check production container
         shell: bash
         run: |
           set -euo pipefail
           trap 'docker logs radio-mate-check; docker rm -f radio-mate-check' EXIT
-          docker run -d --name radio-mate-check -p 127.0.0.1:4310:4310 -e PUBLIC_URL=https://radio.example.com -e TOKEN_KEY=$(openssl rand -hex 32) radio-mate:test
-          for i in {1..30}; do
-            if curl -fsS http://127.0.0.1:4310/health; then break; fi
-            sleep 1
-          done
-          curl -fsS http://127.0.0.1:4310/health
+          docker run -d --name radio-mate-check -p 127.0.0.1:4310:4310 --env-file deploy/https.env radio-mate:test
+          check_cloud() {
+            curl --retry 20 --retry-all-errors --retry-delay 1 -fsS http://127.0.0.1:4310/ready
+            docker exec -i radio-mate-check node --input-type=module - < deploy/verify-cloud.mjs
+          }
+          check_cloud
+          # PID 1과 /app/data 볼륨을 재사용해 정상 종료 처리 없이도 복구되는지 확인한다.
+          docker kill --signal=KILL radio-mate-check
+          docker start radio-mate-check
+          check_cloud
           curl -fsS http://127.0.0.1:4310/minimi.js > /dev/null
           curl -fsS http://127.0.0.1:4310/radio-mini.png > /dev/null
           curl -fsS http://127.0.0.1:4310/privacy > /dev/null

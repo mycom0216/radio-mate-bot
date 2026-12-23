@@ -16,6 +16,7 @@ tmp/
 output/
 
 deploy/https.env
+deploy/.https.*
 deploy/cloudflared.exe
 deploy/*.log
 deploy/*.pid

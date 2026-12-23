@@ -18,6 +18,8 @@ function oldServer(base,{dataDir='./data-public'}={}){
   writeFileSync(join(root,'deploy','automation.json'),JSON.stringify({enabled:true,gatewayUrl:'https://gw.example',sequence:5,tunnelPid:4321,tunnelOrigin:'https://old.trycloudflare.com'}));
   writeFileSync(join(root,'deploy','cloudflared.exe'),'fake-binary');
   writeFileSync(join(data,'studio.sqlite'),'db-bytes');writeFileSync(join(data,'voice','a.webm'),'voice');writeFileSync(join(data,'server.lock'),'0'); // 내용은 상관없음(옮기지 않는지만 확인). 실제 PID와 겹치지 않게 0
+  writeFileSync(join(data,'server-lease.sqlite'),'lock');
+  writeFileSync(join(data,'server-lease.sqlite-journal'),'temporary');
   return {root,data};
 }
 const scratch=()=>mkdtempSync(join(tmpdir(),'radiomate-move-'));
@@ -36,12 +38,14 @@ test('export then import moves settings, keys and the database to a new PC witho
   try{
     const {root}=oldServer(base),pkg=join(base,'usb',FOLDER);
     const out=await exportPackage({root,dest:pkg,stop:false,log:quiet});
-    assert.equal(out.files,2,'studio.sqlite and voice/a.webm; server.lock is left behind');
+    assert.equal(out.files,2,'only studio.sqlite and voice/a.webm move to the new PC');
     assert.equal(validPackage(pkg),true);
     const manifest=JSON.parse(readFileSync(join(pkg,'manifest.json'),'utf8'));assert.equal(manifest.format,FORMAT);assert.equal(manifest.gatewayUrl,'https://gw.example');assert.equal(manifest.dataFiles,2);
     assert.doesNotMatch(readFileSync(join(pkg,'manifest.json'),'utf8'),/s3cret|router-key/,'the manifest must not repeat secrets');
     const moved=JSON.parse(readFileSync(join(pkg,'automation.json'),'utf8'));assert.equal(moved.tunnelPid,undefined);assert.equal(moved.tunnelOrigin,undefined);assert.equal(moved.sequence,5);assert.equal(moved.enabled,true);
     assert.equal(existsSync(join(pkg,'data','server.lock')),false);
+    assert.equal(existsSync(join(pkg,'data','server-lease.sqlite')),false);
+    assert.equal(existsSync(join(pkg,'data','server-lease.sqlite-journal')),false);
     await assert.rejects(exportPackage({root,dest:pkg,stop:false,log:quiet}),/비어 있지 않습니다/,'an existing package is never overwritten');
 
     const fresh=join(base,'laptop');mkdirSync(fresh);

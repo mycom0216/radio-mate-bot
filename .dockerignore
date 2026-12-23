@@ -1,4 +1,17 @@
 .git
+# 운영 PC에만 필요한 관리 도구와 비밀 파일은 Docker 빌드 컨텍스트에도 넣지 않는다.
+**/*.key
+**/*.pem
+**/profile-bridge.json
+**/*.env
+**/automation*.json
+**/*-setup-result.json
+live-*.mjs
+push-*.mjs
+docs/
+test/
+tools/
+deploy/
 android/
 .env
 .env.*

@@ -19,7 +19,8 @@ const ROOT=resolve(dirname(fileURLToPath(import.meta.url)),'..');
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const readJSON=path=>{try{return JSON.parse(readFileSync(path,'utf8'));}catch{return null;}};
 const port=env=>Number(env.PORT||4395); // managed-runtime.mjs와 같은 기본값
-const noLock=src=>!/[\\/]server\.lock$/.test(src); // 실행 잠금(server.lock)은 다른 PC에서 의미가 없어 옮기지 않습니다.
+// 프로세스 잠금과 SQLite 잠금용 보조 파일은 대상 PC에서 새로 만든다.
+const noLock=src=>!/[\\/](?:server\.lock|server-lease\.sqlite(?:-journal|-wal|-shm)?)$/.test(src);
 // 폴더 크기(바이트)와 파일 수. 안내 문구와 복사 확인에 씁니다. unit을 주면 파일·폴더마다 그 할당 단위로 올림한 크기(저장 장치에서 실제로 차지할 크기)를 셉니다.
 // 서버가 켜져 있을 때(끄기 전 용량 확인)는 목록을 읽은 뒤 지워진 파일이 있을 수 있어, 그런 파일은 건너뜁니다.
 function measure(dir,unit=1){let bytes=0,files=0;if(!existsSync(dir))return {bytes,files};const up=n=>Math.ceil(n/unit)*unit;for(const e of readdirSync(dir,{withFileTypes:true,recursive:true})){if(e.isDirectory()&&unit>1)bytes+=unit;if(e.isFile()&&noLock(join(e.parentPath,e.name))){let s;try{s=statSync(join(e.parentPath,e.name));}catch(error){if(error.code==='ENOENT')continue;throw error;}files++;bytes+=up(s.size);}}return {bytes,files};}

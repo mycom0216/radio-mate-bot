@@ -9,13 +9,17 @@ services:
       HOST: 0.0.0.0
       PORT: 4310
       TRUST_PROXY: '1'
+      # 운영 PC의 경로나 연습 모드가 섞여도 공용 데이터와 모의 방송을 분리한다.
+      DATA_DIR: /app/data
+      PUBLIC_DEMO: '0'
     expose:
       - '4310'
     volumes:
       - studio-data:/app/data
     healthcheck:
-      test: ['CMD', 'node', '-e', "fetch('http://127.0.0.1:4310/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
-      interval: 30s
+      test: ['CMD', 'node', '-e', "fetch('http://127.0.0.1:4310/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      start_period: 20s
       timeout: 5s
       retries: 3
   caddy:

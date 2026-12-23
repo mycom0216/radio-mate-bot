@@ -20,7 +20,15 @@
 3. 가상 클라우드 네트워크의 보안 규칙과 VM의 운영체제 방화벽에서 인바운드 TCP `80`, `443`을 공개합니다. SSH `22`는 본인 IP에서만 허용합니다. UDP `443`은 HTTP/3용 선택 항목입니다.
 4. [DuckDNS](https://www.duckdns.org/)에서 무료 호스트 이름을 하나 만들고, 그 A 레코드를 VM의 공인 IPv4 주소로 지정합니다. 별도 도메인 구매는 필요하지 않습니다. DNS가 반영된 뒤 다음 단계를 진행합니다.
 
-### 2. 서버에서 앱 설정
+### 2. 공용 서버 설치
+
+#### Windows 설치 ZIP 사용
+
+[준비 및 설치 순서](windows/README-KO.txt)를 확인한 뒤 ZIP 전체를 풀고 `Install-RadioMate.exe`를 실행합니다. VM의 공인 IPv4와 SSH 개인 키 경로를 입력하고 SSH 호스트 키 지문을 확인하세요. 설치기는 개인 키로 접속하고 `radiomate.tar.gz` 한 개를 전송합니다. VM과 로컬에서 파일의 SHA-256을 비교합니다. 앱 비밀값은 SSH 안에서 입력합니다. 설치 위치는 `~/radiomate-cloud`입니다. 설치 실패 시 같은 ZIP으로 재실행하면 기존 설정을 보존합니다. 다른 버전의 설치를 자동 교체하지 않습니다.
+
+개발자는 Windows x64에서 Git, Python 3.10 이상, .NET Framework 4.8 기본 컴파일러를 사용해 `python tools/build-cloud-kit.py RadioMate.zip`으로 현재 커밋의 ZIP을 만들 수 있습니다. 압축을 풀고 PowerShell에서 `.\Install-RadioMate.exe --check`를 실행하면 네트워크에 접속하지 않고 설치 파일과 OpenSSH를 검사합니다.
+
+#### VM에 직접 접속하는 경우
 
 Ubuntu VM에 SSH로 접속한 후 저장소를 받아 설치 스크립트를 실행합니다. 스크립트는 Docker를 설치하고 Spoon 비밀값을 대화형으로 직접 입력받아 권한이 제한된 `deploy/https.env` 파일에 저장한 다음 앱과 Caddy HTTPS 프록시를 실행합니다.
 
@@ -32,15 +40,17 @@ cd radio-mate-bot
 
 스크립트가 도메인을 물으면 예를 들어 `my-radio-mate.duckdns.org`처럼 DuckDNS 호스트 이름만 입력합니다. 출력되는 `https://<호스트 이름>/oauth/callback` 주소를 Spoon Developers 앱의 Redirect URI에 먼저 등록하고 승인한 후, Spoon 앱의 Client ID와 Secret을 SSH 터미널에 입력합니다. 비밀값은 채팅이나 GitHub에 붙이지 않습니다. `TOKEN_KEY`는 스크립트가 생성하므로 직접 전달할 필요가 없습니다. 값은 ChatGPT로 전송되지 않고 Oracle VM의 권한 제한 환경 파일에 저장되지만, 그 VM의 관리자와 클라우드 사업자는 서버 안의 파일에 접근할 수 있습니다.
 
-DNS·방화벽이 맞으면 Caddy가 무료 HTTPS 인증서를 자동으로 발급합니다. 상태 확인은 `https://<호스트 이름>/health`에서 합니다. 오류가 나면 `sudo docker compose --env-file deploy/https.env -f deploy/compose.https.yaml logs --tail=100 studio caddy`로 서버 안에서 로그를 확인합니다.
+스크립트는 컨테이너의 설정·DB·OAuth 복귀 주소·확장 프로그램과 Caddy의 HTTPS 인증서를 확인합니다. 다른 네트워크에서 `https://<호스트 이름>/ready`를 열어 외부 접속을 확인하세요. `/health`는 프로세스가 응답하는지 확인합니다. `/ready`는 운영 모드에서 공개 데모가 꺼져 있고 Spoon 필수 설정과 DB 조회가 정상이면 200을 반환합니다. 앱 승인 여부와 실제 방송 연결은 로그인 후 따로 확인해야 합니다.
+
+`deploy/https.env`가 이미 있다면 `bash deploy/oracle-free-setup.sh --resume`으로 재실행합니다. 기존 키를 새로 생성하지 않습니다. 오류가 나면 `sudo docker compose --env-file deploy/https.env -f deploy/compose.https.yaml logs --tail=100 studio caddy`로 서버 안에서 로그를 확인합니다.
 
 ### 3. 여러 DJ가 접속
 
-사이트 주소를 공유합니다. 각 DJ는 자신의 Spoon 계정으로 로그인하고 앱 연결을 승인해야 합니다. 주소 접속만으로 동의 절차를 건너뛸 수는 없습니다. Spoon 토큰은 DB 안에서 AES-256-GCM으로 암호화하지만, 서버와 `TOKEN_KEY`를 관리하는 사람은 운영 데이터를 관리할 수 있으므로 VM의 SSH 키와 환경 파일 권한을 지키세요.
+`https://<호스트 이름>/start`를 공유합니다. 같은 계정이 기존 PC와 새 VM 양쪽에서 동시에 방송 연결을 시도하지 않도록 주의하세요. 두 DJ가 각각 로그인한 후 관리 화면을 닫고 방송에서 `!내정보 생성` 등으로 답변을 확인하세요. 운영 PC 없이 기본 채팅 응답이 가능하지만 OBS, 화면 캡처, 실제 프로필을 적용하는 브라우저 연동에는 별도의 실행 기기가 필요합니다. 각 DJ는 자신의 Spoon 계정으로 로그인하고 앱 연결을 승인해야 합니다. 주소 접속만으로 동의 절차를 건너뛸 수는 없습니다. Spoon 토큰은 DB 안에서 AES-256-GCM으로 암호화하지만, 서버와 `TOKEN_KEY`를 관리하는 사람은 운영 데이터를 관리할 수 있으므로 VM의 SSH 키와 환경 파일 권한을 지키세요.
 
 ### 업데이트와 백업
 
-새 버전을 가져와 재빌드하려면 VM에서 저장소 폴더로 이동해 다음을 실행합니다.
+Git으로 직접 설치한 경우 VM에서 저장소 폴더로 이동해 아래 명령을 실행합니다. Windows ZIP 설치 경로에는 Git 기록이 없으므로 `git pull`을 실행할 수 없습니다. ZIP 버전을 바꿀 때는 먼저 볼륨과 환경 파일을 백업하고, 새 버전을 별도 폴더에 풀어 기존 환경 파일을 권한 600으로 복원한 뒤 같은 Compose 프로젝트 이름(`deploy`)으로 `--resume`을 실행하세요. 두 버전을 동시에 실행하지 마세요.
 
 ```sh
 git pull --ff-only
@@ -66,7 +76,7 @@ it must reach this server over IPv6 too. Allow inbound TCP 80/443 and UDP 443.
 docker compose --env-file deploy/https.env -f deploy/compose.https.yaml config --quiet
 docker compose --env-file deploy/https.env -f deploy/compose.https.yaml up -d --build
 docker compose --env-file deploy/https.env -f deploy/compose.https.yaml ps
-curl --fail https://YOUR_DOMAIN/health
+curl --fail https://YOUR_DOMAIN/ready
 ```
 
 Caddy obtains and renews the public certificate automatically. Only the proxy

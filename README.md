@@ -4,6 +4,10 @@
 
 ## PC 없이 쓰는 공용 웹사이트
 
+**Windows용 설치 파일**은 [설치 안내](deploy/windows/README-KO.txt)에 따라 압축을 풀고 `Install-RadioMate.exe`로 실행합니다. 먼저 본인 소유의 무료 Ubuntu VM, 호스트 이름, Spoon 앱 승인이 필요합니다. 설치기를 직접 만들 때는 Windows x64의 저장소 루트에서 `python tools/build-cloud-kit.py RadioMate.zip`을 실행하세요. Git HEAD에 있는 실행 파일로만 구성됩니다.
+
+설치 후 DJ에게 `https://본인호스트이름/start`를 공유합니다. 최초 동의가 끝나면 서버가 방송 연결을 유지하고, 재시작할 때도 저장된 권한으로 다시 연결을 시도합니다. 브라우저 화면 캡처, OBS 출력, 로그인된 브라우저로 실제 Spoon 프로필을 변경하는 기능은 해당 기기가 따로 필요합니다. 기존 PC의 방송 데이터는 자동 이전되지 않습니다.
+
 운영 PC를 꺼도 여러 DJ가 각자 Spoon 계정을 연결할 수 있도록 Oracle Cloud의 Always Free VM에서 앱을 운영할 수 있습니다. 무료 VM에 Node 서버와 SQLite 영구 볼륨을 함께 두며, 무료 DuckDNS 주소와 Caddy HTTPS를 연결하는 설치 안내와 대화형 스크립트를 제공합니다. Oracle 계정 생성·리전 용량·유휴 인스턴스 회수 정책 때문에 상시 가동을 보장하지는 않습니다.
 
 [Oracle 무료 배포 안내](deploy/README.md#oracle-always-free-배포)를 따라 Always Free 리소스만 선택하고, 서버 쉘에서 비밀값을 직접 입력하세요. 유휴 Render 무료 인스턴스는 잠들고 영구 디스크도 없으므로 이 봇의 지속 연결용으로 설정하지 않습니다. Spoon 공식 API 정책에 따라 각 DJ는 자신의 방송 계정으로 최초 연결 동의를 해야 합니다.
