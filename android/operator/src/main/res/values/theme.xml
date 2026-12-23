@@ -1,0 +1,10 @@
+<resources>
+    <color name="radio_rose">#BA304E</color>
+    <style name="AppTheme" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:colorAccent">@color/radio_rose</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:windowBackground">#FFFBF7</item>
+    </style>
+</resources>

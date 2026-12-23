@@ -1,0 +1,5 @@
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/radio_rose" />
+    <foreground android:drawable="@drawable/launcher_wave" />
+    <monochrome android:drawable="@drawable/launcher_wave" />
+</adaptive-icon>

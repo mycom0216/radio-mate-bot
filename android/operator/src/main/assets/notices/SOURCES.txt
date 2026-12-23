@@ -1,0 +1,51 @@
+RadioMate operator • Third-party runtime notices
+
+This APK redistributes native Android binaries from the Termux main repository.
+The accompanying packages.json identifies each ABI's exact package filename,
+version and SHA-256. Resolve each Filename relative to
+https://packages.termux.dev/apt/termux-main/
+The build copies the ELF contents under Android-compatible names.
+These notices apply to the respective upstream components.
+
+Notices copied directly from the SHA-256-verified Debian packages
+
+  nodejs-lts.txt   Node.js 24.24.0-1 (includes bundled dependency notices)
+  c-ares.txt       c-ares 1.34.9
+  zlib.txt         zlib 1.4
+
+Each text comes from the regular file share/doc/<package>/copyright under
+the Termux prefix. Both ABI packages are checked for matching text.
+
+Notices supplied separately from the upstream sources
+
+libicu.txt — ICU 79.1, including the Unicode License V3 and component notices.
+The Termux package contains a 14-byte HTTP error instead of the license.
+The complete text comes from the tagged release, including the dot in 79.1.
+https://github.com/unicode-org/icu/blob/release-79.1/LICENSE
+
+libsqlite.txt — SQLite 3.55.0, public-domain dedication.
+The package copyright entry points outside the package. The tagged license
+information is included here as plain text, with trailing spaces removed.
+https://github.com/sqlite/sqlite/blob/version-3.55.0/LICENSE.md
+https://sqlite.org/copyright.html
+
+openssl.txt — OpenSSL 4.1.1, libcrypto and libssl, Apache License 2.0.
+Copyright (c) 1998-2026 The OpenSSL Project Authors
+Copyright (c) 1995-1998 Eric A. Young, Tim J. Hudson
+https://github.com/openssl/openssl/blob/openssl-4.1.1/README.md
+https://github.com/openssl/openssl/blob/openssl-4.1.1/LICENSE.txt
+
+libcxx.txt, libcxxabi.txt, libunwind.txt and compiler-rt.txt — Android LLVM
+runtime notices, including the Apache License 2.0 with LLVM Exceptions and
+the original licensing terms. The Termux libc++ 30 package takes the shared
+library from Android NDK r30. Its package copyright symlink alone does not
+supply the LLVM license text.
+https://github.com/termux/termux-packages/blob/master/packages/libc%2B%2B/build.sh
+
+The following LICENSE.TXT files come from the Android LLVM tree. Their
+contents also match revision 97a699bf4812a18fb657c2779f5296a4ab2694d2.
+Both compiler revisions appear in the packaged libc++_shared.so.
+https://android.googlesource.com/toolchain/llvm-project/+/9f872551d3c681d06fd303b36f16ed5c274735eb/libcxx/LICENSE.TXT
+https://android.googlesource.com/toolchain/llvm-project/+/9f872551d3c681d06fd303b36f16ed5c274735eb/libcxxabi/LICENSE.TXT
+https://android.googlesource.com/toolchain/llvm-project/+/9f872551d3c681d06fd303b36f16ed5c274735eb/libunwind/LICENSE.TXT
+https://android.googlesource.com/toolchain/llvm-project/+/9f872551d3c681d06fd303b36f16ed5c274735eb/compiler-rt/LICENSE.TXT

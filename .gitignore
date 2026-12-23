@@ -2,6 +2,12 @@ data/
 device-state/
 *.rmdevice/
 *.rmdevice
+*.rmphone
+*.p12
+*.dpapi
+RadioMate-Phone-PC.zip
+*.apk
+*.aab
 __pycache__/
 .env
 .env.*

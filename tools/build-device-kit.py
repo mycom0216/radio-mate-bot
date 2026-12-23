@@ -10,6 +10,7 @@ import tarfile
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 ROOT = Path(__file__).resolve().parents[1]
+ENTRIES = ("tools/device.mjs",)
 EXTRAS = {
     "device/README.md": "README-KO.txt",
     "device/PC-Export.cmd": "PC-Export.cmd",
@@ -25,15 +26,17 @@ def git(*args: str) -> bytes:
     return subprocess.check_output(["git", *args], cwd=ROOT)
 
 
-def collect(revision: str) -> dict[str, bytes]:
-    source = git("archive", revision, "--", "*.mjs", *sorted(CATALOGS), *EXTRAS)
+def collect(revision: str, *, entries: tuple[str, ...] = ENTRIES,
+            extras: dict[str, str] | None = None) -> dict[str, bytes]:
+    extras = EXTRAS if extras is None else extras
+    source = git("archive", revision, "--", "*.mjs", *sorted(CATALOGS), *extras)
     files = {}
     with tarfile.open(fileobj=BytesIO(source), mode="r:") as archive:
         for item in archive:
             if item.isfile():
                 files[item.name] = archive.extractfile(item).read()
     selected = {"VERSION.txt": (revision + "\n").encode()}
-    pending = ["tools/device.mjs"]
+    pending = list(entries)
     while pending:
         name = pending.pop()
         if name in selected:
@@ -46,15 +49,16 @@ def collect(revision: str) -> dict[str, bytes]:
         if name.endswith(".mjs"):
             for ref in RELATIVE.findall(files[name]):
                 pending.append(posixpath.normpath(posixpath.join(posixpath.dirname(name), ref.decode())))
-    for original, name in EXTRAS.items():
+    for original, name in extras.items():
         content = files[original].replace(b"\r\n", b"\n")
         selected[name] = content if name.endswith(".sh") else content.replace(b"\n", b"\r\n")
     return selected
 
 
-def build(target: Path) -> None:
+def build(target: Path, *, entries: tuple[str, ...] = ENTRIES,
+          extras: dict[str, str] | None = None) -> None:
     revision = git("rev-parse", "HEAD").decode().strip()
-    selected = collect(revision)
+    selected = collect(revision, entries=entries, extras=extras)
     target.parent.mkdir(parents=True, exist_ok=True)
     with ZipFile(target, "x") as output:
         for name, content in sorted(selected.items()):

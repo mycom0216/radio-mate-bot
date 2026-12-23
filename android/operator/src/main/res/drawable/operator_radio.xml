@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 따뜻한 색의 탁상 라디오. 연결 상태는 그림 대신 바로 아래 텍스트로도 표시한다. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="194dp" android:height="116dp" android:viewportWidth="204" android:viewportHeight="122">
+    <!-- 전파와 반짝임 -->
+    <path android:strokeColor="#E38277" android:strokeWidth="3.5" android:strokeLineCap="round"
+        android:pathData="M35,23 Q22,34 35,45 M26,15 Q6,34 26,53 M169,23 Q182,34 169,45 M178,15 Q198,34 178,53" />
+    <path android:fillColor="#ED9C43"
+        android:pathData="M19,72 Q20,79 27,80 Q20,81 19,88 Q18,81 11,80 Q18,79 19,72 M180,63 Q181,72 190,73 Q181,74 180,83 Q179,74 170,73 Q179,72 180,63 M119,4 Q120,10 126,11 Q120,12 119,18 Q118,12 112,11 Q118,10 119,4" />
+    <!-- 그림자, 안테나와 손잡이 -->
+    <path android:fillColor="#F2C9B8" android:pathData="M32,111 a70,6 0,1 0,140 0 a70,6 0,1 0,-140 0" />
+    <path android:strokeColor="#74454A" android:strokeWidth="4" android:strokeLineCap="round" android:pathData="M77,43 L143,7" />
+    <path android:fillColor="#75434C" android:pathData="M138,7 a5,5 0,1 0,10 0 a5,5 0,1 0,-10 0 M55,101 h17 v10 h-17Z M132,101 h17 v10 h-17Z" />
+    <path android:strokeColor="#65383D" android:strokeWidth="6" android:strokeLineJoin="round"
+        android:pathData="M62,42 V33 Q62,24 71,24 H133 Q142,24 142,33 V42" />
+    <path android:strokeColor="#EEA950" android:strokeWidth="8" android:strokeLineCap="round"
+        android:pathData="M83,24 H121" />
+    <!-- 붉은 본체와 상단 광택 -->
+    <path android:fillColor="#AC2F47" android:pathData="M55,37 H149 Q164,37 164,52 V92 Q164,107 149,107 H55 Q40,107 40,92 V52 Q40,37 55,37Z" />
+    <path android:fillColor="#EF5C61" android:pathData="M55,36 H149 Q164,36 164,51 V86 Q164,101 149,101 H55 Q40,101 40,86 V51 Q40,36 55,36Z" />
+    <path android:strokeColor="#FF9F8D" android:strokeWidth="3" android:strokeLineCap="round"
+        android:pathData="M47,48 Q49,41 56,41 H148" />
+    <!-- 스피커 -->
+    <path android:fillColor="#C3384F" android:pathData="M48,71 a26,26 0,1 0,52 0 a26,26 0,1 0,-52 0" />
+    <path android:fillColor="#FFECB7" android:pathData="M49,68 a25,25 0,1 0,50 0 a25,25 0,1 0,-50 0" />
+    <path android:fillColor="#683B44" android:pathData="M54,68 a20,20 0,1 0,40 0 a20,20 0,1 0,-40 0" />
+    <path android:strokeColor="#A46159" android:strokeWidth="2.2" android:strokeLineCap="round"
+        android:pathData="M61,61 H87 M58,68 H90 M61,75 H87" />
+    <path android:fillColor="#FFDCA8" android:pathData="M66,68 a8,8 0,1 0,16 0 a8,8 0,1 0,-16 0" />
+    <!-- 주파수 눈금과 음량 다이얼 -->
+    <path android:fillColor="#633748" android:pathData="M110,48 H150 Q154,48 154,52 V63 Q154,67 150,67 H110 Q106,67 106,63 V52 Q106,48 110,48Z" />
+    <path android:strokeColor="#FBD8A0" android:strokeWidth="2" android:strokeLineCap="round"
+        android:pathData="M112,54 V60 M118,54 V57 M124,54 V60 M130,54 V57 M136,54 V60 M142,54 V57 M148,54 V60" />
+    <path android:strokeColor="#FF7880" android:strokeWidth="2.5" android:pathData="M133,49 V66" />
+    <path android:fillColor="#BA3946" android:pathData="M106,84 a11,11 0,1 0,22 0 a11,11 0,1 0,-22 0 M133,84 a11,11 0,1 0,22 0 a11,11 0,1 0,-22 0" />
+    <path android:fillColor="#FFECB7" android:pathData="M107,82 a10,10 0,1 0,20 0 a10,10 0,1 0,-20 0 M134,82 a10,10 0,1 0,20 0 a10,10 0,1 0,-20 0" />
+    <path android:strokeColor="#9C5F47" android:strokeWidth="2.5" android:strokeLineCap="round" android:pathData="M117,82 L113,77 M144,82 L148,77" />
+</vector>

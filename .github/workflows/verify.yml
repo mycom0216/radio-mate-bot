@@ -24,6 +24,18 @@ jobs:
           python -m zipfile -e device-kit.zip device-kit
           node tools/verify-device-kit.mjs device-kit
           bash device-kit/run.sh --check
+      - name: Check the PC transfer ZIP for the Android operator
+        shell: bash
+        run: |
+          python tools/build-phone-pc-kit.py phone-kit.zip
+          python -m zipfile -e phone-kit.zip phone-kit
+          node phone-kit/tools/device.mjs --check
+          node tools/android-fixture.mjs phone-test/fake.rmphone
+          python -m zipfile -e phone-test/fake.rmphone phone-test/input.rmdevice
+          node phone-kit/tools/phone-export.mjs phone-test/input.rmdevice phone-test/result.rmphone
+          python -m zipfile -e phone-test/result.rmphone phone-test/restored
+          cmp phone-test/input.rmdevice/settings.bin phone-test/restored/settings.bin
+          cmp phone-test/input.rmdevice/full.rmbak phone-test/restored/full.rmbak
       - name: Build and check Windows installation kit
         if: runner.os == 'Windows'
         shell: powershell

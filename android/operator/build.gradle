@@ -1,0 +1,52 @@
+plugins { id 'com.android.application' }
+
+// 운영자 전용 앱은 기존 WebView DJ 앱과 패키지·데이터·권한을 공유하지 않는다.
+android {
+    namespace 'net.radiomate.operator'
+    compileSdk 36
+    buildFeatures { buildConfig true }
+    defaultConfig {
+        applicationId 'net.radiomate.operator'
+        minSdk 28
+        targetSdk 36
+        versionCode 1
+        versionName '1.0.0'
+        testInstrumentationRunner 'net.radiomate.operator.OperatorChecks'
+        ndk { abiFilters 'arm64-v8a', 'x86_64' }
+    }
+    sourceSets {
+        main {
+            assets.srcDirs += ['generated/assets']
+            jniLibs.srcDirs += ['generated/jniLibs']
+        }
+        androidTest.assets.srcDirs += ['generated/testAssets']
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    packaging {
+        jniLibs {
+            // 직접 실행하는 파일은 Android 설치 관리자가 읽기 전용 네이티브 경로에 설치한다.
+            useLegacyPackaging = true
+            keepDebugSymbols += ['**/*.so']
+        }
+    }
+    buildTypes {
+        debug { applicationIdSuffix '.testbuild' }
+        release { minifyEnabled false }
+    }
+    lint { abortOnError true; checkReleaseBuilds true }
+}
+
+tasks.register('checkOperatorPayload') {
+    doLast {
+        for (String abi in ['arm64-v8a','x86_64']) {
+            if (!file("generated/jniLibs/$abi/libnode_runner.so").isFile() ||
+                    !file('generated/assets/engine.zip').isFile()) {
+                throw new GradleException('먼저 저장소 루트에서 python tools/build-operator.py 를 실행하세요.')
+            }
+        }
+    }
+}
+tasks.named('preBuild').configure { dependsOn 'checkOperatorPayload' }

@@ -5,3 +5,5 @@ local.properties
 signing.properties
 *.jks
 *.keystore
+operator/generated/
+operator/keys/
