@@ -86,6 +86,10 @@ function clientIp(req){if(trustProxy){const f=String(req.headers['x-forwarded-fo
 if(production&&(!env.PUBLIC_URL.startsWith('https://')||!/^[a-fA-F0-9]{64}$/.test(env.TOKEN_KEY||'')))throw Error('운영 환경에는 PUBLIC_URL HTTPS와 TOKEN_KEY가 필요합니다.');
 // DATA: DB(studio.sqlite)·음성·캡처·백업이 쌓이는 폴더. STATE_DIR: 자동 운영 관리자가 상태 JSON을 두는 폴더.
 const DATA=env.DATA_DIR||join(ROOT,'data'),STATE_DIR=env.RADIOMATE_STATE_DIR?resolve(ROOT,env.RADIOMATE_STATE_DIR):join(ROOT,'deploy'); // 자동 운영 관리자가 상태 파일을 두는 폴더(tools/runtime-policy.mjs의 stateDir와 같은 규칙)
+// 기존 PC 백업을 복구한 운영자는 디스크 누락 시 빈 DB로 조용히 전환되지 않아야 합니다.
+if(env.REQUIRE_EXISTING_DB==='1'&&!existsSync(join(DATA,'studio.sqlite'))){
+  throw Error('복원한 studio.sqlite를 찾을 수 없습니다. 데이터 볼륨을 확인하세요.');
+}
 mkdirSync(DATA,{recursive:true});
 // TOKEN_KEY가 없으면(로컬 개발) DATA 폴더에 임의 키를 한 번 만들어 계속 재사용합니다(권한 0600). 운영에서는 위에서 이미 필수로 막혀 있습니다. 이 키를 잃으면 토큰·세션·백업을 복호화할 수 없습니다.
 if(!env.TOKEN_KEY){const p=join(DATA,'local-key');if(!existsSync(p))writeFileSync(p,randomBytes(32).toString('hex'),{mode:0o600});env.TOKEN_KEY=readFileSync(p,'utf8').trim();}
@@ -95,7 +99,7 @@ if(existsSync(lockFile)){
   const pid=Number(readFileSync(lockFile,'utf8'));if(!Number.isSafeInteger(pid)||pid<1)throw Error('서버 잠금 파일을 확인하세요.');
   // 컨테이너가 강제 종료되면 다음 Node가 이전과 같은 PID(예: 1)를 받기도 합니다.
   // 현재 PID는 지금 시작 중인 이 프로세스입니다. 다른 PID만 생존 여부를 확인합니다.
-  // Render에서는 PID 네임스페이스가 달라도 디스크의 flock이 먼저 중복 실행을 막습니다.
+  // 컨테이너 간 PID는 겹칠 수 있으므로 운영 볼륨은 서버 한 대에만 연결합니다.
   let active=pid!==process.pid;
   if(active){
     try{process.kill(pid,0);}

@@ -3,6 +3,8 @@
 # 비밀값은 이 스크립트를 실행하는 SSH 터미널에서만 입력하고,
 # Git에 올리지 않는 deploy/https.env 파일에만 저장합니다.
 set -Eeuo pipefail
+# 설정 파일이 만들어지는 첫 순간부터 다른 사용자의 읽기를 막습니다.
+umask 077
 
 if [[ "$(uname -m)" != "aarch64" ]]; then
   echo "Ubuntu ARM64 VM에서 실행해 주세요. 현재 CPU: $(uname -m)" >&2
@@ -33,7 +35,7 @@ script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 repo_root="$(cd -- "${script_dir}/.." && pwd)"
 env_file="${script_dir}/https.env"
 
-if [[ -e "${env_file}" ]]; then
+if [[ -e "${env_file}" || -L "${env_file}" ]]; then
   echo "${env_file}이 이미 있습니다. 기존 비밀값을 덮어쓰지 않도록 중단합니다." >&2
   exit 1
 fi
@@ -57,6 +59,19 @@ if [[ "${ready}" != "yes" ]]; then
   exit 1
 fi
 
+# 이전 PC를 먼저 정지한 뒤 만든 암호화 백업만 선택합니다. 빈 입력은 신규 설치입니다.
+read -r -p "기존 .rmbak 절대 경로 (신규 설치는 Enter): " archive
+if [[ -n "$archive" ]]; then
+  [[ "$archive" == /*.rmbak && -f "$archive" && -r "$archive" ]] || {
+    echo '읽을 수 있는 .rmbak 절대 경로가 필요합니다.' >&2; exit 1;
+  }
+  read -r -s -p "기존 TOKEN_KEY (화면에 표시되지 않음): " token_key
+  printf '\n'
+  [[ "$token_key" =~ ^[0-9a-fA-F]{64}$ ]] || { echo '기존 키 형식을 확인하세요.' >&2; exit 1; }
+else
+  token_key="$(openssl rand -hex 32)"
+fi
+
 read -r -p "Spoon 앱 Client ID: " spoon_client_id
 read -r -s -p "Spoon 앱 Client Secret (입력은 화면에 표시되지 않습니다): " spoon_client_secret
 printf '\n'
@@ -74,8 +89,13 @@ quote_env_value() {
   printf "'%s'" "${value}"
 }
 
-token_key="$(openssl rand -hex 32)"
+# noclobber는 두 설치가 동시에 실행되어도 기존 키를 덮어쓰지 않게 합니다.
+set -C
 {
+  if [[ -n "$archive" ]]; then
+    # 새 디렉터리에만 복원합니다. 이후에도 이 경로를 유지해야 합니다.
+    printf 'DATA_DIR=/app/data/restored\nREQUIRE_EXISTING_DB=1\n'
+  fi
   printf 'STUDIO_DOMAIN=%s\n' "$(quote_env_value "${studio_domain}")"
   printf 'PUBLIC_URL=%s\n' "$(quote_env_value "https://${studio_domain}")"
   printf 'TOKEN_KEY=%s\n' "$(quote_env_value "${token_key}")"
@@ -87,9 +107,11 @@ chmod 600 "${env_file}"
 unset spoon_client_secret token_key
 
 cd "${repo_root}"
-sudo docker compose --env-file "${env_file}" -f "${script_dir}/compose.https.yaml" up -d --build
-
-printf '\n설정이 끝났습니다. 사이트 주소: https://%s\n' "${studio_domain}"
-printf '상태 주소: https://%s/health\n' "${studio_domain}"
-printf '환경 파일은 %s에 저장했고 권한을 소유자 전용으로 설정했습니다.\n' "${env_file}"
-printf 'TOKEN_KEY를 별도 안전한 장소에 백업하세요. 이 값 없이는 백업 DB를 복구할 수 없습니다.\n'
+compose=(sudo docker compose --env-file "${env_file}" -f "${script_dir}/compose.https.yaml")
+if [[ -n "$archive" ]]; then
+  # 초기 복구가 실패하면 환경 파일은 보존하고 빈 DB로 시작하지 않습니다.
+  bash deploy/oracle-restore.sh "$archive"
+fi
+"${compose[@]}" up -d --build
+printf '환경 파일 %s와 TOKEN_KEY를 별도 안전한 장소에 백업하세요.\n' "$env_file"
+bash deploy/oracle-check.sh

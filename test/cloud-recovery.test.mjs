@@ -122,3 +122,30 @@ test('이벤트 응답 헤더가 30초 동안 없으면 대기를 중단하고 �
   await task;
   assert.equal(attempts,2);
 });
+
+test('내부 서버가 연속 세 번 응답하지 않을 때만 한 번 종료한다',async()=>{
+  const {makeProbe}=await import('../oracle-supervisor.mjs');
+  // 일시 장애 뒤 성공하면 누적 횟수를 초기화하고, 네트워크 예외도 실패로 셉니다.
+  let count=0;
+  const results=[false,false,true,false,false,null,false];
+  const tick=makeProbe(async()=>{
+    const value=results.shift();
+    if(value===null)throw Error('timeout');
+    return value;
+  },()=>count++);
+  for(let i=0;i<5;i++)await tick();
+  assert.equal(count,0);
+  await tick();
+  await tick();
+  assert.equal(count,1);
+  assert.equal(results.length,1);
+});
+
+test('복원 모드에서 DB가 사라지면 새 DB를 만들지 않는다',async t=>{
+  const {env,launch}=fixture(t);
+  env.REQUIRE_EXISTING_DB='1';
+  const server=launch();
+  assert.equal((await once(server.proc,'close'))[0],1);
+  assert.match(server.log(),/복원한 studio.sqlite/);
+  assert.equal(existsSync(join(env.DATA_DIR,'studio.sqlite')),false);
+});
