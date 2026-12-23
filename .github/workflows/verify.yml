@@ -23,7 +23,18 @@ jobs:
         run: |
           python tools/build-cloud-kit.py "$env:RUNNER_TEMP/kit.zip"
           Expand-Archive -LiteralPath "$env:RUNNER_TEMP/kit.zip" -DestinationPath "$env:RUNNER_TEMP/kit"
-          & "$env:RUNNER_TEMP/kit/Install-RadioMate.exe" --check
+          $exe = (Resolve-Path "$env:RUNNER_TEMP/kit/Install-RadioMate.exe").Path
+          & $exe --check
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $assembly = [Reflection.Assembly]::LoadFile($exe)
+          $method = $assembly.GetType('Installer').GetMethod('RemoteCommand', [Reflection.BindingFlags]'NonPublic,Static')
+          $sha = (Get-Content -LiteralPath "$env:RUNNER_TEMP/kit/SHA256.txt" -Raw).Trim()
+          $command = $method.Invoke($null, @($sha, ('a' * 32)))
+          [IO.File]::WriteAllText("$env:RUNNER_TEMP/kit/remote-command.sh", $command, [Text.UTF8Encoding]::new($false))
+      - name: Simulate SSH installation using the generated command
+        if: runner.os == 'Windows'
+        shell: bash
+        run: bash tools/test-windows-transfer.sh "$(cygpath -u "$RUNNER_TEMP")/kit"
   docker:
     runs-on: ubuntu-latest
     steps:

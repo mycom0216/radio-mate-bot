@@ -55,7 +55,8 @@ internal static class Installer
             throw new InvalidDataException("전송 정보 오류");
         return String.Join("; ", new[] {
             "set -eu", "umask 077", "cd ~", "archive=.radio-TRANSFER.tar.gz",
-            "trap 'rm -f -- $archive' EXIT",
+            // 설치 중 작업 폴더가 달라져도 홈에 올린 이번 임시 파일만 지운다.
+            "trap 'cd ~ && rm -f -- $archive' EXIT",
             "echo DIGEST'  '$archive | sha256sum -c -",
             "if [ ! -e radiomate-cloud ] && [ ! -L radiomate-cloud ]; then mkdir .radio-TRANSFER && tar -xzf $archive -C .radio-TRANSFER && echo DIGEST > .radio-TRANSFER/.kit && mv -Tn .radio-TRANSFER radiomate-cloud || exit 1; fi",
             "if [ -L radiomate-cloud ] || ! grep -Fxq DIGEST radiomate-cloud/.kit; then echo Existing installation differs. See README-KO.txt.; exit 1; fi",
