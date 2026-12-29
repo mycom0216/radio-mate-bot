@@ -1,0 +1,67 @@
+name: RadioMate 24h
+on:
+  workflow_dispatch:
+  schedule:
+    # UTC 기준 이번 검사 기간만 예약한다. 서버가 절전할 수 있도록 검사 사이에 20분을 둔다.
+    - cron: '17,37,57 * 29,30 12 *'
+
+permissions: {}
+concurrency:
+  group: radio-production-window
+  cancel-in-progress: false
+
+jobs:
+  sample:
+    if: github.repository == 'mycom0216/radio-mate-bot' && github.ref == 'refs/heads/main' && github.event.repository.private == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      done: ${{ steps.window.outputs.done }}
+      result: ${{ steps.check.outputs.result }}
+    steps:
+      - name: Check the bounded UTC window
+        id: window
+        shell: bash
+        run: |
+          now=$(date -u +%s)
+          if (( now >= $(date -ud '2026-12-29 06:09 UTC' +%s) && now < $(date -ud '2026-12-30 08:37 UTC' +%s) )); then
+            echo 'active=true' >> "$GITHUB_OUTPUT"
+          fi
+          if (( now >= $(date -ud '2026-12-30 06:37 UTC' +%s) )); then
+            echo 'done=true' >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v4
+        if: steps.window.outputs.active == 'true'
+        with:
+          persist-credentials: false
+          sparse-checkout: tools/production-window.mjs
+          sparse-checkout-cone-mode: false
+      - name: Test production without credentials
+        if: steps.window.outputs.active == 'true'
+        id: check
+        run: node tools/production-window.mjs
+
+  # 재시도로 복구된 표본은 실행 목록의 작업 이름에서도 구분한다.
+  recovered:
+    if: needs.sample.outputs.result == 'recovered'
+    needs: sample
+    runs-on: ubuntu-latest
+    timeout-minutes: 1
+    steps:
+      - run: echo "::warning::Initial request failed or the gateway retried. See sample summary."
+
+  # 이 작업은 저장소 코드를 불러오지 않는다. 이번 워크플로만 종료한다.
+  finish:
+    if: always() && needs.sample.outputs.done == 'true' && github.repository == 'mycom0216/radio-mate-bot'
+    needs: sample
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      actions: write
+    steps:
+      - name: End this test window
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api --method PUT repos/mycom0216/radio-mate-bot/actions/workflows/radio-24h.yml/disable
