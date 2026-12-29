@@ -1,5 +1,7 @@
 # Public HTTPS deployment
 
+현재 PC에서 운영 중인 인스턴스를 이전하려면 [Railway 볼륨 이전 및 주소 유지](railway.md)를 참고하세요. 이 절차는 기존 DB와 인증 키가 없는 상태에서 새 운영 서버를 시작하지 않습니다.
+
 ## Oracle Always Free 배포
 
 이 앱은 정적 홈페이지가 아닙니다. DJ가 동의한 Spoon 방송의 이벤트 스트림을 계속 연결하고 SQLite에 설정·상태를 보관하는 서버가 필요합니다. Oracle Cloud의 Always Free VM 한도에 앱과 영구 볼륨을 함께 두면 운영 PC를 켜두지 않고 사용할 수 있고, 유료 서비스로 전환하지 않는 한 월 이용료가 발생하지 않는 구성을 목표로 합니다.

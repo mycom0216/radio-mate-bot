@@ -80,6 +80,9 @@ const env={...process.env};env.PUBLIC_URL=(env.PUBLIC_URL||'http://localhost:431
 const production=env.NODE_ENV==='production';env.PUBLIC_URL=publicOrigin(env.PUBLIC_URL,{production});spoonRegion(env);
 // 리버스 프록시(터널 등) 뒤에서 돌 때만 1로 켭니다. 켜면 X-Forwarded-For의 마지막 값을 클라이언트 IP로 믿습니다(켜지 않은 직접 노출 상태에서 켜면 IP 위조가 가능해지므로 주의).
 const trustProxy=env.TRUST_PROXY==='1'||env.TRUST_PROXY==='true';
+// 프록시 전용 운영에서는 상태 확인만 외부 원본 주소에서 허용한다.
+const proxyKey=env.RADIOMATE_PROXY_KEY;
+if(proxyKey!==undefined&&!/^[a-f0-9]{64}$/.test(proxyKey))throw Error('게이트웨이 인증 설정을 확인하세요.');
 // 요청의 클라이언트 IP. 속도 제한(attempts)·음성 접수 제한의 키로 쓰입니다.
 function clientIp(req){if(trustProxy){const f=String(req.headers['x-forwarded-for']||'').split(',').pop().trim();if(f)return f;}return req.socket.remoteAddress||'';}
 // 운영 환경 안전 장치: HTTPS 주소와 올바른 TOKEN_KEY가 없으면 서버를 아예 시작하지 않습니다.
@@ -174,6 +177,13 @@ function automationRuntime(){try{const data=JSON.parse(readFileSync(join(STATE_D
 function safeRoom(room){const {store,spoon,engine:roomEngine}=servicesFor(room);const r=store.load(room);return {...r,guided:undefined,plan:planSummary(r,Date.now()),botApp:isDemo(room)?{saved:false,active:false,hint:''}:spoon.botAppStatus(room),profileSync:isDemo(room)?{enabled:false,online:false,state:'disabled'}:profileBridge.status(room),choiceProgress:roomEngine.liveSummary(r,Date.now()),captureStatus:isDemo(room)?null:spoon.captures.diagnostics(room),systemAutomation:isDemo(room)?{enabled:false}:automationRuntime(),id:isDemo(room)?'demo':r.id,connection:isDemo(room)?'테스트 모드 · 실제 방송 미연결':spoon.status.get(room)||'미연결',djStatus:activeDjStatus(r,Date.now()),djLabel:djLabel(r),connect:isDemo(room)?null:connectionView(r,spoon.connectionInfo(room)),logs:store.logs(room),botStats:botStats(store.db,room,Date.now()),outbox:spoon.outbox.list(room),backups:store.db.prepare('SELECT id,time,reason FROM backups WHERE room=? ORDER BY time DESC LIMIT 20').all(room).map(x=>({...x,reason:backupLabel(x.reason)}))};}
 // HTTP 서버 본체. 모든 요청이 이 하나의 핸들러를 지나며, try 안에서 라우트를 위에서부터 차례로 검사합니다.
 const server=createServer(async(req,res)=>{
+  if(proxyKey&&!(req.method==='GET'&&['/ready','/health'].includes(req.url))){
+    const provided=req.headers['x-radiomate-proxy'];
+    if(typeof provided!=='string'||!/^[a-f0-9]{64}$/.test(provided)||!timingSafeEqual(Buffer.from(provided),Buffer.from(proxyKey))){
+      res.writeHead(403,{'Cache-Control':'no-store'});res.end();return;
+    }
+    delete req.headers['x-radiomate-proxy'];
+  }
   res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','strict-origin-when-cross-origin');res.setHeader('X-Frame-Options','DENY');
   // CSP(콘텐츠 보안 정책): 같은 출처 + YouTube 플레이어만 허용하고 프레임 삽입·외부 연결을 막습니다. 새 외부 스크립트/이미지를 쓰려면 여기에 추가해야 합니다.
   res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self' https://www.youtube.com https://s.ytimg.com; frame-src https://www.youtube.com https://www.youtube-nocookie.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");

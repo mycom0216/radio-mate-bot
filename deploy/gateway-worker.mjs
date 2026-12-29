@@ -4,7 +4,7 @@
 // 하는 일 세 가지:
 //  1) POST /__radiomate/route   : 서명(HMAC)이 맞는 요청이 보내 준 "현재 터널 주소(trycloudflare.com)"를 DB(env.DB, D1/SQLite 형태)에 저장
 //  2) POST /__radiomate/weather : 서명이 맞는 요청에 대해 Open-Meteo 날씨 API 를 대신 호출해 17개 지역 날씨를 돌려줌
-//  3) 그 외 모든 요청         : DB 에 저장된 터널 주소로 그대로 전달(프록시/리버스 프록시)하고 응답을 돌려줌 → 고정 주소 하나로 바뀌는 임시 터널 주소를 가림
+//  3) 일반 요청은 지정된 Railway 서비스로 보낸다. 클라우드 설정이 없을 때만 기존 PC 터널을 쓴다.
 // env.ROUTER_KEY(서명 비밀키)와 env.DB(데이터베이스)는 워커 설정에서 주입되는 값입니다(이 파일에는 값이 없습니다).
 //
 // weatherPoints: 날씨를 조회할 17개 지점의 [위도, 경도] 쌍입니다(숫자의 순서가 곧 응답 배열의 순서이며, 아래에서 17개인지 검사함). 어떤 지역인지는 코드에 표시돼 있지 않습니다.
@@ -18,8 +18,18 @@ export function validTunnel(value){try{const url=new URL(value);return url.proto
 // 조각(chunks)을 모아 하나의 Uint8Array 로 합친 뒤 UTF-8 문자열로 디코딩합니다. 본문이 없으면 빈 문자열.
 async function readSmall(request){const reader=request.body?.getReader();if(!reader)return '';const chunks=[];let length=0;while(true){const {done,value}=await reader.read();if(done)break;length+=value.length;if(length>4096){await reader.cancel();throw Error('too large');}chunks.push(value);}const bytes=new Uint8Array(length);let at=0;for(const chunk of chunks){bytes.set(chunk,at);at+=chunk.length;}return new TextDecoder().decode(bytes);}
 // 게이트웨이 본체. fetcher(바깥으로 요청을 보내는 함수)와 now(현재 시각 함수)는 기본값이 실제 fetch/Date.now 이고, 시험할 때 가짜로 바꿔 끼울 수 있게 인자로 받습니다.
+// 사용자 요청이나 서명된 PC 경로 갱신으로 클라우드 주소를 변경할 수 없다.
+// 스킴, 호스트명 한 개, 포트와 경로까지 검사한 뒤 운영자가 설정한 원본만 신뢰한다.
+export function railwayOrigin(value) {
+  return typeof value==='string' && /^https:\/\/[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.up\.railway\.app$/.test(value)
+    ? value : null;
+}
 export async function gateway(request,env,fetcher=fetch,now=Date.now){
  const url=new URL(request.url);
+ const pinned=env.RAILWAY_ORIGIN!==undefined;
+ const cloud=railwayOrigin(env.RAILWAY_ORIGIN);
+ if(pinned && (!cloud||!/^[a-f0-9]{64}$/.test(env.RADIOMATE_PROXY_KEY||'')))return json({error:'배포 설정을 확인해 주세요.'},503);
+ if(pinned && url.pathname==='/__radiomate/route')return json({error:'cloud route is locked'},409);
  // ── 관리용 경로(route/weather): 서명된 POST 만 허용 ──
  if(['/__radiomate/route','/__radiomate/weather'].includes(url.pathname)){
   if(request.method!=='POST')return json({error:'method'},405);if(!env.ROUTER_KEY||!env.DB)return json({error:'not configured'},503);
@@ -56,18 +66,20 @@ export async function gateway(request,env,fetcher=fetch,now=Date.now){
   const result=await env.DB.prepare('INSERT INTO gateway_route(id,origin,sequence,updated_at) VALUES(1,?,?,?) ON CONFLICT(id) DO UPDATE SET origin=excluded.origin,sequence=excluded.sequence,updated_at=excluded.updated_at WHERE excluded.sequence>gateway_route.sequence').bind(origin,body.sequence,now()).run();
   return json({ok:true,changed:result.meta?.changes>0});
  }
- // ── 일반 요청: 저장된 터널 주소로 전달 ── DB 가 없거나 저장된 주소가 없거나 주소가 유효하지 않으면 503(준비 중) 안내를 돌려줍니다.
+ // 고정 원본을 설정하면 D1에 남아 있는 예전 PC 주소를 사용하지 않는다.
  // /__radiomate/health 는 저장된 주소가 있으면 200, 없으면 503 으로 상태를 알려 주는 점검용 경로입니다.
- if(!env.DB)return json({ok:false},503);
- const route=await env.DB.prepare('SELECT origin FROM gateway_route WHERE id=1').first();
+ if(!pinned&&!env.DB)return json({ok:false},503);
+ const route=pinned?{origin:cloud}:await env.DB.prepare('SELECT origin FROM gateway_route WHERE id=1').first();
  if(url.pathname==='/__radiomate/health')return json({ok:!!route,service:'radiomate-gateway'},route?200:503);
  if(!route)return json({error:'연결 준비 중입니다.'},503);
- const origin=validTunnel(route.origin);if(!origin)return json({error:'연결 확인 중입니다.'},503);
- // 대상 주소 = 터널 origin + 원래 요청의 경로·쿼리. 헤더는 복사하되 host 는 지우고(대상 서버의 호스트로 다시 설정되게 함), 'oai-' 로 시작하는 헤더는 전달하지 않습니다.
+ const origin=cloud||validTunnel(route.origin);if(!origin)return json({error:'연결 확인 중입니다.'},503);
+ // 요청 경로와 쿼리만 옮긴다. 브라우저가 보낸 원본 인증 헤더와 플랫폼 전용 헤더는 제거한다.
  const target=new URL(origin);
  target.pathname=url.pathname;
  target.search=url.search;
  const headers=new Headers(request.headers);headers.delete('host');
+ headers.delete('x-radiomate-proxy');
+ if(pinned)headers.set('x-radiomate-proxy',env.RADIOMATE_PROXY_KEY);
  for(const name of [...headers.keys()])if(name.toLowerCase().startsWith('oai-'))headers.delete(name);
  // 요청 전달: GET/HEAD 는 본문 없음, 그 외는 본문을 스트림으로 그대로 전달(duplex:'half' 는 스트림 본문을 보낼 때 필요한 설정). redirect:'manual' 은 리다이렉트를 따라가지 않고 그대로 응답에 전달.
  // 응답은 상태·본문을 그대로 돌려주되 Cache-Control 만 no-store 로 덮어씁니다. 연결 실패 시 503 안내.

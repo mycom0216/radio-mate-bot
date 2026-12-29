@@ -59,5 +59,7 @@ profile-bridge.json
 
 # Server move package (tools/server-move.mjs) holds secrets; never commit it
 RadioMate-이전/
+*.rmmove/
+*.rmmove
 # Marker left by tools/server-move.mjs while an export is in progress
 deploy/server-move-export.json

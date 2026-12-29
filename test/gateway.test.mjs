@@ -1,4 +1,41 @@
 import test from 'node:test';import assert from 'node:assert/strict';import {createHmac} from 'node:crypto';import {DatabaseSync} from 'node:sqlite';import {gateway,validTunnel} from '../deploy/gateway-worker.mjs';
+
+test('a fixed Railway origin supersedes PC updates and replaces spoofed headers',async()=>{
+ const {db,env}=fixture();
+ try{
+  await gateway(update('https://existing.trycloudflare.com'),env);
+  const cloud={...env,RAILWAY_ORIGIN:'https://studio-up.up.railway.app',RADIOMATE_PROXY_KEY:'ae'.repeat(32)};
+  assert.equal((await gateway(update('https://other.trycloudflare.com',2),cloud)).status,409);
+  const req=new Request('https://fixed.example//other.example/api?q=1',{headers:{'x-radiomate-proxy':'untrusted',Cookie:'studio=test'}});
+  await gateway(req,cloud,async upstream=>{
+   assert.equal(upstream.url,cloud.RAILWAY_ORIGIN+'//other.example/api?q=1');
+   assert.equal(upstream.headers.get('x-radiomate-proxy'),cloud.RADIOMATE_PROXY_KEY);
+   assert.equal(upstream.headers.get('cookie'),'studio=test');
+   return new Response('ok');
+  });
+  await gateway(req,env,async upstream=>{
+   assert.equal(new URL(upstream.url).origin,'https://existing.trycloudflare.com');
+   assert(!upstream.headers.has('x-radiomate-proxy'));
+   return new Response('ok');
+  });
+ }finally{db.close()}
+});
+
+test('a partial or invalid cloud configuration never leaks traffic to PC or another host',async()=>{
+ const {db,env}=fixture();
+ try{
+  await gateway(update('https://existing.trycloudflare.com'),env);
+  const req=new Request('https://fixed.example/');
+  let attempts=0;
+  for(const value of ['', 'https://127.0.0.1','https://user@ok.up.railway.app','https://ok.up.railway.app.evil.example',
+      'https://ok.up.railway.app:9443','http://ok.up.railway.app','https://ok.up.railway.app/path']){
+   const res=await gateway(req,{...env,RAILWAY_ORIGIN:value,RADIOMATE_PROXY_KEY:'af'.repeat(32)},()=>{attempts++});
+   assert.equal(res.status,503);
+  }
+  assert.equal((await gateway(req,{...env,RAILWAY_ORIGIN:'https://ok.up.railway.app'},()=>{attempts++})).status,503);
+  assert.equal(attempts,0);
+ }finally{db.close()}
+});
 function fixture(){const db=new DatabaseSync(':memory:');db.exec('CREATE TABLE gateway_route(id INTEGER PRIMARY KEY,origin TEXT,sequence INTEGER,updated_at INTEGER)');return {db,env:{ROUTER_KEY:'test-only-key',DB:{prepare(sql){let args=[];return {bind(...a){args=a;return this;},async first(){return db.prepare(sql).get(...args)||null;},async run(){const r=db.prepare(sql).run(...args);return {meta:{changes:r.changes}};}};}}}};}
 function update(origin,sequence=1,now=Date.now(),key='test-only-key'){const body=JSON.stringify({origin,sequence}),signature=createHmac('sha256',key).update(now+'\n'+body).digest('hex');return new Request('https://fixed.example/__radiomate/route',{method:'POST',headers:{'x-radiomate-time':String(now),'x-radiomate-signature':signature},body});}
 test('fixed gateway requires signed updates, rejects private targets and prevents stale route replay',async()=>{

@@ -70,6 +70,22 @@ test('a recycled PID can restart but cannot claim an active volume', t => {
   assert.equal(existsSync(marker), false);
 });
 
+test('cloud origin requires the gateway secret and retains the fixed OAuth callback',async t=>{
+  const proxy='ac'.repeat(32);
+  await runServer(temporaryData(t),{RADIOMATE_PROXY_KEY:proxy},async address=>{
+    assert.equal((await fetch(address+'/health')).status,200);
+    assert.equal((await fetch(address+'/ready')).status,200);
+    assert.equal((await fetch(address+'/start')).status,403);
+    for(const value of ['spoof','aa'.repeat(32)])
+      assert.equal((await fetch(address+'/api/session',{headers:{'x-radiomate-proxy':value}})).status,403);
+    const response=await fetch(address+'/oauth/start',{redirect:'manual',headers:{'x-radiomate-proxy':proxy}});
+    assert.equal(response.status,302);
+    const target=new URL(response.headers.get('location'));
+    assert.equal(target.searchParams.get('redirect_uri'),site+'/oauth/callback');
+    assert(!target.href.includes(proxy));
+  });
+});
+
 test('production checks include both extensions and a closed demo, fail without credentials', async t => {
   const data = temporaryData(t);
   await runServer(data, {}, async address => {
