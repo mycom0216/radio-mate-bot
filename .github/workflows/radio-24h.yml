@@ -1,67 +1,734 @@
 name: RadioMate 24h
 on:
   workflow_dispatch:
-  schedule:
-    # UTC 기준 이번 검사 기간만 예약한다. 서버가 절전할 수 있도록 검사 사이에 20분을 둔다.
-    - cron: '17,37,57 * 29,30 12 *'
 
-permissions: {}
+# GitHub가 각 표본의 직전 작업 완료 후 대기한다. 대기 중에는 실행기를 점유하지 않는다.
+# 검사 전용 공개 저장소 환경의 wait_timer는 20분이다. 실제 배포는 생성하지 않는다.
+permissions:
+  contents: read
 concurrency:
   group: radio-production-window
   cancel-in-progress: false
 
 jobs:
-  sample:
+  sample00:
     if: github.repository == 'mycom0216/radio-mate-bot' && github.ref == 'refs/heads/main' && github.event.repository.private == false
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    permissions:
-      contents: read
-    outputs:
-      done: ${{ steps.window.outputs.done }}
-      result: ${{ steps.check.outputs.result }}
-    steps:
-      - name: Check the bounded UTC window
-        id: window
-        shell: bash
+    outputs: &stamp
+      observed: ${{ steps.clock.outputs.observed }}
+    steps: &checks
+      - name: Check sample spacing
+        id: clock
+        env:
+          IMMEDIATE_PARENT: ${{ toJSON(needs) }}
         run: |
-          now=$(date -u +%s)
-          if (( now >= $(date -ud '2026-12-29 06:09 UTC' +%s) && now < $(date -ud '2026-12-30 08:37 UTC' +%s) )); then
-            echo 'active=true' >> "$GITHUB_OUTPUT"
-          fi
-          if (( now >= $(date -ud '2026-12-30 06:37 UTC' +%s) )); then
-            echo 'done=true' >> "$GITHUB_OUTPUT"
+          now=$(date +%s)
+          previous=$(jq -r 'to_entries[0].value.outputs.observed // "0"' <<< "$IMMEDIATE_PARENT")
+          [[ "$previous" =~ ^[0-9]+$ ]] || exit 1
+          echo "observed=$now" >> "$GITHUB_OUTPUT"
+          if (( previous > 0 && now-previous < 900 )); then
+            echo "::error::Unexpectedly short interval. No request sent."
+            exit 1
           fi
       - uses: actions/checkout@v4
-        if: steps.window.outputs.active == 'true'
         with:
           persist-credentials: false
           sparse-checkout: tools/production-window.mjs
           sparse-checkout-cone-mode: false
       - name: Test production without credentials
-        if: steps.window.outputs.active == 'true'
         id: check
         run: node tools/production-window.mjs
+      - name: Recovered after retry
+        if: steps.check.outputs.result == 'recovered'
+        run: echo "::warning::Initial failure or a gateway retry. See the test step."
 
-  # 재시도로 복구된 표본은 실행 목록의 작업 이름에서도 구분한다.
-  recovered:
-    if: needs.sample.outputs.result == 'recovered'
-    needs: sample
+  sample01:
+    needs: sample00
+    if: &continueCheck ${{ !cancelled() && github.repository == 'mycom0216/radio-mate-bot' && github.ref == 'refs/heads/main' && github.event.repository.private == false }}
+    environment: &timer
+      name: radio-24h-check-dec29
+      deployment: false
     runs-on: ubuntu-latest
-    timeout-minutes: 1
-    steps:
-      - run: echo "::warning::Initial request failed or the gateway retried. See sample summary."
+    timeout-minutes: 5
+    outputs: *stamp
+    steps: *checks
 
-  # 이 작업은 저장소 코드를 불러오지 않는다. 이번 워크플로만 종료한다.
-  finish:
-    if: always() && needs.sample.outputs.done == 'true' && github.repository == 'mycom0216/radio-mate-bot'
-    needs: sample
+  sample02:
+    needs: sample01
+    if: *continueCheck
+    environment: *timer
     runs-on: ubuntu-latest
-    timeout-minutes: 2
+    timeout-minutes: 5
+    outputs: *stamp
+    steps: *checks
+
+  sample03:
+    needs: sample02
+    if: *continueCheck
+    environment: *timer
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs: *stamp
+    steps: *checks
+
+  sample04:
+    needs: sample03
+    if: *continueCheck
+    environment: *timer
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs: *stamp
+    steps: *checks
+
+  sample05:
+    needs: sample04
+    if: *continueCheck
+    environment: *timer
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs: *stamp
+    steps: *checks
+
+  sample06:
+    needs: sample05
+    if: *continueCheck
+    environment: *timer
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs: *stamp
+    steps: *checks
+
+  sample07:
+    needs: sample06
+    if: *continueCheck
+    environment: *timer
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs: *stamp
+    steps: *checks
+
+  sample08:
+    needs: sample07
+    if: *continueCheck
+    environment: *timer
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs: *stamp
+    steps: *checks
+
+  sample09:
+    needs: sample08
+    if: *continueCheck
+    environment: *timer
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs: *stamp
+    steps: *checks
+
+  sample10:
+    needs: sample09
+    if: *continueCheck
+    environment: *timer
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs: *stamp
+    steps: *checks
+
+  sample11:
+    needs: sample10
+    if: *continueCheck
+    environment: *timer
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs: *stamp
+    steps: *checks
+
+  sample12:
+    needs: sample11
+    if: *continueCheck
+    environment: *timer
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs: *stamp
+    steps: *checks
+
+  sample13:
+    needs: sample12
+    if: *continueCheck
+    environment: *timer
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs: *stamp
+    steps: *checks
+
+  sample14:
+    needs: sample13
+    if: *continueCheck
+    environment: *timer
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs: *stamp
+    steps: *checks
+
+  sample15:
+    needs: sample14
+    if: *continueCheck
+    environment: *timer
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs: *stamp
+    steps: *checks
+
+  sample16:
+    needs: sample15
+    if: *continueCheck
+    environment: *timer
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs: *stamp
+    steps: *checks
+
+  sample17:
+    needs: sample16
+    if: *continueCheck
+    environment: *timer
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs: *stamp
+    steps: *checks
+
+  sample18:
+    needs: sample17
+    if: *continueCheck
+    environment: *timer
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs: *stamp
+    steps: *checks
+
+  sample19:
+    needs: sample18
+    if: *continueCheck
+    environment: *timer
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs: *stamp
+    steps: *checks
+
+  sample20:
+    needs: sample19
+    if: *continueCheck
+    environment: *timer
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs: *stamp
+    steps: *checks
+
+  sample21:
+    needs: sample20
+    if: *continueCheck
+    environment: *timer
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs: *stamp
+    steps: *checks
+
+  sample22:
+    needs: sample21
+    if: *continueCheck
+    environment: *timer
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs: *stamp
+    steps: *checks
+
+  sample23:
+    needs: sample22
+    if: *continueCheck
+    environment: *timer
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs: *stamp
+    steps: *checks
+
+  sample24:
+    needs: sample23
+    if: *continueCheck
+    environment: *timer
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs: *stamp
+    steps: *checks
+
+  sample25:
+    needs: sample24
+    if: *continueCheck
+    environment: *timer
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs: *stamp
+    steps: *checks
+
+  sample26:
+    needs: sample25
+    if: *continueCheck
+    environment: *timer
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs: *stamp
+    steps: *checks
+
+  sample27:
+    needs: sample26
+    if: *continueCheck
+    environment: *timer
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs: *stamp
+    steps: *checks
+
+  sample28:
+    needs: sample27
+    if: *continueCheck
+    environment: *timer
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs: *stamp
+    steps: *checks
+
+  sample29:
+    needs: sample28
+    if: *continueCheck
+    environment: *timer
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs: *stamp
+    steps: *checks
+
+  sample30:
+    needs: sample29
+    if: *continueCheck
+    environment: *timer
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs: *stamp
+    steps: *checks
+
+  sample31:
+    needs: sample30
+    if: *continueCheck
+    environment: *timer
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs: *stamp
+    steps: *checks
+
+  sample32:
+    needs: sample31
+    if: *continueCheck
+    environment: *timer
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs: *stamp
+    steps: *checks
+
+  sample33:
+    needs: sample32
+    if: *continueCheck
+    environment: *timer
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs: *stamp
+    steps: *checks
+
+  sample34:
+    needs: sample33
+    if: *continueCheck
+    environment: *timer
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs: *stamp
+    steps: *checks
+
+  sample35:
+    needs: sample34
+    if: *continueCheck
+    environment: *timer
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs: *stamp
+    steps: *checks
+
+  sample36:
+    needs: sample35
+    if: *continueCheck
+    environment: *timer
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs: *stamp
+    steps: *checks
+
+  sample37:
+    needs: sample36
+    if: *continueCheck
+    environment: *timer
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs: *stamp
+    steps: *checks
+
+  sample38:
+    needs: sample37
+    if: *continueCheck
+    environment: *timer
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs: *stamp
+    steps: *checks
+
+  sample39:
+    needs: sample38
+    if: *continueCheck
+    environment: *timer
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs: *stamp
+    steps: *checks
+
+  sample40:
+    needs: sample39
+    if: *continueCheck
+    environment: *timer
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs: *stamp
+    steps: *checks
+
+  sample41:
+    needs: sample40
+    if: *continueCheck
+    environment: *timer
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs: *stamp
+    steps: *checks
+
+  sample42:
+    needs: sample41
+    if: *continueCheck
+    environment: *timer
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs: *stamp
+    steps: *checks
+
+  sample43:
+    needs: sample42
+    if: *continueCheck
+    environment: *timer
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs: *stamp
+    steps: *checks
+
+  sample44:
+    needs: sample43
+    if: *continueCheck
+    environment: *timer
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs: *stamp
+    steps: *checks
+
+  sample45:
+    needs: sample44
+    if: *continueCheck
+    environment: *timer
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs: *stamp
+    steps: *checks
+
+  sample46:
+    needs: sample45
+    if: *continueCheck
+    environment: *timer
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs: *stamp
+    steps: *checks
+
+  sample47:
+    needs: sample46
+    if: *continueCheck
+    environment: *timer
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs: *stamp
+    steps: *checks
+
+  sample48:
+    needs: sample47
+    if: *continueCheck
+    environment: *timer
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs: *stamp
+    steps: *checks
+
+  sample49:
+    needs: sample48
+    if: *continueCheck
+    environment: *timer
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs: *stamp
+    steps: *checks
+
+  sample50:
+    needs: sample49
+    if: *continueCheck
+    environment: *timer
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs: *stamp
+    steps: *checks
+
+  sample51:
+    needs: sample50
+    if: *continueCheck
+    environment: *timer
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs: *stamp
+    steps: *checks
+
+  sample52:
+    needs: sample51
+    if: *continueCheck
+    environment: *timer
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs: *stamp
+    steps: *checks
+
+  sample53:
+    needs: sample52
+    if: *continueCheck
+    environment: *timer
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs: *stamp
+    steps: *checks
+
+  sample54:
+    needs: sample53
+    if: *continueCheck
+    environment: *timer
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs: *stamp
+    steps: *checks
+
+  sample55:
+    needs: sample54
+    if: *continueCheck
+    environment: *timer
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs: *stamp
+    steps: *checks
+
+  sample56:
+    needs: sample55
+    if: *continueCheck
+    environment: *timer
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs: *stamp
+    steps: *checks
+
+  sample57:
+    needs: sample56
+    if: *continueCheck
+    environment: *timer
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs: *stamp
+    steps: *checks
+
+  sample58:
+    needs: sample57
+    if: *continueCheck
+    environment: *timer
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs: *stamp
+    steps: *checks
+
+  sample59:
+    needs: sample58
+    if: *continueCheck
+    environment: *timer
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs: *stamp
+    steps: *checks
+
+  sample60:
+    needs: sample59
+    if: *continueCheck
+    environment: *timer
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs: *stamp
+    steps: *checks
+
+  sample61:
+    needs: sample60
+    if: *continueCheck
+    environment: *timer
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs: *stamp
+    steps: *checks
+
+  sample62:
+    needs: sample61
+    if: *continueCheck
+    environment: *timer
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs: *stamp
+    steps: *checks
+
+  sample63:
+    needs: sample62
+    if: *continueCheck
+    environment: *timer
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs: *stamp
+    steps: *checks
+
+  sample64:
+    needs: sample63
+    if: *continueCheck
+    environment: *timer
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs: *stamp
+    steps: *checks
+
+  sample65:
+    needs: sample64
+    if: *continueCheck
+    environment: *timer
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs: *stamp
+    steps: *checks
+
+  sample66:
+    needs: sample65
+    if: *continueCheck
+    environment: *timer
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs: *stamp
+    steps: *checks
+
+  sample67:
+    needs: sample66
+    if: *continueCheck
+    environment: *timer
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs: *stamp
+    steps: *checks
+
+  sample68:
+    needs: sample67
+    if: *continueCheck
+    environment: *timer
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs: *stamp
+    steps: *checks
+
+  sample69:
+    needs: sample68
+    if: *continueCheck
+    environment: *timer
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs: *stamp
+    steps: *checks
+
+  sample70:
+    needs: sample69
+    if: *continueCheck
+    environment: *timer
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs: *stamp
+    steps: *checks
+
+  sample71:
+    needs: sample70
+    if: *continueCheck
+    environment: *timer
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs: *stamp
+    steps: *checks
+
+  sample72:
+    needs: sample71
+    if: *continueCheck
+    environment: *timer
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs: *stamp
+    steps: *checks
+
+  report:
+    if: always() && !cancelled() && github.repository == 'mycom0216/radio-mate-bot' && github.ref == 'refs/heads/main' && github.event.repository.private == false
+    needs: sample72
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
     permissions:
-      actions: write
+      actions: read
     steps:
-      - name: End this test window
+      - name: Summarize observed samples and gaps
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh api --method PUT repos/mycom0216/radio-mate-bot/actions/workflows/radio-24h.yml/disable
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" > "$RUNNER_TEMP/jobs.json"
+          node - "$RUNNER_TEMP/jobs.json" <<'NODE'
+          const fs = require('node:fs');
+          const jobs = JSON.parse(fs.readFileSync(process.argv[2], 'utf8')).jobs.filter(j=>/^sample\d\d$/.test(j.name));
+          const time = j=>j.steps?.find(s=>s.name==='Test production without credentials'&&['success','failure'].includes(s.conclusion))?.started_at;
+          const rows = jobs.filter(time).sort((a,b)=>Date.parse(time(a))-Date.parse(time(b)));
+          const passed = rows.filter(j=>j.conclusion==='success');
+          const recovered = passed.filter(j=>j.steps?.some(s=>s.name==='Recovered after retry'&&s.conclusion==='success'));
+          const dates = rows.map(j=>Date.parse(time(j)));
+          const gaps = dates.slice(1).map((t,i)=>t-dates[i]);
+          const minutes = ms=>(ms/60000).toFixed(1);
+          const kst = t=>new Date(t).toLocaleString('ko-KR',{timeZone:'Asia/Seoul'});
+          const span = dates.length ? dates.at(-1)-dates[0] : 0;
+          const summary = ['# 라디오메이트봇 운영 표본 검사','',
+            '검사 시각은 한국 시간이며 첫 요청과 재시도 결과를 구분합니다.','',
+            dates.length ? kst(dates[0])+' ~ '+kst(dates.at(-1)) : '확인한 표본이 없습니다.',
+            '- 검사 구간 '+minutes(span)+'분, 최대 간격 '+minutes(Math.max(0,...gaps))+'분',
+            '- 첫 성공 '+(passed.length-recovered.length)+'회, 재시도 후 성공 '+recovered.length+'회',
+            '- 실패 '+(rows.length-passed.length)+'회, 미측정 '+(73-rows.length)+'회',
+            '', '표본 사이의 연속 가동과 실제 방송의 채팅 전송은 검증 대상이 아닙니다.','',
+            '| 번호 | 시각 | 결과 |','| --- | --- | --- |',
+            ...rows.map(j=>'| '+j.name+' | '+kst(time(j))+' | '+(recovered.includes(j)?'recovered':j.conclusion)+' |')
+          ].join('\n');
+          console.log(summary);
+          fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,summary+'\n');
+          if(dates.length<73||span<86400000||rows.length>passed.length)process.exitCode=1;
+          NODE
