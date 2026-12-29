@@ -72,7 +72,23 @@ export class Spoon {
   // 스푼 /v1/oauth/token 호출(인증 코드 교환 또는 refresh_token 갱신). Basic 인증으로 Client ID:Secret을 보내며 15초 타임아웃. 실패 시 사용자에게 보일 안내 문구만 던지고 응답 본문(토큰 정보)은 에러에 싣지 않습니다.
   // OAuth = 비밀번호를 넘기지 않고 "이 앱이 내 계정 일부에 접근해도 좋다"고 동의해 토큰(임시 출입증)을 받는 표준 절차. 두 가지 호출: grant_type=authorization_code(동의 직후 받은 일회용 code → 토큰) / refresh_token(만료된 access_token을 새로 교환).
   // expiresAt=현재+3600000ms(1시간)은 응답에 만료 정보가 없을 때의 기본값이고, saveToken에서 응답의 expires_in(초)이 있으면 그것으로 다시 계산합니다.
-  async tokenRequest(fields,creds={id:this.env.SPOON_CLIENT_ID,secret:this.env.SPOON_CLIENT_SECRET}){const res=await fetch(`${this.base}/v1/oauth/token`,{method:'POST',headers:{Authorization:`Basic ${Buffer.from(`${creds.id}:${creds.secret}`).toString('base64')}`,'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams(fields),signal:AbortSignal.timeout(15000)});if(!res.ok)throw Error(`Spoon 인증 실패 (${res.status}). 새로 연결해주세요.`);return {...await res.json(),expiresAt:Date.now()+3600000};}
+  async tokenRequest(fields,creds={id:this.env.SPOON_CLIENT_ID,secret:this.env.SPOON_CLIENT_SECRET}){
+    const res=await fetch(`${this.base}/v1/oauth/token`,{
+      method:'POST',
+      headers:{Authorization:`Basic ${Buffer.from(`${creds.id}:${creds.secret}`).toString('base64')}`,'Content-Type':'application/x-www-form-urlencoded'},
+      body:new URLSearchParams(fields),signal:AbortSignal.timeout(15000)
+    });
+    if(!res.ok){
+      const error=Error(`Spoon 인증 실패 (${res.status}). 새로 연결해주세요.`);
+      // 갱신 권한이 만료된 경우에만 재동의를 요청한다. 응답 원문이나 토큰은 기록하지 않는다.
+      if(fields.grant_type==='refresh_token'&&res.status===400){
+        const body=await res.json().catch(()=>null);
+        if(body?.error==='invalid_grant')error.code='SPOON_RECONSENT';
+      }
+      throw error;
+    }
+    return {...await res.json(),expiresAt:Date.now()+3600000};
+  }
   // 토큰을 지역·만료 시각과 함께 봉인해 tokens 테이블에 upsert 합니다. 진행 중이던 갱신 약속(refreshes)은 지워 새 값이 곧바로 쓰이게 합니다.
   saveToken(room,t){t.region=spoonRegion(this.env);t.expiresAt=Date.now()+(t.expires_in||3600)*1000;this.store.db.prepare('INSERT INTO tokens VALUES(?,?) ON CONFLICT(room) DO UPDATE SET data=excluded.data').run(room,seal(t,this.env.TOKEN_KEY));this.refreshes.delete(room);}
   // 방의 유효한 access_token을 돌려줍니다. 만료 5분 전부터 refresh_token으로 갱신하며, 같은 방의 동시 호출은 하나의 Promise를 공유합니다. 갱신 도중 다른 곳(다른 프로세스 등)에서 이미 새 토큰이 저장됐다면 그것을 사용하고, 그 사이 연결이 해제(authEpochs 변경·tokens 삭제)됐다면 저장하지 않고 오류를 냅니다(해제된 계정이 되살아나는 것 방지). 지역 설정이 바뀐 토큰은 거부합니다.
@@ -309,7 +325,18 @@ export class Spoon {
           if(signal.aborted)return;
           this.setLive(room,false);
         }
-      }catch(e){if(signal.aborted)return;this.setLive(room,false);this.status.set(room,'연결 재시도 중');this.setPhase(room,'retrying');this.store.log(room,'system','connection-error',{message:e.message});}
+      }catch(e){
+        if(signal.aborted)return;
+        this.setLive(room,false);
+        if(e.code==='SPOON_RECONSENT'){
+          // 기존 방과 설정을 남겨 둔다. 같은 DJ가 다시 동의하면 connect()가 수신을 재개한다.
+          this.status.set(room,'스푼 연결 만료 — 같은 방송 계정으로 다시 연결해 주세요.');
+          this.setPhase(room,'reconsent');
+          this.store.log(room,'system','connection-reauth-required',{reason:'invalid_grant'});
+          return;
+        }
+        this.status.set(room,'연결 재시도 중');this.setPhase(room,'retrying');this.store.log(room,'system','connection-error',{message:e.message});
+      }
       // 다음 재시도까지 대기합니다. 중지(abort) 신호가 오면 타이머를 즉시 해제하고 깨어납니다.
       // 순서 주의: 대기 시간은 "현재 backoff"로 계산한 뒤, 줄 끝에서 backoff를 ×1.5 올립니다(5000→7500→11250→…→60000). 정상 연결 때는 위에서 backoff=5000으로 초기화됩니다.
       const wait=liveRetryDelay(backoff,waitingForLive);

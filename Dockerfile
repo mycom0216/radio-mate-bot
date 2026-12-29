@@ -11,5 +11,6 @@ RUN mkdir data && chown -R node:node /app
 USER node
 ENV NODE_ENV=production HOST=0.0.0.0 PORT=4310
 EXPOSE 4310
-VOLUME ["/app/data"]
-CMD ["node", "server.mjs"]
+# 데이터는 호스트에서 /app/data에 명시적으로 마운트한다. Railway는 VOLUME 명령을 지원하지 않는다.
+# Railway에서는 볼륨 검증을 거쳐야만 서버를 시작한다. 일반 Docker 실행 방식은 유지한다.
+CMD ["sh", "-c", "if [ -n \"$RAILWAY_SERVICE_ID$RAILWAY_ENVIRONMENT_ID$RADIOMATE_MODE\" ]; then exec node railway-start.mjs; else exec node server.mjs; fi"]

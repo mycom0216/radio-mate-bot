@@ -7,6 +7,7 @@
 - [Free 요금제와 체험 기간](https://docs.railway.com/pricing/free-plan)을 확인하고, 무료 워크스페이스에서만 진행한다. 카드, 충전, 유료 전환 없이 월 사용량 범위 안에서 운영한다. 체험 만료시 Free 전환과 재배포가 필요한지 콘솔에서 확인한다.
 - Free는 외부 통신이 없는 동안 절전 후 요청이 오면 깨어난다. 방송 대기 중인 봇의 실제 Spoon 통신과 무관하게 무중단이 보장되지는 않는다. 사용량 한도 소진 시 중단될 수 있다.
 - [영구 볼륨](https://docs.railway.com/volumes) 하나를 `/app/data`에 연결한다. 이전할 DB, 파일, 신규 캡처, WAL, 백업을 감당할 여유를 확인한다. 앱 복제본은 하나만 사용한다.
+- Railway 빌더는 Dockerfile의 VOLUME 명령을 거부한다. 일반 Docker로도 배포할 때는 `-v radiomate:/app/data`처럼 직접 영구 볼륨을 연결한다. 기존 Docker 사용자는 컨테이너 교체 전에 기존 볼륨 이름을 확인하고 같은 볼륨을 연결한다.
 - 배포할 커밋을 고정한다. 운영 원본과 데이터를 모두 검증하기 전에는 자동 배포와 이전 PC의 자동 재실행을 동시에 켜지 않는다.
 
 ## 2. PC에서 사전 검사
@@ -35,7 +36,8 @@ railway volume files list /incoming
 
 ## 4. 점검 후 가동
 
-- 저장소의 Dockerfile과 railway.toml을 사용한다. root 소유 볼륨을 사용하는 경우 `RAILWAY_RUN_UID=0`을 설정한다. 시작 도구는 볼륨 안의 전용 폴더 소유권을 조정한 뒤 Node 사용자로 권한을 낮춘다.
+- 저장소의 Dockerfile은 Railway 환경에서 자동으로 `node railway-start.mjs`를 실행한다. 서비스 설정에서 별도 시작 명령은 비우고 HTTP 점검 경로는 `/health`, 제한 시간은 180초, 재시작 조건은 실패 시 최대 10회로 설정한다. [Railway의 구성 방식 변경 안내](https://docs.railway.com/infrastructure-as-code)를 참고한다.
+- root 소유 볼륨을 사용하는 경우 `RAILWAY_RUN_UID=0`을 설정한다. 시작 도구는 볼륨 안의 전용 폴더 소유권을 조정한 뒤 Node 사용자로 권한을 낮춘다.
 - Railway 비밀 변수에 기존 `PUBLIC_URL`, `TOKEN_KEY`, `SPOON_CLIENT_ID`, `SPOON_CLIENT_SECRET`, `SPOON_REGION`과 사용 중인 외부 서비스 설정을 그대로 전달한다. PC용 경로, HOST, PORT는 복사하지 않는다. 토큰 키를 재발급하면 기존 데이터가 열리지 않는다.
 - `NODE_ENV=production`, `PUBLIC_DEMO=false`, `RADIOMATE_MODE=check`, `RADIOMATE_MANIFEST_SHA256`을 설정한다. `RADIOMATE_PROXY_KEY`에는 다른 모든 키와 독립적인 32바이트 난수를 소문자 64자리 hex로 등록한다. 비밀값은 명령 인수, 로그, 이 문서에 기록하지 않는다.
 - 점검 단계에서 `/health`는 확인된 상태만 반환하고 `/ready`는 503이어야 한다. 이 단계에서는 봇과 정리 작업이 실행되지 않는다. 주소, 계정 설정, 모든 파일의 해시, DB 무결성 및 인증 정보 복호화 실패 시 프로세스는 시작하지 않는다.
@@ -46,3 +48,11 @@ railway volume files list /incoming
 기존 Worker 프로젝트에서 `deploy/gateway-worker.mjs`의 코드를 사용한다. 기존 D1과 ROUTER_KEY를 유지하고 같은 `RADIOMATE_PROXY_KEY`를 비밀 변수로 넣은 뒤 `RAILWAY_ORIGIN`에 검증한 서비스의 전체 HTTPS 주소만 지정한다. 예를 들어 `https://studio-example.up.railway.app` 형식이며 끝에 슬래시가 없다. 이 설정이 있으면 PC 관리자의 경로 갱신을 거부하고 예전 PC로 자동 복귀하지 않는다.
 
 PC를 중지한 상태로 기존 주소에서 `/ready`, `/start`, `/api/session`, OAuth 콜백, 확장 파일, 음악을 확인한다. 재시작 후에도 확인한다. 최초 전환을 취소하려면 새 서버를 먼저 멈춘다. 새 쓰기가 있었다면 최신 데이터를 회수하고 원본과 대조해 복구한 뒤에만 PC를 다시 가동한다. Worker의 `RAILWAY_ORIGIN` 변수는 빈 문자열을 넣지 말고 제거한다. 해당 Railway 도메인을 해제하기 전에는 반드시 연결을 먼저 해제한다.
+
+### 스푼 연결이 만료된 DJ
+
+1. 기존 주소의 `/start`를 열고 **스푼 계정으로 연결하기**를 누른다. 이미 로그인한 경우 **스푼 계정으로 다시 동의하기**를 누른다.
+2. 이전과 같은 방송 계정으로 권한에 동의한다. 같은 스푼 사용자 ID로 돌아오면 기존 방을 사용하고 새 인증 정보로 연결한다.
+3. 방송 시작 후 연결 상태와 응답을 확인한다. 음악과 음성 안내는 재생 버튼을 누른 기기에서 나온다.
+
+저장된 토큰을 읽을 수 있어도 스푼에서 해당 토큰을 거절할 수 있다. [스푼 토큰 문서](https://developers.spooncast.net/docs/api-reference/tokens)에 따라 갱신 시 `invalid_grant`가 오면 자동 재시도를 멈추고 재동의를 안내한다. 운영자는 DJ에게 비밀번호나 토큰을 요청하지 않는다.

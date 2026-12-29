@@ -5,6 +5,41 @@ import {Spoon,seal,unseal} from '../spoon.mjs';
 const KEY='11'.repeat(32);
 function fixture(){const store=new Store();store.create('room','검증 방송');const spoon=new Spoon(store,new Engine(store),{TOKEN_KEY:KEY});return {store,spoon};}
 function expired(store){store.db.prepare('INSERT INTO tokens VALUES(?,?)').run('room',seal({access_token:'old-access',refresh_token:'old-refresh',expiresAt:0},KEY));}
+test('invalid refresh grant prompts reconsent without losing the DJ or retrying forever',{timeout:3000},async t=>{
+ const {store,spoon}=fixture();
+ const controller=new AbortController();
+ try{
+  expired(store);
+  const before=store.db.prepare('SELECT data FROM tokens').get().data;
+  let calls=0;
+  t.mock.method(globalThis,'fetch',async()=>{
+   calls++;
+   return Response.json({error:'invalid_grant',error_description:'private message'},{status:400});
+  });
+  spoon.running.set('room',controller);
+  await spoon.loop('room',controller);
+  assert.equal(calls,1);
+  assert.equal(spoon.connectionInfo('room').phase,'reconsent');
+  assert.equal(spoon.running.has('room'),false);
+  assert.equal(store.db.prepare('SELECT data FROM tokens').get().data,before);
+  assert.ok(store.load('room'));
+  const logs=store.logs('room');
+  assert.equal(logs.filter(l=>l.type==='connection-reauth-required').length,1);
+  assert.doesNotMatch(JSON.stringify(logs),/private message|old-refresh/);
+  spoon.saveToken('room',{access_token:'renewed',expires_in:3600});
+  assert.equal(await spoon.access('room'),'renewed');
+ }finally{controller.abort();store.db.close();}
+});
+test('other OAuth errors are not classified as expired refresh grants',async t=>{
+ const {store,spoon}=fixture();
+ try{
+  for(const [grant_type,status,error] of [['authorization_code',400,'invalid_grant'],['refresh_token',400,'invalid_request'],['refresh_token',503,'invalid_grant']]){
+   const mock=t.mock.method(globalThis,'fetch',async()=>Response.json({error},{status}));
+   await assert.rejects(spoon.tokenRequest({grant_type}),e=>e.code!=='SPOON_RECONSENT'&&e.message.includes(String(status)));
+   mock.mock.restore();
+  }
+ }finally{store.db.close();}
+});
 test('a delayed old refresh cannot replace tokens saved by a new connection',async()=>{
  const {store,spoon}=fixture();try{
   expired(store);let finish;spoon.tokenRequest=()=>new Promise(resolve=>finish=resolve);
