@@ -43,21 +43,34 @@ export function inviteLink(origin,raw=''){
 // 카카오톡 등에 그대로 붙여 넣을 초대 안내문입니다. 앱 안 브라우저에서 막히는 일을 줄이려고 "Chrome·Safari에서 열기"를 첫 줄에 둡니다.
 export function inviteMessage(link,handle=''){
   const who=handle?`@${handle} 계정`:'방송하는 본인 계정';
-  return ['🎙 라디오메이트 봇 연결 안내 (3분)','',`1) 아래 주소를 Chrome이나 Safari에서 열어 주세요. (카카오톡에서 누르면 바로 Chrome·Safari로 넘어가요)`,link,'',`2) [스푼 계정으로 연결하기] → 스푼 로그인 창에서 ${who}으로 로그인 → 동의`,'3) 평소처럼 방송을 켜면 10초 안에 봇이 들어와요. 채팅에 !도움말 을 쳐 보세요.','','동의는 한 번만 하면 돼요. 다음 방송부터는 방송만 켜면 봇이 자동으로 들어와요.'].join('\n');
+  return ['🎙 라디오메이트 봇 연결 안내','',link,'Chrome이나 Safari에서 열어 주세요.',
+    `1) [스푼 계정으로 연결하기] → ${who}으로 로그인하고 동의해 주세요.`,
+    '2) 스푼에서 방송을 켜세요. 이미 방송 중이면 그대로 두세요.',
+    '3) 연결 화면에서 봇이 연결됐는지 확인해 주세요.',
+    '4) 스푼 채팅에 !도움말 을 보내 응답을 확인하세요.',
+    '5) 입장 인사를 쓰려면 고정 매니저로 지정하세요. (선택)'].join('\n');
 }
-// 1) 동의 2) 방송 켜기 3) 자동 연결 4) 봇 매니저 지정(선택) 단계 표시
-export function stepStates({signedIn,phase,managerReady=false}={}){
-  if(!signedIn||phase==='reconsent')return {consent:'current',live:'',connected:'',manager:''};
-  if(phase==='connected')return {consent:'done',live:'done',connected:'done',manager:managerReady?'done':'current'};
-  if(phase==='waiting')return {consent:'done',live:'current',connected:'',manager:''};
-  return {consent:'done',live:'done',connected:'current',manager:''};
+// 서버가 방송을 확인하기 전에는 방송 시작이나 연결을 완료 처리하지 않습니다.
+// 첫 명령어 응답은 DJ 본인이 확인합니다. 매니저 권한의 신호는 별개로 보존합니다.
+export function stepStates({signedIn,phase,managerReady=false,commandChecked=false}={}){
+  const progress={consent:'current',live:'',connected:'',command:'',manager:''};
+  if(!signedIn||phase==='reconsent')return progress;
+  progress.consent='done';
+  if(phase!=='connected'){
+    progress[phase==='waiting'||phase==='starting'?'live':'connected']='current';
+    return progress;
+  }
+  progress.live=progress.connected='done';
+  progress.command=commandChecked?'done':'current';
+  progress.manager=managerReady?'done':commandChecked?'current':'';
+  return progress;
 }
 // 연결된 뒤 마지막 한 단계(봇 매니저 지정)를 안내합니다. 매니저여야 입장 인사·인사 없이 나간 청취자 기록이 동작해요.
 export function managerTip(view={}){
   if(view.phase!=='connected')return '';
   if(view.managerReady)return '✅ 모든 준비가 끝났어요! 방송 채팅에 !도움말 을 쳐 보세요.';
   // 봇 자동 팔로우 권한을 새로 받아야 하는 DJ(예전에 동의한 DJ)에게만 보이는 안내. 다시 동의하면 다음 방송 연결 때 봇이 자동으로 팔로우해요.
-  if(view.followNeedsConsent)return '봇이 DJ님을 자동으로 팔로우하려면 위의 "스푼 계정으로 연결하기"로 한 번만 다시 동의해 주세요. 다시 동의한 뒤 방송을 켜면 봇이 알아서 팔로우하고, 스푼 앱에서 바로 고정 매니저로 지정할 수 있어요.';
+  if(view.followNeedsConsent)return '봇이 DJ님을 자동으로 팔로우하려면 아래 계정 연결 버튼으로 한 번만 다시 동의해 주세요. 다음 방송에서 팔로우가 확인되면 매니저로 지정할 수 있어요.';
   return `마지막 한 단계(선택): 입장 인사를 쓰려면 방송을 마친 뒤 스푼 앱 → 내 방송 설정 → 매니저에서 봇 계정을 고정 매니저로 지정해 주세요.${view.botFollowed?' 봇이 이미 DJ님을 팔로우해서 목록에서 바로 고를 수 있어요.':' 봇 계정이 DJ님을 팔로우하고 있어야 목록에 나와요.'} 채팅·신청곡·게임은 지금 바로 쓸 수 있어요.`;
 }
 export function waitingMeta(view={}){

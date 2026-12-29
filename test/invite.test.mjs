@@ -24,6 +24,27 @@ test('invite connects a second DJ during a live broadcast and summon preserves b
     const login=async dj=>{const start=await fetch(origin+'/oauth/start',{redirect:'manual'}),state=new URL(start.headers.get('location')).searchParams.get('state');const callback=await fetch(`${origin}/oauth/callback?code=${dj}&state=${state}`,{redirect:'manual',headers:{Cookie:start.headers.get('set-cookie').split(';')[0]}});assert.equal(callback.status,302);const Cookie=callback.headers.get('set-cookie').split(';')[0],session=await(await fetch(origin+'/api/session',{headers:{Cookie}})).json();return {Cookie,'Content-Type':'application/json','X-CSRF-Token':session.csrf};};
     let response=await fetch(origin+'/invite');assert.equal(response.status,200);assert.match(await response.text(),/방송 중에도/);
     assert.equal((await fetch(origin+'/invite.mjs')).status,200);
+    for(const path of ['/','/start','/start/','/invite/']){
+      const html=await(await fetch(origin+path)).text();
+      assert.match(html,/data-guide/);
+      assert.match(html,/data-player/);
+    }
+    for(const path of ['/dj-guide.mjs','/dj-guide.css'])assert.equal((await fetch(origin+path)).status,200);
+    const track=origin+'/midnight-signal.mp3';
+    const full=await fetch(track),bytes=await full.arrayBuffer();
+    assert.equal(full.status,200);
+    assert.equal(full.headers.get('content-type'),'audio/mpeg');
+    assert.equal(full.headers.get('accept-ranges'),'bytes');
+    assert.ok(bytes.byteLength>10000);
+    const head=await fetch(track,{method:'HEAD'});
+    assert.equal(Number(head.headers.get('content-length')),bytes.byteLength);
+    assert.equal((await head.arrayBuffer()).byteLength,0);
+    const partial=await fetch(track,{headers:{Range:'bytes=0-1'}});
+    assert.equal(partial.status,206);
+    assert.equal(partial.headers.get('content-range'),'bytes 0-1/'+bytes.byteLength);
+    assert.deepEqual(await partial.arrayBuffer(),bytes.slice(0,2));
+    assert.equal((await fetch(track,{headers:{Range:'bytes='+bytes.byteLength+'-'}})).status,416);
+    assert.equal((await fetch(origin+'/other.mp3')).status,404);
     assert.equal((await fetch(origin+'/api/reconnect',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})).status,401);
     const first=await login('first-dj'),second=await login('second-dj');
     assert.equal((await fetch(origin+'/mobile')).status,200);assert.equal((await fetch(origin+'/mobile.mjs')).status,200);

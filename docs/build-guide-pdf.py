@@ -7,7 +7,7 @@
 # [용어] 이 스크립트의 PDF 렌더링 방식: 마크다운(.md) 문서를 파이썬 markdown 라이브러리로 HTML 로 바꾼 뒤,
 # 헤드리스 브라우저(화면 없이 실행하는 Edge/Chrome)의 --print-to-pdf 기능으로 그 HTML 을 인쇄하듯 PDF 로 저장합니다.
 # (PDF 전용 라이브러리를 쓰지 않고 브라우저의 인쇄 엔진을 재사용하는 방법이며, 한글 글꼴·CSS 인쇄 규칙이 브라우저 기준으로 적용됩니다.)
-import os, shutil, subprocess, tempfile, pathlib
+import os, shutil, subprocess, tempfile, pathlib, time
 import markdown
 
 # 경로 상수. __file__ 은 이 파이썬 파일 위치이므로 .parent.parent 는 프로젝트 루트(docs/ 의 상위)입니다.
@@ -28,6 +28,8 @@ h1 { color: #8a3f6b; font-size: 22pt; margin: 0 0 6px; border-bottom: 3px solid 
 h2 { color: #8a3f6b; font-size: 15pt; margin: 22px 0 8px; break-after: avoid; }
 h3 { color: #6b4a7d; font-size: 12pt; margin: 16px 0 6px; break-after: avoid; }
 table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 9.5pt; }
+body > table:first-of-type :is(th, td):first-child { width: 24%; white-space: nowrap; }
+body > table:first-of-type { word-break: keep-all; }
 tr { break-inside: avoid; }
 th { background: #fbe7f0; color: #6b2f52; text-align: left; }
 th, td { border: 1px solid #ecd3df; padding: 5px 8px; vertical-align: top; }
@@ -56,13 +58,28 @@ def main():
     if COMMANDS.exists():
         body += '<div class="appendix">' + markdown.markdown(COMMANDS.read_text(encoding='utf-8'), extensions=['tables']) + '</div>'
     html = f'<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>라디오메이트 봇 사용 가이드</title><style>{CSS}</style></head><body>{body}</body></html>'
-    with tempfile.TemporaryDirectory() as tmp:
+    # Windows에서 인쇄 직후 Edge가 임시 프로필을 잠깐 잡고 있어도 PDF 복사까지 진행합니다.
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         page = pathlib.Path(tmp) / 'guide.html'
         page.write_text(html, encoding='utf-8')
         # 브라우저 옵션: --headless=new(화면 없음), --disable-gpu(GPU 미사용), --no-pdf-header-footer(쪽 위아래의 날짜·주소 머리글/바닥글 제거),
         # --user-data-dir(임시 프로필 폴더: 사용자의 실제 브라우저 프로필을 건드리지 않음), --print-to-pdf=출력 경로, 마지막 인자는 HTML 파일의 file:// 주소.
+        # 일부 Edge 버전은 별도 인쇄 프로세스가 끝나기 전에 반환합니다.
+        # 이번 실행에서 새로 쓴 PDF가 완성된 경우에만 기존 안내서를 교체합니다.
+        generated = pathlib.Path(tmp) / 'guide.pdf'
         subprocess.run([browser(), '--headless=new', '--disable-gpu', '--no-pdf-header-footer', f'--user-data-dir={tmp}/profile',
-                        f'--print-to-pdf={OUT}', page.as_uri()], check=True, capture_output=True, timeout=120)
+                        f'--print-to-pdf={generated}', page.as_uri()], check=True, capture_output=True, timeout=120)
+        for _ in range(100):
+            try:
+                raw = generated.read_bytes()
+                if raw.startswith(b'%PDF-') and raw.rstrip().endswith(b'%%EOF'):
+                    OUT.write_bytes(raw)
+                    break
+            except (FileNotFoundError, PermissionError):
+                pass
+            time.sleep(0.2)
+        else:
+            raise RuntimeError('브라우저에서 새 안내서 PDF를 완성하지 못했습니다.')
     shutil.copyfile(OUT, PUBLIC)
     print(f'{OUT} ({OUT.stat().st_size:,} bytes) -> {PUBLIC}')
 

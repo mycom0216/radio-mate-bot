@@ -1,0 +1,161 @@
+/* 첫 방문과 초대 페이지에만 적용합니다. 방송 대시보드의 기존 테마는 유지합니다. */
+body.invite-page,body:has(#login:not([hidden])){
+  margin:0;min-width:0;min-height:100vh;color-scheme:light;
+  background:radial-gradient(ellipse at 85% 25%,#f4e7fa88,transparent 48%),linear-gradient(112deg,#fffaf8,#fff5fa 60%,#faf7ff);
+}
+body:has(#login:not([hidden])) :is(.minimi-layer,.shell-privacy){display:none}
+body:has(#login:not([hidden])) .app-tools{background:transparent;border:0;max-width:1120px;margin:auto;padding:8px 24px 0;font-size:12px}
+.dj-setup,#login.dj-setup{
+  --ink:#372537;--muted:#705c70;--accent:#a03168;--line:#e9dbe4;
+  box-sizing:border-box;width:100%;max-width:1120px;margin:0 auto;padding:0 32px 32px;
+  font:15px/1.65 "Pretendard","Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif;
+  color:var(--ink);letter-spacing:-.025em;word-break:keep-all;overflow-wrap:anywhere;
+}
+.dj-setup *{box-sizing:border-box;min-width:0}
+.dj-setup [hidden]{display:none!important}
+.dj-setup :is(p,h1,h2,ol){margin:0;color:inherit}
+.dj-setup :is(button,input,textarea),.dj-setup .dj-actions a,.dj-setup .actions a{
+  font:inherit;letter-spacing:inherit;line-height:1.4;color:var(--ink);box-shadow:none;
+  padding:11px 15px;background:#fff;border:1px solid var(--line);border-radius:14px;
+}
+.dj-setup :is(button,.dj-actions a,.actions a){
+  display:inline-flex;align-items:center;justify-content:center;gap:7px;cursor:pointer;min-height:44px;
+  font-size:14px;font-weight:700;text-decoration:none;transition:background .15s,color .15s;
+}
+.dj-setup :is(button,.dj-actions a,.actions a):not(:disabled):hover{background:#f9e9f1;border-color:#ce8aab;transform:none;filter:none;box-shadow:none}
+.dj-setup :is(button,a,input,summary):focus-visible{outline:3px solid #864694;outline-offset:3px}
+.dj-setup :is(button,a).primary{color:white;background:#aa366e;border-color:#aa366e}
+.dj-setup :is(button,a).primary:hover:not(:disabled){color:white;background:#8f2459;border-color:#8f2459}
+.dj-setup button:disabled{cursor:not-allowed;opacity:.56}
+.dj-setup a{color:inherit;text-decoration:none}
+.dj-setup :is(.dj-links,.dj-bottom) a:hover{text-decoration:underline;text-underline-offset:5px}
+.dj-bar,.dj-logo,.dj-links,.dj-row,.dj-transport,.dj-bottom,.dj-volume label{display:flex;align-items:center}
+.dj-bar,.dj-row{justify-content:space-between;gap:10px}
+.dj-bar{padding:20px 0;border-bottom:1px solid var(--line)}
+.dj-logo{gap:10px;color:var(--ink);font-size:21px;font-weight:850;letter-spacing:-.055em}
+.dj-links,.dj-bottom{gap:26px;flex-wrap:wrap;color:var(--muted);font-size:14px;font-weight:600}
+.dj-layout{display:grid;grid-template-columns:minmax(0,1.28fr) minmax(325px,1fr);gap:clamp(32px,6vw,84px);align-items:start;margin:clamp(34px,6vh,72px) 0}
+.dj-setup h1{font-size:clamp(30px,3vw,41px);font-weight:800;letter-spacing:-.065em;line-height:1.3;text-wrap:balance}
+.dj-setup .dj-intro{margin:10px 0 24px;color:var(--muted);font-size:16px}
+.dj-setup .dj-steps{display:grid;grid-template-columns:repeat(5,1fr);padding:0;list-style:none;position:relative;isolation:isolate}
+.dj-steps:before{content:"";position:absolute;z-index:-1;top:17px;left:10%;right:10%;height:2px;background:var(--line)}
+.dj-steps li{padding:0;margin:0}
+.dj-setup .dj-steps button,.dj-setup .dj-steps button:hover:not(:disabled){
+  display:flex;flex-direction:column;gap:7px;font-size:13px;width:100%;border:none;background:none;
+  border-radius:10px;padding:0 1px;color:var(--muted);white-space:nowrap;
+}
+.dj-steps b{display:grid;place-items:center;border-radius:50%;width:35px;height:35px;
+  font:700 15px system-ui;background:#fff;box-shadow:inset 0 0 0 1px #e5d5df}
+.dj-setup .dj-steps button[aria-pressed=true],.dj-setup .dj-steps button:hover{color:var(--accent)}
+.dj-steps button[aria-current] b{background:var(--accent);color:white;box-shadow:none}
+.dj-steps button.done b{background:#d7f4ea;color:#145e48;box-shadow:none}
+.dj-steps button:is(:hover,[aria-pressed=true]) b{outline:3px solid #edc1d7;outline-offset:2px}
+.dj-steps small{font-size:11px;font-weight:500;margin-top:-6px}
+.dj-instruction{
+  margin:12px 0 18px;padding:13px 21px 11px;border:1px solid var(--line);border-radius:20px;
+  background:#ffffffd9;box-shadow:0 6px 22px #78376306;
+}
+.dj-setup .dj-kicker{color:var(--accent);font-size:12px;font-weight:800;letter-spacing:.07em}
+.dj-setup .dj-speak{background:#fbeaf2;border:none;border-radius:24px;color:#90235b;font-size:13px;padding:9px 14px}
+.dj-setup .dj-speak[aria-pressed=true]{background:#8c2256;color:#fff}
+.dj-setup .dj-instruction h2{margin:5px 0;font-size:21px;line-height:1.45;font-weight:750;letter-spacing:-.045em}
+.dj-setup .dj-instruction p{font-size:15px;color:var(--muted);line-height:1.65}
+.dj-setup .dj-browse:has([hidden]+[hidden]){display:none}
+.dj-setup .dj-browse button{color:var(--accent);background:none;border:none;padding:6px 0;font-size:13px}
+.dj-setup .dj-browse [data-next]{margin-left:auto}
+.dj-setup .dj-browse svg{width:15px}
+.dj-setup :is(.dj-field,.connect-form label){display:block;font-size:14px;font-weight:700}
+.dj-setup .dj-field small,.dj-setup .connect-form small{margin-left:4px;color:var(--muted)}
+.dj-setup .dj-handle summary{cursor:pointer;font-size:14px;font-weight:650;padding:6px 0}
+.dj-setup .dj-handle[open] label{margin:6px 0 0;font-size:13px;color:var(--muted)}
+.dj-setup #connect-save-handle{margin-top:8px}
+.dj-setup .dj-mobile-link{display:none}
+.dj-setup .dj-speak[aria-pressed=true]:hover:not(:disabled){color:#fff;background:#78154a}
+.dj-setup input:not([type=range]),.dj-setup textarea{width:100%;margin:6px 0 0;font-size:16px;min-height:48px}
+.dj-setup input::placeholder{color:#826d80}
+.dj-actions,.dj-setup .actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
+.dj-actions:not(:has(>:not([hidden]))){display:none}
+.dj-setup .dj-actions>*{flex:auto;min-height:49px;padding-inline:13px}
+.dj-setup .dj-actions .primary{flex-grow:3;font-size:16px}
+.dj-setup :is(.dj-note,.small){font-size:13px;line-height:1.6;color:var(--muted);margin-top:9px}
+.dj-setup .dj-error:not(:empty),.dj-setup #invite-status:not(:empty){color:#99234a;margin:10px 0 6px;font-size:14px}
+.dj-bottom{border-top:1px solid var(--line);padding-top:22px;font-size:13px}
+.dj-bottom a:last-child{margin-left:auto}
+
+/* 원래의 라디오 마스코트가 앨범 커버입니다. 둥근 전파 무늬는 재생할 때만 움직입니다. */
+.dj-setup [data-player]{margin-top:6px;border-radius:30px;overflow:hidden;background:#fff;
+  box-shadow:0 20px 55px -20px #5d234837,0 0 0 1px #ebdce6}
+.dj-cover{position:relative;height:clamp(260px,25vw,336px);overflow:hidden;display:grid;place-items:center;
+  background:radial-gradient(ellipse at 50% 65%,#ffe9e7 4%,transparent 62%),linear-gradient(145deg,#e4d6ff,#ffd9e5 64%,#ffdfcb)}
+.dj-cover img{position:absolute;width:72%;height:92%;object-fit:contain;filter:drop-shadow(0 12px 11px #99385d1e)}
+.dj-cover span{position:absolute;color:#fff;font-size:27px;left:15%;top:20%}
+.dj-cover span:nth-last-child(2){left:81%;top:58%;font-size:40px}
+.dj-cover span:last-child{left:69%;top:10%;font-size:17px}
+.dj-orbit{position:absolute;width:80%;aspect-ratio:1;border:1px solid #fff9;border-radius:50%}
+.dj-orbit+.dj-orbit{width:96%;border-style:dashed;opacity:.8}
+@keyframes radiomate-pulse{50%{scale:1.09;opacity:.4}}
+@media(prefers-reduced-motion:no-preference){
+  .is-playing .dj-orbit{animation:radiomate-pulse 2.8s ease-in-out infinite}
+  .is-playing .dj-orbit+.dj-orbit{animation-delay:-1.4s}
+}
+.dj-mixer{padding:23px 26px 24px}
+.dj-setup .dj-mixer h2{font-size:23px;font-weight:800;line-height:1.5;letter-spacing:-.045em}
+.dj-mixer .dj-kicker{letter-spacing:.15em}
+.dj-transport{gap:6px;flex-shrink:0}
+.dj-setup .dj-transport button{padding:10px 12px;border-radius:26px;gap:5px}
+.dj-setup .dj-transport .dj-play{background:#402941;color:white;border-color:#402941}
+.dj-setup .dj-transport .dj-play:hover:not(:disabled){background:#653b61;border-color:#653b61}
+.dj-track{display:grid;grid-template-columns:auto 1fr auto;gap:12px;align-items:center;
+  margin:16px 0 10px;font:600 12px/1 system-ui;font-variant-numeric:tabular-nums;color:var(--muted)}
+.dj-setup [data-player] input[type=range]{appearance:auto;accent-color:#ab3a72;width:100%;padding:0;border:none;box-shadow:none;margin:0;cursor:pointer;height:26px}
+.dj-setup .dj-volume{color:var(--muted);font-size:13px}
+.dj-volume label{width:100px;gap:8px}
+.dj-volume svg{flex:none;width:18px}
+
+@media(max-width:900px){
+  .dj-setup,#login.dj-setup{padding:0 22px 24px}
+  .dj-mixer{padding:18px}
+  .dj-setup .dj-mixer h2{font-size:20px}
+  .dj-setup .dj-transport button{padding-inline:9px}
+  .dj-setup .dj-steps button{font-size:12px}
+}
+@media(max-width:780px){
+  .dj-setup,#login.dj-setup{max-width:560px;padding:0 18px 26px}
+  .dj-bar{padding:14px 0}
+  .dj-logo{font-size:18px;gap:7px}
+  .dj-logo svg{width:28px;height:28px}
+  .dj-links{font-size:12px;gap:10px}
+  .dj-links a:last-child{display:none}
+  .dj-layout{grid-template-columns:100%;gap:22px;margin:26px 0}
+  .dj-setup h1{font-size:28px}
+  .dj-setup .dj-intro{font-size:14px;margin:6px 0 19px}
+  .dj-instruction{padding:10px 16px 6px;margin:9px 0 14px}
+  .dj-setup .dj-instruction h2{font-size:19px}
+  .dj-setup .dj-instruction p{font-size:14px}
+  .dj-setup .dj-actions>*{font-size:14px;padding:10px}
+  .dj-setup .dj-actions .primary{font-size:15px}
+  .dj-setup [data-player]{margin:0;border-radius:21px}
+  .dj-setup [data-player]{position:relative}
+  .dj-cover{position:absolute;top:14px;left:14px;height:50px;width:50px;border-radius:13px}
+  .dj-cover img{width:100%;height:100%}
+  .dj-cover span{display:none}
+  .dj-mixer>.dj-row:first-child{padding-left:58px}
+  .dj-setup .dj-mixer h2{font-size:17px}
+  .dj-setup .dj-mobile-link{display:inline}
+  body:has(#login:not([hidden])) #app-install-status{display:none}
+  .dj-mixer{padding:14px 16px}
+  .dj-track{margin:6px 0}
+  .dj-bottom{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+  .dj-bottom a:last-child{margin:0}
+  body:has(#login:not([hidden])) .app-tools{padding-top:3px;font-size:11px}
+}
+@media(max-width:370px){
+  .dj-mixer>.dj-row:first-child{padding-left:0}
+  .dj-cover{display:none}
+  .dj-setup,#login.dj-setup{padding:0 12px 22px}
+  .dj-setup .dj-steps button,.dj-setup .dj-steps button:hover:not(:disabled){font-size:11px}
+  .dj-setup .dj-transport button{font-size:13px;padding-inline:7px}
+  .dj-setup .dj-mixer h2{font-size:17px}
+  .dj-setup .dj-volume{font-size:12px}
+  .dj-actions{gap:6px}
+}

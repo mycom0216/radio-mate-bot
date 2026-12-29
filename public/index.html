@@ -1,13 +1,36 @@
 <!doctype html>
-<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/radio-petal.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="라디오메이트"><link rel="stylesheet" href="/pwa.css"><script src="/pwa.mjs" type="module"></script><meta name="theme-color" content="#fff4fa"><title>Spoon Studio</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/workspace.css"><link rel="stylesheet" href="/studio.css"><link rel="stylesheet" href="/petal.css"><link rel="stylesheet" href="/bloom.css"><link rel="stylesheet" href="/sugar.css?v=20261118"><script src="/app.js" type="module"></script><link rel="stylesheet" href="/community.css?v=20261118"></head>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/radio-petal.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="라디오메이트"><link rel="stylesheet" href="/pwa.css"><script src="/pwa.mjs" type="module"></script><meta name="theme-color" content="#fff4fa"><link rel="icon" href="/radio-bloom-mini.webp"><title>라디오메이트 · Spoon Studio</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/workspace.css"><link rel="stylesheet" href="/studio.css"><link rel="stylesheet" href="/petal.css"><link rel="stylesheet" href="/bloom.css"><link rel="stylesheet" href="/sugar.css?v=20261118"><script src="/app.js" type="module"></script><link rel="stylesheet" href="/community.css?v=20261118"><link rel="stylesheet" href="/dj-guide.css"></head>
 <body>
 <div class="app-tools"><span id="app-connection" class="app-connection" role="status" hidden></span><span id="app-install-status"></span><button id="app-install" hidden>웹앱 설치</button><details><summary>모바일 앱처럼 사용하기</summary><p>아이폰: Safari 공유 메뉴 → 홈 화면에 추가 → 웹 앱으로 열기.<br>안드로이드: Chrome 메뉴 → 앱 설치 또는 홈 화면에 추가.<br>설치 후 DJ 연결이 다시 필요할 수 있어요.</p><p>YouTube는 다른 앱으로 이동하거나 브라우저를 종료하면 멈춥니다. 돌아와 재생 시작을 누르면 같은 현재곡의 저장 위치부터 이어집니다. 서버 PC와 HTTPS 연결도 계속 켜두세요.</p></details></div>
-<div id="login" class="landing welcome-home" hidden>
-  <div class="welcome-top"><div class="brand"><span class="brand-icon">s.</span> spoon<span class="muted">studio</span></div><span class="welcome-top-note">DJ와 청취자를 위한 방송 도우미</span></div>
-  <div class="landing-copy"><span class="welcome-label"><span aria-hidden="true">♡</span> 신청곡 · 게임 · 청취자 관리</span><h1>마음이 머무는<br><span>작은 라디오방</span></h1><p class="welcome-description">좋아하는 노래와 다정한 목소리가 모이는 곳.<br>신청곡부터 게임, 음성 편지까지 함께 준비해요.</p><form id="spoon-connect" method="get" action="/oauth/start"><input type="hidden" name="return_to" value="invite"><label class="field">스푼 @아이디 (선택)<input name="handle" placeholder="@spoon_id" maxlength="101" autocomplete="username" spellcheck="false"></label></form><div class="welcome-actions"><button id="connect-login" type="submit" form="spoon-connect" class="primary" aria-describedby="login-note">내 방송에 봇 연결하기</button><button id="demo-login" class="secondary">테스트 화면 열기</button></div><p id="login-note" class="small muted"></p><p class="small">① 버튼을 눌러 스푼 계정으로 동의 → ② 방송 켜기 → ③ 봇이 10초 안에 자동으로 들어와요. 끝!</p><p><a href="/guide.pdf" target="_blank" rel="noopener">📘 봇 사용 가이드 (PDF) ↗</a></p><p><a href="/mobile">PC 계정을 휴대폰으로 연결하기 ↗</a></p><p><a href="/call">다른 기기에서 호출 코드 입력 ↗</a></p><p><a href="/invite">다른 DJ 방송에 봇 호출하기 ↗</a></p><div class="welcome-promise"><span aria-hidden="true">✧</span> 기능을 미리 확인하고 방송에 연결하세요.</div></div>
-  <div class="welcome-stage" aria-label="라디오 캐릭터와 함께 보는 기능 소개"><span class="welcome-stage-label">SPOON STUDIO</span><div class="welcome-cloud cloud-one" aria-hidden="true"></div><div class="welcome-cloud cloud-two" aria-hidden="true"></div><div class="welcome-mascot"></div><div class="welcome-orbit orbit-song" aria-hidden="true"></div><div class="welcome-orbit orbit-star" aria-hidden="true"></div><div class="welcome-orbit orbit-voice" aria-hidden="true"></div><div class="welcome-note note-song"><span class="welcome-note-icon" data-welcome-icon="songs" aria-hidden="true"></span><div><small>신청곡 관리</small><strong>듣고 싶은 곡을 모아봐요</strong></div></div><div class="welcome-note note-heart"><span class="welcome-note-icon" data-welcome-icon="fans" aria-hidden="true"></span><div><small>퀴즈 결과 예시</small><strong>정답이에요! +50 EXP</strong></div></div></div>
-  <div class="welcome-features"><article><span class="welcome-feature-icon" data-welcome-icon="songs" aria-hidden="true"></span><div><h2>신청곡 관리</h2><p>YouTube 신청곡을 순서대로 재생해요.</p></div></article><article><span class="welcome-feature-icon" data-welcome-icon="games" aria-hidden="true"></span><div><h2>청취자 게임</h2><p>퀴즈·낚시·룰렛을 함께 즐겨요.</p></div></article><article><span class="welcome-feature-icon" data-welcome-icon="voice" aria-hidden="true"></span><div><h2>음성메시지</h2><p>청취자가 보낸 음성메시지를 확인해요.</p></div></article></div>
-  <a class="listener-entry" href="/listener/">청취자라면? 음성으로 채팅 입력하기 ↗</a><div class="welcome-footer"><span>Spoon Studio</span><span>신청곡 · 게임 · 청취자 관리</span></div>
+<div id="login" class="dj-setup" hidden>
+  <div class="dj-bar">
+  <a href="/" class="dj-logo"><svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true"><rect width="34" height="34" rx="11" fill="#b13f76"/><path d="M7 15v5m5-10v14m5-18v22m5-16v10m5-8v6" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round"/></svg>라디오메이트</a>
+  <div class="dj-links"><a href="/guide.pdf" target="_blank" rel="noopener">사용 가이드 ↗</a><a href="/call">호출 코드 입력</a></div>
+</div>
+  <div class="dj-layout">
+    <section class="dj-start" aria-label="스푼 DJ 시작하기">
+      <h1>내 방송에 봇 연결하기</h1>
+      <p class="dj-intro">신청곡부터 입장 인사까지, 스푼 계정 하나로 시작하세요.</p>
+      <div data-guide></div>
+      <form id="spoon-connect" method="get" action="/oauth/start">
+        <input type="hidden" name="return_to" value="invite">
+        <details class="dj-handle"><summary>스푼 @아이디 추가 (선택)</summary>
+        <label class="dj-field"><span>표시할 아이디</span>
+          <input name="handle" placeholder="@spoon_id" maxlength="101" autocomplete="username" spellcheck="false" autocapitalize="off">
+        </label></details>
+        <div class="dj-actions">
+          <button id="connect-login" type="submit" class="primary" aria-describedby="login-note">스푼 계정으로 연결하기</button>
+          <button id="demo-login" type="button" hidden>테스트 화면 열기</button>
+        </div>
+      </form>
+      <p id="login-note" class="dj-note" role="status"></p>
+    </section>
+    <section data-player aria-label="AI 음악 미리 듣기"></section>
+  </div>
+  <div class="dj-bottom">
+    <a class="dj-mobile-link" href="/call">호출 코드 입력</a><a href="/start#invite-other">다른 DJ 초대하기</a><a href="/mobile">PC 계정을 휴대폰에 연결</a>
+    <a href="/listener/">청취자 음성 채팅 ↗</a><a href="/privacy" target="_blank" rel="noopener">개인정보 안내 ↗</a>
+  </div>
 </div>
 <div id="shell" hidden>
   <aside><a class="brand" href="/"><span class="brand-icon">s.</span> spoon<span class="muted">studio</span></a><span class="eyebrow nav-label">MY BROADCAST</span><nav id="nav">
@@ -32,5 +55,5 @@
 
   <footer>한국 시간 기준 · 매일 00:00 일일 한도 초기화 · 매월 1일 PT·복권·킵 초기화 · EXP·도감 유지</footer></main>
 </div><div id="toast" role="status" aria-live="polite" hidden></div>
-<script src="/minimi.js" defer></script><p style="text-align:center;font-size:12px"><a href="/privacy" target="_blank" rel="noopener">개인정보 · 보관 기간 안내</a></p></body></html>
+<script src="/minimi.js" defer></script><p class="shell-privacy" style="text-align:center;font-size:12px"><a href="/privacy" target="_blank" rel="noopener">개인정보 · 보관 기간 안내</a></p></body></html>
 

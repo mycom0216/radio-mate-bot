@@ -16,6 +16,7 @@ REQUIRED = {
     "weather-dongs.json", "travel-airports.json", "deploy/Caddyfile",
     "deploy/compose.https.yaml", "deploy/oracle-free-setup.sh",
     "deploy/verify-cloud.mjs", "server.mjs", "server-lock.mjs",
+    "public/dj-guide.mjs", "public/dj-guide.css", "public/midnight-signal.mp3",
     "public/invite.html", "public/guide.pdf", "public/commands.pdf",
     "extensions/listener-voice/manifest.json", "extensions/profile-bridge/manifest.json",
     "extensions/donation-capture/manifest.json",

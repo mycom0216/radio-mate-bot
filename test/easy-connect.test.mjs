@@ -1,12 +1,14 @@
-// 봇 연결을 쉽게: 4단계 표시, 매니저 지정 안내, 추가 권한, 봇 자동 팔로우 결과 처리를 검사합니다.
+// 봇 연결을 쉽게: 5단계 표시, 매니저 지정 안내, 추가 권한, 봇 자동 팔로우 결과 처리를 검사합니다.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { stepStates, managerTip } from '../public/connect-ui.mjs';
 import { oauthScope, BASE_SCOPES, hasScope, followResult, followDone } from '../bot-follow.mjs';
 import { connectionView } from '../connection-state.mjs';
 
-test('연결되면 4단계(매니저 지정)가 현재 단계가 되고, 입장 이벤트를 받으면 완료됩니다', () => {
-  assert.deepEqual(stepStates({ signedIn: true, phase: 'connected' }), { consent: 'done', live: 'done', connected: 'done', manager: 'current' });
+test('연결 후 첫 명령어 응답을 확인하면 매니저 지정이 선택 단계로 표시됩니다', () => {
+  const live={signedIn:true,phase:'connected'};
+  assert.deepEqual(stepStates(live), { consent: 'done', live: 'done', connected: 'done', command:'current', manager: '' });
+  assert.deepEqual(stepStates({...live,commandChecked:true}),{consent:'done',live:'done',connected:'done',command:'done',manager:'current'});
   assert.equal(stepStates({ signedIn: true, phase: 'connected', managerReady: true }).manager, 'done');
   assert.equal(stepStates({ signedIn: false }).manager, '');
   assert.equal(managerTip({ phase: 'waiting' }), '');

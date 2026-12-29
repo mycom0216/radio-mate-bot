@@ -1,46 +1,58 @@
 <!doctype html>
-<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#fff4fa"><meta name="referrer" content="no-referrer"><meta name="robots" content="noindex,nofollow"><title>내 방송에 봇 연결 · 라디오메이트</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/petal.css"><link rel="stylesheet" href="/invite.css"><script type="module" src="/invite.mjs"></script></head>
-<body class="invite-page"><main class="invite-main"><section class="card">
-<p class="eyebrow">RADIOMATE</p><h1 id="invite-title">내 방송에 봇 연결</h1>
-<p id="invite-help">스푼 계정으로 한 번만 동의하면, 그다음부터는 방송을 켜기만 해도 봇이 자동으로 붙어요. 방송 중에도 연결할 수 있어요.</p>
-
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#fff4fa"><meta name="referrer" content="no-referrer"><meta name="robots" content="noindex,nofollow"><link rel="icon" href="/radio-bloom-mini.webp"><title>내 방송에 봇 연결 · 라디오메이트</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/invite.css"><link rel="stylesheet" href="/dj-guide.css"><script type="module" src="/invite.mjs"></script></head>
+<body class="invite-page"><main class="dj-setup">
+<div class="dj-bar">
+  <a href="/" class="dj-logo"><svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true"><rect width="34" height="34" rx="11" fill="#b13f76"/><path d="M7 15v5m5-10v14m5-18v22m5-16v10m5-8v6" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round"/></svg>라디오메이트</a>
+  <div class="dj-links"><a href="/guide.pdf" target="_blank" rel="noopener">사용 가이드 ↗</a><a href="/call">호출 코드 입력</a></div>
+</div>
+<div class="dj-layout">
+<section class="dj-start">
+<h1 id="invite-title">내 방송에 봇 연결하기</h1>
+<p id="invite-help" class="dj-intro">방송 중에도 스푼 계정 하나로 연결할 수 있어요.</p>
 <div id="inapp-warning" class="connect-warning" hidden><strong>앱 안 브라우저에서는 스푼 로그인이 막힐 수 있어요.</strong><p id="inapp-help">카카오톡·인스타그램 같은 앱 안에서 열렸어요. 아래 버튼으로 Chrome·Safari에서 열어 주세요.</p><div class="actions"><a id="inapp-open" class="primary" href="#">Chrome·Safari로 열기</a><button id="inapp-copy" type="button">주소 복사</button></div></div>
 
-<ol class="connect-steps" aria-label="연결 순서"><li data-step="consent"><span>1</span>스푼 계정 동의</li><li data-step="live"><span>2</span>방송 켜기</li><li data-step="connected"><span>3</span>봇 자동 연결</li><li data-step="manager"><span>4</span>매니저 지정 (선택)</li></ol>
+<div data-guide></div>
 
 <div id="connect-card" class="connect-card" data-phase="starting">
  <p id="invite-account" class="connect-state" role="status" aria-live="polite">연결 상태를 확인하고 있어요.</p>
  <p id="connect-hint" class="connect-hint" hidden></p>
  <p id="connect-meta" class="small"></p>
  <p id="manager-tip" class="connect-hint" hidden></p>
- <p class="small"><a href="/guide.pdf" target="_blank" rel="noopener">📘 봇 사용 가이드 (PDF) 열기</a></p>
+ <div id="first-command" hidden>
+  <div class="dj-actions"><button type="button" id="command-copy">!도움말 복사</button>
+  <button type="button" class="primary" id="command-confirm">답변을 받았어요</button></div>
+  <input id="command-value" readonly hidden aria-label="직접 복사할 명령어">
+  <p class="small" id="command-status" role="status"></p>
+ </div>
 </div>
 
-<form id="connect-form" class="connect-form">
- <label for="connect-handle" id="connect-handle-label">방송하는 스푼 @아이디</label>
+<div class="dj-actions"><button id="invite-summon" class="primary" hidden>지금 바로 다시 확인</button><a href="/" id="invite-dashboard" hidden>방송 관리 화면</a></div>
+<form id="connect-form" class="connect-form" hidden>
+ <details class="dj-handle" id="handle-details"><summary id="connect-handle-label">스푼 @아이디 추가 (선택)</summary>
+ <label for="connect-handle">표시할 아이디</label>
  <input id="connect-handle" name="handle" maxlength="101" placeholder="@spoon_id" autocomplete="username" spellcheck="false" autocapitalize="off">
- <p class="small" id="connect-handle-help">적어 두면 어떤 계정이 연결됐는지 바로 보여요. 스푼 로그인도 꼭 이 계정으로 해 주세요.</p>
- <ol class="consent-checklist" id="consent-checklist" aria-label="스푼 로그인 창에서 할 일">
-  <li>스푼 로그인 창이 열리면 <strong id="consent-account">방송하는 내 계정</strong>으로 로그인해요. (봇 계정·다른 계정 ✕)</li>
-  <li>스푼 앱에 가입할 때 쓴 것과 <strong>같은 로그인 방법</strong>을 골라요.</li>
-  <li>권한 화면에서 <strong>동의</strong>를 누르면 이 화면으로 돌아와요.</li>
- </ol>
- <div class="actions"><button id="invite-authorize" class="primary" type="submit">스푼 계정으로 연결하기</button><button id="connect-save-handle" type="button" hidden>아이디만 저장</button></div>
+ <button id="connect-save-handle" type="button" hidden>아이디만 저장</button>
+ </details>
+ <p class="small" id="connect-handle-help">스푼 가입 때와 같은 방법으로 <strong id="consent-account">방송하는 내 계정</strong>에 로그인하세요.</p>
+ <div class="dj-actions"><button id="invite-authorize" class="primary" type="submit">스푼 계정으로 연결하기</button></div>
 </form>
 
-<div class="actions"><button id="invite-summon" class="primary" hidden>지금 바로 다시 확인</button><a href="/" id="invite-dashboard">방송 관리 화면</a></div>
 <p id="invite-status" role="status" aria-live="polite"></p>
 
 <section id="device-code-panel" hidden><h2>다른 기기에서 호출 코드 입력</h2><p>다른 기기의 Chrome·Safari·Edge에서 이 페이지를 직접 열고, DJ에게 받은 10자리 코드를 입력하세요.</p><form id="device-code-form"><label for="device-code">호출 코드</label><input id="device-code" name="code" required minlength="10" maxlength="14" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="예: ABCDE-FGHJK"><button type="submit" class="primary">이 코드의 방송 확인</button></form><p class="small">코드는 10분 동안 유효합니다. 최초 DJ 동의가 끝난 방송에만 사용할 수 있습니다.</p></section>
 
+</section>
+<section data-player aria-label="AI 음악 미리 듣기"></section>
+</div>
+<section class="dj-extras" aria-label="다른 기기와 초대">
 <details id="more-tools" class="connect-more"><summary>다른 기기에서 호출 · 링크 공유</summary>
  <p class="small">한 번 동의한 방송은 아래 전용 링크나 코드로 로그인 없이 다시 호출할 수 있어요. 링크를 받은 사람은 이 방송의 봇 연결만 다시 시도할 수 있어요.</p>
- <div class="actions"><a href="/mobile">PC 계정으로 모바일 연결</a><button id="invite-device-code" hidden>다른 기기용 호출 코드 표시</button><button id="invite-copy" hidden>로그인 없는 전용 호출 링크 복사</button><button id="invite-copy-guide">이 화면 주소 복사</button><button id="invite-share">다른 기기로 공유</button><button id="invite-refresh">연결 상태 새로고침</button></div>
+ <div class="actions"><a href="/call">호출 코드 입력</a><a href="/mobile">PC 계정으로 모바일 연결</a><button id="invite-device-code" hidden>다른 기기용 호출 코드 표시</button><button id="invite-copy" hidden>로그인 없는 전용 호출 링크 복사</button><button id="invite-copy-guide">이 화면 주소 복사</button><button id="invite-share">다른 기기로 공유</button><button id="invite-refresh">연결 상태 새로고침</button></div>
  <input id="invite-link" aria-label="복사할 호출 주소" readonly hidden>
 </details>
 
 <details id="invite-other" class="connect-more"><summary>다른 DJ 초대하기 (맞춤 링크·안내문)</summary>
- <p class="small">초대할 DJ의 스푼 @아이디를 적으면, 연결 화면에 그 아이디가 미리 채워지고 "이 계정으로 로그인하세요" 안내가 나오는 링크를 만들어요. 카카오톡에서 눌러도 Chrome·Safari로 넘어가도록 되어 있어요.</p>
+ <p class="small">초대할 DJ의 스푼 @아이디를 적으면, 연결 화면에 그 아이디가 미리 채워지고 "이 계정으로 로그인하세요" 안내가 나오는 링크를 만들어요. 앱 안에서 로그인이 막히면 Chrome이나 Safari에서 열어 주세요.</p>
  <form id="invite-other-form"><label for="invite-other-handle">초대할 DJ의 스푼 @아이디 (선택)</label><input id="invite-other-handle" maxlength="101" placeholder="@spoon_id" spellcheck="false" autocapitalize="off" autocomplete="off">
  <div class="actions"><button class="primary" type="submit">초대 안내문 복사</button><button id="invite-other-share" type="button">공유하기</button></div></form>
  <p id="invite-other-status" class="small" role="status" aria-live="polite"></p>
@@ -49,7 +61,7 @@
 
 <details class="connect-more"><summary>연결이 안 될 때</summary><ul class="connect-tips">
  <li><strong>방송 계정으로 동의했나요?</strong> 스푼 로그인 창에서 방송하는 본인 계정으로 로그인해야 해요. 봇 계정이나 다른 사람 계정으로 동의하면 그 방송에 붙지 않아요.</li>
- <li><strong>방송이 켜져 있나요?</strong> 봇은 방송이 시작된 뒤 10초 안에 자동으로 붙어요.</li>
+ <li><strong>방송이 켜져 있나요?</strong> 방송이 켜지면 봇이 연결을 시도해요. 상태가 바뀌지 않으면 다시 확인을 눌러 주세요.</li>
  <li><strong>앱 안에서 열었나요?</strong> 스푼·카카오톡 앱 안에서는 로그인 창이 열리지 않을 수 있어요. 주소를 복사해 Chrome·Safari에서 여세요.</li>
  <li>개발자 앱을 등록한 봇 계정 본인의 방송은 연결 대상이 아니에요.</li>
 </ul></details>

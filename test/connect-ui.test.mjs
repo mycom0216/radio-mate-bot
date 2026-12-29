@@ -41,7 +41,7 @@ test('personal invite links prefill the DJ handle and the message names the acco
 });
 test('steps follow the connection phase',()=>{
   assert.equal(stepStates({signedIn:false}).consent,'current');
-  assert.deepEqual(stepStates({signedIn:true,phase:'waiting'}),{consent:'done',live:'current',connected:'',manager:''});
+  assert.deepEqual(stepStates({signedIn:true,phase:'waiting'}),{consent:'done',live:'current',connected:'',command:'',manager:''});
   assert.equal(stepStates({signedIn:true,phase:'connected'}).connected,'done');
   assert.equal(stepStates({signedIn:true,phase:'reconsent'}).consent,'current');
   assert.equal(waitingMeta({phase:'waiting',waitingSeconds:75}),'방송을 기다린 시간: 1분 15초 · 3초마다 자동으로 확인해요.');

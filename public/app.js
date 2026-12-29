@@ -628,12 +628,50 @@ await api('/api/backup',{});await reload();toast('백업했습니다.');}
 // 상단 고정 버튼들: 데모 시작, 새로 고침, 로그아웃.
 // 'onclick = 함수' 는 요소 하나에 클릭 처리기를 직접 지정하는 방식입니다(addEventListener 와 달리 하나만 지정 가능). run() 은 busy 표시·오류 알림을 대신 처리하는 공용 실행기입니다.
 // 데모 시작은 /api/demo 를 부른 뒤 init() 으로 화면을 다시 시작하고, 새로 고침은 저장 안 한 변경을 확인(mayLeave)한 뒤 reload 합니다.
-$('#demo-login').onclick=()=>void run(async()=>{await api('/api/demo',{});await init();});
+$('#demo-login').onclick=()=>void run(async()=>{welcomeGuide?.stop();await api('/api/demo',{});await init();});
 $('#refresh').onclick=()=>{if(mayLeave())void run(reload);};
 // 로그아웃: 변경 확인 -> 낭독·재생 정지 -> 저장해 둔 재생 위치 삭제 -> 서버 로그아웃 -> location.reload()(페이지 전체를 새로 읽어 메모리의 상태를 비움). `a&&b` 는 a 가 true 일 때만 b 를 실행하는 단축 표기입니다.
 $('#logout').onclick=()=>mayLeave()&&void run(async()=>{donationVoice.stop();playback.stop();checkpoint.clear();await api('/api/logout',{});location.reload();});
-// ★ 시작 함수: /api/session 으로 로그인 여부를 확인해 로그인/대시보드 껍데기를 보여 주고, 로그인돼 있으면 방 정보를 읽어 render()합니다. 파일 아래쪽 `void run(init)` 이 호출합니다. (한 줄 길이 코드)
-async function init(){session=await api('/api/session');$('#login').hidden=session.loggedIn;$('#shell').hidden=!session.loggedIn;$('#demo-login').hidden=!session.demo;$('#connect-login').disabled=!session.configured;$('#demo-login').classList.toggle('primary',!session.configured);$('#demo-login').classList.toggle('secondary',session.configured);$('#connect-login').classList.toggle('primary',session.configured);$('#connect-login').classList.toggle('secondary',!session.configured);$('#login').classList.toggle('demo-first',!session.configured);$('#login-note').textContent=session.publicDemo?'테스트는 방문자별 독립 공간에서 진행돼요. 1시간 후 또는 서버 재시작 시 초기화됩니다. 실제 방송에는 연결되지 않아요.':session.configured?'방송 중에도 DJ 본인 계정으로 동의하면 봇 연결을 시도합니다. 다른 DJ는 호출 안내 링크를 이용하세요.':'방송 연결 설정이 아직 완료되지 않았습니다. 테스트 화면은 바로 사용할 수 있어요.';if(session.loggedIn){await reload();void autoStartDonationVoice();}}
+// 최초 연결에는 기존 스푼 OAuth를 그대로 사용합니다. 앱 내 브라우저이면
+// 로그인 전에 먼저 /start의 외부 브라우저 안내를 거칩니다.
+import {mountGuide} from './dj-guide.mjs';
+import {connectStartUrl,inAppBrowser,inviteLink} from './connect-ui.mjs';
+let welcomeGuide;
+$('#spoon-connect').onsubmit=event=>{
+  event.preventDefault();
+  if(!session?.configured)return;
+  const handle=event.currentTarget.elements.handle;
+  try{
+    const target=connectStartUrl(handle.value);
+    welcomeGuide?.stop();
+    location.assign(inAppBrowser(navigator.userAgent)?inviteLink(location.origin,handle.value):target);
+  }catch(error){
+    $('#login-note').textContent=error.message;
+    handle.closest('details').open=true;
+    handle.focus();
+  }
+};
+async function init(){
+  session=await api('/api/session');
+  $('#login').hidden=session.loggedIn;
+  $('#shell').hidden=!session.loggedIn;
+  if(session.loggedIn){
+    welcomeGuide?.stop();
+    await reload();
+    void autoStartDonationVoice();
+    return;
+  }
+  welcomeGuide??=mountGuide($('#login'));
+  welcomeGuide.update({signedIn:false,phase:session.configured?'signed-out':'unconfigured'});
+  $('#demo-login').hidden=!session.demo;
+  $('#connect-login').disabled=!session.configured;
+  $('#spoon-connect').elements.handle.disabled=!session.configured;
+  $('#demo-login').classList.toggle('primary',!session.configured);
+  $('#connect-login').classList.toggle('primary',session.configured);
+  $('#login-note').textContent=session.publicDemo?'테스트는 실제 방송과 분리되며 1시간 후 또는 서버 재시작 시 초기화돼요.':
+    session.configured?'스푼 가입 때와 같은 방법으로 로그인하세요. 별도 가입은 필요 없어요.':
+    session.demo?'테스트 화면에서 실제 방송에 보내지 않고 연습할 수 있어요.':'스푼 계정 연결은 서버 설정 후 사용할 수 있어요.';
+}
 
 
 // 페이지 이름 -> 제목 아래 설명 문구(titles 와 같은 키).
