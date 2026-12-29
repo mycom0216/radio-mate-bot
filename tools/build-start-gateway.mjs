@@ -1,0 +1,34 @@
+// 고정 주소에 필요한 공개 파일만 묶는다. 쿠키, DB, 사용자 파일, 환경 설정은 빌드 입력이 아니다.
+import {createHash} from 'node:crypto';
+import {readFileSync,writeFileSync} from 'node:fs';
+import {pathToFileURL} from 'node:url';
+import {parseRange} from '../http-utils.mjs';
+
+const types={
+  html:'text/html; charset=utf-8',mjs:'text/javascript; charset=utf-8',
+  css:'text/css; charset=utf-8',webp:'image/webp',mp3:'audio/mpeg'
+};
+const assets=[
+  'invite.html','style.css','invite.css','dj-guide.css','invite.mjs','dj-guide.mjs',
+  'connect-ui.mjs','invite-tools.mjs','request-json.mjs','radio-bloom-mini.webp','midnight-signal.mp3'
+];
+
+export function buildGateway(){
+  const source=readFileSync(new URL('../deploy/gateway-worker.mjs',import.meta.url),'utf8');
+  const slot='/* RADIOMATE_START_BUNDLE */null';
+  if(source.split(slot).length!==2)throw Error('Missing or duplicate gateway asset slot');
+  const files=assets.map(name=>{
+    const bytes=readFileSync(new URL('../public/'+name,import.meta.url));
+    const etag='"'+createHash('sha256').update(bytes).digest('hex')+'"';
+    const type=types[name.split('.').pop()];
+    if(!type||!bytes.length)throw Error('Empty or unknown public asset: '+name);
+    return [name==='invite.html'?'/start':'/'+name,[type,bytes.toString('base64'),etag]];
+  });
+  // HTTP 범위 요청은 원본 서버와 같은 순수 함수로 처리한다.
+  return source.replace(slot,()=>`{files:new Map(${JSON.stringify(files)}),parseRange:${parseRange.toString()}}`);
+}
+
+if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
+  if(!process.argv[2])throw Error('Provide the destination worker/index.js');
+  writeFileSync(process.argv[2],buildGateway());
+}

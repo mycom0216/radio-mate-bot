@@ -24,12 +24,63 @@ export function railwayOrigin(value) {
   return typeof value==='string' && /^https:\/\/[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.up\.railway\.app$/.test(value)
     ? value : null;
 }
-export async function gateway(request,env,fetcher=fetch,now=Date.now){
+// tools/build-start-gateway.mjs가 배포 때 공개 파일만 묶는다. 원본 그대로 실행하면 기존 중계 동작을 유지한다.
+const startBundle=/* RADIOMATE_START_BUNDLE */null;
+const startPages=new Set(['/start','/start/','/invite','/invite/','/call','/call/']);
+function startResponse(request,path){
+ if(!startBundle||!['GET','HEAD'].includes(request.method))return null;
+ const entry=startBundle.files.get(startPages.has(path)?'/start':path);
+ if(!entry)return null;
+ const [type,base64,etag]=entry;
+ const media=type==='audio/mpeg';
+ const headers=new Headers({
+  'Content-Type':type,'X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer',
+  'X-Frame-Options':'DENY','X-RadioMate-Source':'edge',
+  'Cache-Control':startPages.has(path)?'no-store':'public, max-age=0, must-revalidate',
+  'Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+ });
+ if(!startPages.has(path)){
+  headers.set('ETag',etag);
+  if(request.headers.get('if-none-match')===etag)return new Response(null,{status:304,headers});
+ }
+ // 브라우저가 요청한 구간만 디코딩한다. Safari의 탐색 요청도 서버를 깨우지 않는다.
+ const size=base64.length/4*3-(base64.endsWith('==')?2:base64.endsWith('=')?1:0);
+ let start=0,end=size-1,status=200;
+ if(media){
+  headers.set('Accept-Ranges','bytes');
+  const validator=request.headers.get('if-range');
+  const range=(!validator||validator===etag)&&startBundle.parseRange(request.headers.get('range'),size);
+  if(range?.invalid){
+   headers.set('Content-Range',`bytes */${size}`);
+   return new Response(null,{status:416,headers});
+  }
+  if(range){
+   ({start,end}=range);status=206;
+   headers.set('Content-Range',`bytes ${start}-${end}/${size}`);
+  }
+ }
+ headers.set('Content-Length',String(end-start+1));
+ if(request.method==='HEAD')return new Response(null,{status,headers});
+ const encoded=base64.slice(Math.floor(start/3)*4,Math.ceil((end+1)/3)*4);
+ const raw=atob(encoded),bytes=new Uint8Array(end-start+1);
+ for(let i=0;i<bytes.length;i++)bytes[i]=raw[i+start%3].charCodeAt(0);
+ return new Response(bytes,{status,headers});
+}
+
+// 사용자 요청이 도착했을 때만 재시도한다. OAuth 콜백과 일회용 링크는 GET이어도 반복하면 안 된다.
+const retryReads=new Set(['/','/api/session','/api/connect-status']);
+const wakeErrors=new Set([502,503,504]);
+const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+export async function gateway(request,env,fetcher=fetch,now=Date.now,wait=delay){
  const url=new URL(request.url);
  const pinned=env.RAILWAY_ORIGIN!==undefined;
  const cloud=railwayOrigin(env.RAILWAY_ORIGIN);
  if(pinned && (!cloud||!/^[a-f0-9]{64}$/.test(env.RADIOMATE_PROXY_KEY||'')))return json({error:'배포 설정을 확인해 주세요.'},503);
  if(pinned && url.pathname==='/__radiomate/route')return json({error:'cloud route is locked'},409);
+ if(pinned){
+  const asset=startResponse(request,url.pathname);
+  if(asset)return asset;
+ }
  // ── 관리용 경로(route/weather): 서명된 POST 만 허용 ──
  if(['/__radiomate/route','/__radiomate/weather'].includes(url.pathname)){
   if(request.method!=='POST')return json({error:'method'},405);if(!env.ROUTER_KEY||!env.DB)return json({error:'not configured'},503);
@@ -83,10 +134,32 @@ export async function gateway(request,env,fetcher=fetch,now=Date.now){
  for(const name of [...headers.keys()])if(name.toLowerCase().startsWith('oai-'))headers.delete(name);
  // 요청 전달: GET/HEAD 는 본문 없음, 그 외는 본문을 스트림으로 그대로 전달(duplex:'half' 는 스트림 본문을 보낼 때 필요한 설정). redirect:'manual' 은 리다이렉트를 따라가지 않고 그대로 응답에 전달.
  // 응답은 상태·본문을 그대로 돌려주되 Cache-Control 만 no-store 로 덮어씁니다. 연결 실패 시 503 안내.
- try{
-  const upstream=await fetcher(new Request(target,{method:request.method,headers,body:['GET','HEAD'].includes(request.method)?undefined:request.body,redirect:'manual',...(request.body?{duplex:'half'}:{})}));
-  const output=new Headers(upstream.headers);output.set('Cache-Control','no-store');return new Response(upstream.body,{status:upstream.status,statusText:upstream.statusText,headers:output});
- }catch{return json({error:'방송 도우미 연결을 복구하고 있습니다. 잠시 후 다시 열어주세요.'},503);}
+ const safe=pinned&&request.method==='GET'&&retryReads.has(url.pathname)&&!url.search;
+ const steps=safe?[400,1300,3000]:[];
+ const deadline=now()+11500;
+ for(let i=0;;i++){
+  const pause=steps[i];
+  let upstream;
+  try{
+   upstream=await fetcher(new Request(target,{method:request.method,headers,body:['GET','HEAD'].includes(request.method)?undefined:request.body,redirect:'manual',...(request.body?{duplex:'half'}:{})}));
+  }catch{
+   if(pause===undefined||request.signal?.aborted||now()+pause>=deadline)break;
+  }
+  if(upstream){
+   const again=wakeErrors.has(upstream.status)&&pause!==undefined&&now()+pause<deadline&&
+     !request.signal?.aborted&&!upstream.headers.has('retry-after')&&!upstream.headers.has('set-cookie');
+   if(!again){
+    const output=new Headers(upstream.headers);
+    output.set('Cache-Control','no-store');
+    if(i)output.set('X-RadioMate-Retries',String(i));
+    return new Response(upstream.body,{status:upstream.status,statusText:upstream.statusText,headers:output});
+   }
+   if(upstream.body)void upstream.body.cancel().catch(()=>{});
+  }
+  await wait(pause);
+  if(request.signal?.aborted||now()>=deadline)break;
+ }
+ return json({error:'방송 도우미 연결을 복구하고 있습니다. 잠시 후 다시 열어주세요.'},503);
 }
 // 워커 진입점: 플랫폼이 요청마다 fetch(request, env)를 호출합니다.
 export default {fetch:(request,env)=>gateway(request,env)};

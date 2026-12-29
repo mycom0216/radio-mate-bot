@@ -56,3 +56,18 @@ PC를 중지한 상태로 기존 주소에서 `/ready`, `/start`, `/api/session`
 3. 방송 시작 후 연결 상태와 응답을 확인한다. 음악과 음성 안내는 재생 버튼을 누른 기기에서 나온다.
 
 저장된 토큰을 읽을 수 있어도 스푼에서 해당 토큰을 거절할 수 있다. [스푼 토큰 문서](https://developers.spooncast.net/docs/api-reference/tokens)에 따라 갱신 시 `invalid_grant`가 오면 자동 재시도를 멈추고 재동의를 안내한다. 운영자는 DJ에게 비밀번호나 토큰을 요청하지 않는다.
+
+## 6. 무료 운영 중 절전과 장애 대응
+
+[Railway Free](https://docs.railway.com/pricing/free-plan)는 외부 통신이 5~10분 없으면 절전 상태로 들어간다. 요청이 오면 다시 시작하지만, 월 사용량을 다 쓰면 다음 주기까지 중단될 수 있다. 방송 대기와 진행 중에는 유효한 스푼 인증으로 이벤트를 조회한다. [재시작 설정](https://docs.railway.com/deployments/restart-policy)은 실패 시 최대 10회다. [영구 볼륨이 있는 서비스](https://docs.railway.com/deployments/healthchecks)는 재배포 중 일시 중단될 수 있다.
+
+고정 주소의 Worker는 공개 시작 화면과 음성 안내, 음악을 직접 제공한다. 실제 연결 상태는 브라우저가 `/api/session`으로 조회한다. Worker는 원본 연결 실패나 HTTP 502·503·504가 발생하면 쿼리 없는 GET `/`, `/api/session`, `/api/connect-status`만 최대 세 번 더 시도한다. 인증 코드 교환, 방송 명령, 쓰기 요청은 반복하지 않는다. 서버가 정상적으로 돌아오기 전에는 로그인과 봇 응답을 이용할 수 없다.
+
+시작 화면이나 게이트웨이가 바뀌면 아래 명령으로 공개 파일을 포함한 Worker를 다시 만든 뒤 기존 Sites 프로젝트에 게시한다. 기존 비밀 변수와 D1 연결은 유지한다.
+
+```sh
+node --test test/gateway.test.mjs test/start-gateway.test.mjs
+node tools/build-start-gateway.mjs /path/to/site/worker/index.js
+```
+
+게시 후 `/start` 응답의 `X-RadioMate-Source: edge`는 공개 화면 전달만 확인한다. 실제 DB와 설정은 `/ready`, 계정 연결은 DJ가 직접 로그인한 후 확인한다. 공개 화면만 열리는 상태를 봇 정상 작동으로 판단하지 않는다.

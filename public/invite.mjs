@@ -151,7 +151,14 @@ async function initialize(){try{
  }
  if(codeEntry){$('#invite-title').textContent='다른 기기 호출 코드 입력';$('#invite-help').textContent='이미 연결된 DJ에게 받은 코드가 있을 때만 입력하세요. 처음 연결하는 DJ는 아래 "스푼 계정으로 연결하기"를 누르세요. 방송 중에도 연결할 수 있어요.';}
  // 여기서부터 일반 모드: 서버 설정(configured) -> 로그인 여부(loggedIn)/테스트 세션 여부에 따라 분기합니다.
- session=await request('/api/session');
+ // 처음 서버가 깨어날 때도 안내와 음악을 바로 쓸 수 있게 연결 상태만 별도로 표시한다.
+ const pending='서버에 연결하고 있어요. 기다리는 동안 단계별 안내와 음악을 이용할 수 있어요.';
+ const slow=setTimeout(()=>{account.textContent=pending;},1200);
+ try{session=await request('/api/session');}
+ finally{
+  clearTimeout(slow);
+  if(account.textContent===pending)account.textContent='연결 상태를 확인하고 있어요.';
+ }
  if(!session.configured){
    guide?.update({signedIn:false,phase:'unconfigured'});
    card.hidden=!isCall;
@@ -185,7 +192,7 @@ async function initialize(){try{
  }
 }catch(error){
   status.textContent=error.message;
-  account.textContent='연결 상태를 읽지 못했어요. 아래에서 연결 상태를 새로고침해 주세요.';
+  account.textContent='서버 연결이 지연되고 있어요. 잠시 후 아래의 ‘연결 상태 새로고침’을 눌러 주세요.';
   $('#more-tools').open=true;
 }}
 // 첫 구성 후 watchConnection 이 check 를 주기적으로(약 3초) 호출해 연결 상태를 계속 새로 고칩니다(invite-tools.mjs).
