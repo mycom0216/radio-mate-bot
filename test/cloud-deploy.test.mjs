@@ -76,6 +76,16 @@ test('cloud origin requires the gateway secret and retains the fixed OAuth callb
     assert.equal((await fetch(address+'/health')).status,200);
     assert.equal((await fetch(address+'/ready')).status,200);
     assert.equal((await fetch(address+'/start')).status,403);
+    const summary=address+'/api/public/member-summary';
+    assert.equal((await fetch(summary)).status,403);
+    const authorized=await fetch(summary,{headers:{'x-radiomate-proxy':proxy}});
+    assert.equal(authorized.status,200);
+    assert.equal((await authorized.json()).registeredDjs,0);
+    for(const asset of ['portal.mjs','music-library.mjs','demo-dashboard.webp','demo-mobile.webp','demo-command.webp','evening-glow.mp3','sunlit-walk.mp3','bach-prelude.mp3','auld-lang-syne.mp3']){
+      const response=await fetch(address+'/'+asset,{headers:{'x-radiomate-proxy':proxy}});
+      assert.equal(response.status,200,asset);
+      assert.ok((await response.arrayBuffer()).byteLength>1000,asset);
+    }
     for(const value of ['spoof','aa'.repeat(32)])
       assert.equal((await fetch(address+'/api/session',{headers:{'x-radiomate-proxy':value}})).status,403);
     const response=await fetch(address+'/oauth/start',{redirect:'manual',headers:{'x-radiomate-proxy':proxy}});

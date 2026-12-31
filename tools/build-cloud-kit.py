@@ -17,6 +17,8 @@ REQUIRED = {
     "deploy/compose.https.yaml", "deploy/oracle-free-setup.sh",
     "deploy/verify-cloud.mjs", "server.mjs", "server-lock.mjs",
     "public/dj-guide.mjs", "public/dj-guide.css", "public/midnight-signal.mp3",
+    "public/evening-glow.mp3", "public/sunlit-walk.mp3", "public/bach-prelude.mp3", "public/auld-lang-syne.mp3",
+    "public/portal.mjs", "public/music-library.mjs",
     "public/invite.html", "public/guide.pdf", "public/commands.pdf",
     "extensions/listener-voice/manifest.json", "extensions/profile-bridge/manifest.json",
     "extensions/donation-capture/manifest.json",

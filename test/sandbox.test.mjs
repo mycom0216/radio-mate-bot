@@ -13,6 +13,7 @@ test('production opt-in exposes isolated test button/session and never writes de
  let r=await fetch(address+'/api/session');const info=await r.json();assert.equal(info.demo,true);assert.equal(info.publicDemo,true);
  const login=async()=>{const res=await fetch(address+'/api/demo',{method:'POST'});assert.equal(res.status,200);const cookie=res.headers.get('set-cookie');assert.match(cookie,/Secure/);return {cookie:cookie.split(';')[0],csrf:(await res.json()).csrf};};
  const a=await login(),b=await login();assert.notEqual(a.cookie,b.cookie);
+ assert.equal((await (await fetch(address+'/api/public/member-summary')).json()).registeredDjs,0);
  const headers=x=>({Cookie:x.cookie,'X-CSRF-Token':x.csrf,'Content-Type':'application/json'});
  r=await fetch(address+'/api/test',{method:'POST',headers:headers(a),body:JSON.stringify({message:'!내정보 생성',user:'u',name:'나만의 테스트'})});assert.equal(r.status,200);assert.match((await r.json()).text,/준비/);
  const room=async x=>(await(await fetch(address+'/api/room',{headers:headers(x)})).json());assert.equal((await room(a)).id,'demo');assert.ok((await room(a)).users.u);assert.equal(Object.keys((await room(b)).users).length,0);

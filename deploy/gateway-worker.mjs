@@ -68,7 +68,7 @@ function startResponse(request,path){
 }
 
 // 사용자 요청이 도착했을 때만 재시도한다. OAuth 콜백과 일회용 링크는 GET이어도 반복하면 안 된다.
-const retryReads=new Set(['/','/api/session','/api/connect-status']);
+const retryReads=new Set(['/','/api/session','/api/connect-status','/api/public/member-summary','/__radiomate/member-summary']);
 const wakeErrors=new Set([502,503,504]);
 const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 export async function gateway(request,env,fetcher=fetch,now=Date.now,wait=delay){

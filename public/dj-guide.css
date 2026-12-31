@@ -159,3 +159,146 @@ body:has(#login:not([hidden])) .app-tools{background:transparent;border:0;max-wi
   .dj-setup .dj-volume{font-size:12px}
   .dj-actions{gap:6px}
 }
+
+/* Multi-track music player: keep the existing RadioMate visual language. */
+.dj-setup .dj-now-playing{min-height:58px;align-items:flex-start}
+.dj-setup .dj-now-playing h2{font-size:20px;line-height:1.35;margin:3px 0}
+.dj-setup .dj-artist{font-size:14px;color:var(--muted);line-height:1.5}
+.dj-setup .dj-music-controls{justify-content:center;gap:8px;margin:8px 0 16px;flex-wrap:wrap}
+.dj-setup .dj-music-controls button{min-width:42px}
+.dj-setup .dj-music-controls .dj-play{min-width:104px}
+.dj-setup .dj-playlist{border-top:1px solid var(--line);margin-top:16px;padding-top:14px}
+.dj-setup .dj-playlist h3{margin:0;font-size:16px;line-height:1.4;white-space:nowrap}
+.dj-setup .dj-playlist h3 span{color:var(--muted);font-size:13px;font-weight:500}
+.dj-setup .dj-playlist-header button{font-size:13px;padding:8px 11px;white-space:nowrap;color:var(--accent);min-height:40px}
+.dj-setup .dj-playlist-options{margin:9px 0;gap:8px}
+.dj-setup .dj-playlist-options input{margin:0;min-height:42px;font-size:14px;padding:8px 10px;flex:1}
+.dj-setup .dj-playlist-options button{min-width:66px;white-space:nowrap;padding:8px 10px;min-height:42px;font-size:13px}
+.dj-setup .dj-playlist-options button[aria-pressed=true]{background:#f7e4ef;color:var(--accent);border-color:#ce8aab}
+.dj-tracklist{max-height:300px;overflow-y:auto;overscroll-behavior:contain;display:grid;gap:5px;padding:2px}
+.dj-song{display:flex;align-items:center;gap:4px;border:1px solid transparent;border-radius:12px;min-width:0}
+.dj-song.dj-song-current{background:#fdf0f6;border-color:#ebc7db}
+.dj-setup .dj-song-select{background:none;border:none;display:flex;justify-content:flex-start;text-align:left;flex:1;min-width:0;padding:8px 9px;gap:10px}
+.dj-song-indicator{flex:0 0 22px;color:var(--accent);font-size:14px;text-align:center}
+.dj-song-desc{min-width:0;display:flex;flex-direction:column;gap:3px}
+.dj-song-desc strong,.dj-song-desc small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dj-song-desc strong{font-size:14px;font-weight:700}
+.dj-song-desc small{font-size:12px;color:var(--muted);font-weight:400}
+.dj-setup .dj-song>button:not(.dj-song-select){padding:5px 7px;font-size:12px;min-height:36px;white-space:nowrap}
+.dj-setup .dj-edit{display:grid;gap:10px;margin-top:12px;padding:12px;border:1px solid var(--line);border-radius:14px}
+.dj-setup .dj-edit label{font-weight:600;font-size:13px}
+.dj-setup .dj-edit input{min-height:40px;font-size:15px}
+.dj-setup .dj-music-credits{margin-top:10px;font-size:12px;color:var(--muted)}
+.dj-music-credits summary{cursor:pointer}
+.dj-music-credits p{margin-top:7px;line-height:1.6}
+.dj-music-credits a{text-decoration:underline}
+@media(max-width:780px){.dj-setup .dj-now-playing{min-height:52px}.dj-setup .dj-now-playing h2{font-size:17px}.dj-setup .dj-artist{font-size:13px}.dj-setup .dj-playlist h3{font-size:15px}}
+
+/* Large libraries: only one page of the catalog is mounted at a time. */
+.dj-library-summary{display:flex;gap:8px;align-items:center;justify-content:space-between;margin:3px 0 10px;font-size:13px;color:var(--muted)}
+.dj-setup .dj-library-summary button{border:0;background:none;color:var(--accent);font-size:12px;padding:2px;min-height:28px;white-space:nowrap}
+.dj-bulk-actions{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:center}
+.dj-bulk-actions:not(:has([data-add-folder]:not([hidden]))){grid-template-columns:1fr}
+.dj-setup .dj-bulk-actions button{font-size:14px;white-space:nowrap;padding:10px}
+.dj-setup .dj-local-option{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted);margin:12px 0 4px;cursor:pointer}
+.dj-setup .dj-local-option input[type=checkbox]{width:18px;min-height:18px;height:18px;flex:none;margin:0;padding:0;accent-color:var(--accent)}
+.dj-library-filters{display:grid;grid-template-columns:1fr 1fr auto auto;gap:6px;margin:7px 0 9px;align-items:center}
+.dj-setup .dj-library-filters select{font:inherit;font-size:13px;min-height:42px;border:1px solid var(--line);border-radius:12px;background:#fff;color:var(--ink);width:100%;padding:7px 6px}
+.dj-setup .dj-library-filters button{font-size:12px;padding:7px 8px;white-space:nowrap;min-height:42px}
+.dj-setup .dj-library-filters button[aria-pressed=true]{background:#f7e4ef;color:var(--accent);border-color:#ce8aab}
+.dj-setup .dj-pagination{margin:8px 0;font-size:12px;color:var(--muted)}
+.dj-setup .dj-pagination button{min-height:36px;font-size:13px;padding:6px 10px}
+.dj-setup .dj-import-progress{background:#fcf2f7;border-radius:12px;padding:10px;margin:10px 0;font-size:13px}
+.dj-setup .dj-import-progress progress{width:100%;height:9px;accent-color:var(--accent)}
+.dj-setup .dj-import-progress button{min-height:34px;font-size:12px;padding:4px 8px}
+.dj-tracklist{max-height:320px}
+body:has(#login:not([hidden]) .dj-caption-bar){padding-bottom:100px}
+body.invite-page:has(.dj-caption-bar){padding-bottom:100px}
+.dj-caption-bar{position:fixed;bottom:0;left:0;right:0;z-index:1000;background:rgba(64,41,65,.97);color:#fff;border-top:1px solid #be92b2;box-shadow:0 -4px 24px #41244226;padding:10px 16px calc(10px + env(safe-area-inset-bottom,0px));text-align:left}
+.dj-caption-inner{display:flex;gap:12px;align-items:center;max-width:1120px;margin:auto;width:100%}
+.dj-caption-inner>div{flex:1;min-width:0}
+.dj-caption-label{font-size:12px;white-space:nowrap;color:#fff;background:#a03168;border-radius:8px;padding:5px 8px;font-weight:750}
+.dj-setup .dj-caption-bar p{margin:0;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:14px;line-height:1.45;font-weight:700}
+.dj-setup .dj-caption-bar [data-caption-hint]{color:#f0dbe8;font-weight:400;font-size:12px}
+@media(max-width:390px){.dj-library-filters{grid-template-columns:1fr 1fr}.dj-caption-label{font-size:11px;padding:4px 6px}.dj-caption-inner{gap:8px}}
+
+/* Public overview retains the original RadioMate pink palette and aligns with the DJ layout. */
+.rm-quicknav{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0 12px}
+.dj-setup .rm-quicknav a{padding:8px 14px;border:1px solid #e7ccdc;border-radius:30px;background:#fff;color:var(--ink);font-size:14px;font-weight:700;white-space:nowrap}
+.dj-setup .rm-quicknav a:hover{background:#f9e3ee;border-color:#ca85a8;color:var(--accent)}
+.rm-notice-banner{display:flex;align-items:center;gap:12px;padding:13px 16px;background:linear-gradient(112deg,#f9e3ef,#fff7f8 72%);border:1px solid #ebc8da;border-radius:17px}
+.rm-notice-icon{display:grid;place-items:center;width:40px;height:40px;flex:none;border-radius:13px;background:#a6376b;color:#fff;font-size:24px}
+.rm-notice-banner>div:nth-child(2){display:flex;flex-direction:column;flex:1;min-width:0;line-height:1.4;gap:3px}
+.rm-small{font-size:12px;color:var(--accent);font-weight:700}
+.rm-notice-banner strong{font-size:16px;line-height:1.35}
+.rm-notice-sub{font-size:13px;color:var(--muted)}
+.dj-setup .rm-notice-banner a{white-space:nowrap;color:var(--accent);font-size:13px;font-weight:700}
+.rm-portal{margin:32px 0 28px;display:grid;gap:16px}
+.rm-portal-heading h2{font-size:26px!important;font-weight:800;letter-spacing:-.05em;line-height:1.35}
+.rm-portal-heading p{margin-top:4px;color:var(--muted);font-size:14px}
+.rm-portal-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;align-items:stretch}
+.rm-panel{background:#fffffff2;border:1px solid var(--line);border-radius:23px;padding:20px 22px;box-shadow:0 7px 22px #5d234809;scroll-margin-top:18px}
+#rm-connect,#rm-music{scroll-margin-top:16px}
+.rm-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:15px}
+.rm-heading h3{font-size:19px;font-weight:800;margin:0;line-height:1.4;letter-spacing:-.035em}
+.rm-heading>span{color:var(--muted);font-size:13px;white-space:nowrap}
+.rm-heading button{font-size:13px!important;min-height:36px!important;padding:7px 11px!important;white-space:nowrap}
+.rm-notice{border-top:1px solid #eedfe7;padding:12px 0}
+.rm-notice:last-child{padding-bottom:0}
+.rm-notice summary{display:flex;align-items:flex-start;gap:10px;list-style:none;cursor:pointer}
+.rm-notice summary::-webkit-details-marker{display:none}
+.rm-notice summary:after{content:'+';font-weight:700;color:var(--accent);align-self:center;margin-left:auto}
+.rm-notice[open] summary:after{content:'−'}
+.rm-notice-type{font-size:12px;white-space:nowrap;background:#f4e1ed;color:#8b2c5e;font-weight:700;border-radius:8px;padding:4px 8px;margin-top:2px}
+.rm-notice summary>span:nth-child(2){display:flex;flex-direction:column;gap:3px;min-width:0;line-height:1.4}
+.rm-notice summary strong{font-size:15px;letter-spacing:-.03em}
+.rm-notice summary small{font-size:12px;color:var(--muted)}
+.rm-notice p{font-size:14px;line-height:1.65;color:var(--muted);padding:9px 0 0}
+.dj-setup .rm-action-link{display:inline-block;color:var(--accent);font-size:14px;text-decoration:underline;text-underline-offset:4px;margin-top:8px;font-weight:650}
+.rm-stat-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.rm-stat{min-width:0;min-height:110px;padding:13px 14px;border-radius:16px;border:1px solid #ebd5e3;background:#fdf3f8;display:flex;flex-direction:column;gap:6px;line-height:1.35}
+.rm-stat:nth-child(2){background:#f2f8f4;border-color:#d7e7dd}
+.rm-stat:nth-child(3){background:#fff7eb;border-color:#efe0c4}
+.rm-stat:nth-child(4){background:#f5f2fc;border-color:#e2daf0}
+.rm-stat span{color:var(--muted);font-size:13px;font-weight:650}
+.rm-stat strong{font-size:23px;line-height:1.2;color:var(--ink);letter-spacing:-.045em}
+.rm-stat small{font-size:12px;color:var(--muted);line-height:1.5}
+.rm-status-foot{margin-top:8px!important;font-size:12px!important;color:var(--muted);line-height:1.55}
+.rm-demo-panel .rm-heading p{font-size:14px;margin-top:3px;color:var(--muted)}
+.rm-demo-badge{color:#5c5670!important;background:#f1edf8;padding:5px 9px;border-radius:20px;font-size:12px!important}
+.rm-demo-tabs{display:flex;gap:8px;margin-bottom:16px;flex-wrap:wrap}
+.dj-setup .rm-demo-tabs button{font-size:14px;min-height:40px;padding:8px 15px}
+.dj-setup .rm-demo-tabs button[aria-selected=true]{color:#fff;background:#a2376c;border-color:#a2376c}
+.rm-demo-content{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:22px;align-items:center}
+.dj-setup .rm-demo-image{display:block;width:100%;height:300px;overflow:hidden;border-radius:17px;border:1px solid #e7cddd;background:#f8edf4;padding:4px;cursor:zoom-in}
+.rm-demo-image img{display:block;width:100%;height:100%;object-fit:cover;object-position:top}
+.rm-demo-image.is-phone img{object-fit:contain;object-position:center top;width:100%;height:100%;background:#fff4fa}
+.rm-demo-description h4{font-size:20px;margin:4px 0 8px}
+.rm-demo-description p{color:var(--muted);font-size:15px;line-height:1.65}
+.rm-demo-description .rm-demo-note{font-size:13px;margin-top:12px}
+.rm-demo-actions{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0 4px}
+.dj-setup .rm-demo-actions button{font-size:13px;min-height:40px;white-space:nowrap;padding:9px 13px}
+.rm-image-dialog{background:#fff5fa;border:1px solid #ddb7ce;border-radius:18px;color:#372537;width:min(1000px,calc(100% - 24px));max-height:88dvh;padding:0 10px 12px;overflow:auto;z-index:1500}
+.rm-image-dialog::backdrop{background:#352339a8}
+.rm-dialog-head{display:flex;justify-content:space-between;align-items:center;gap:8px;position:sticky;top:0;padding:10px;background:#fff5fa;z-index:2}
+.rm-image-dialog img{display:block;width:100%;max-width:100%;height:auto;margin:auto;border-radius:8px}
+.rm-image-dialog img[src$="demo-mobile.webp"]{max-width:390px}
+@media(max-width:780px){
+ .rm-quicknav{gap:6px;margin:10px 0}
+ .dj-setup .rm-quicknav a{font-size:12px;padding:7px 9px}
+ .rm-notice-banner{padding:10px 11px;gap:9px;border-radius:14px}
+ .rm-notice-icon{width:34px;height:34px;font-size:19px}
+ .rm-notice-banner strong{font-size:14px}.rm-notice-sub{font-size:12px}
+ .rm-notice-banner a{font-size:12px!important}
+ .rm-portal{margin-top:24px;gap:12px}
+ .rm-portal-heading h2{font-size:23px!important}
+ .rm-portal-grid{grid-template-columns:1fr;gap:12px}
+ .rm-panel{padding:16px;border-radius:18px}
+ .rm-heading h3{font-size:17px}
+ .rm-stat{padding:11px;min-height:100px;gap:5px}.rm-stat strong{font-size:21px}
+ .rm-demo-content{grid-template-columns:1fr;gap:13px}
+ .dj-setup .rm-demo-image{height:240px}
+ .rm-demo-tabs{gap:6px}.dj-setup .rm-demo-tabs button{font-size:12px;padding:7px 9px;min-height:36px}
+ .rm-demo-description h4{font-size:18px}.rm-demo-description p{font-size:14px}
+}
+.rm-demo-image.is-phone img{object-fit:cover;object-position:center top;width:min(210px,100%);margin-inline:auto;height:100%;border-radius:12px}

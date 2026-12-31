@@ -10,7 +10,9 @@ const types={
 };
 const assets=[
   'invite.html','style.css','invite.css','dj-guide.css','invite.mjs','dj-guide.mjs',
-  'connect-ui.mjs','invite-tools.mjs','request-json.mjs','radio-bloom-mini.webp','midnight-signal.mp3'
+  'connect-ui.mjs','invite-tools.mjs','request-json.mjs','radio-bloom-mini.webp','midnight-signal.mp3',
+  'portal.mjs','music-library.mjs','demo-dashboard.webp','demo-mobile.webp','demo-command.webp',
+  'evening-glow.mp3','sunlit-walk.mp3','bach-prelude.mp3','auld-lang-syne.mp3'
 ];
 
 export function buildGateway(){

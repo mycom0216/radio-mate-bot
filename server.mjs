@@ -337,6 +337,20 @@ const server=createServer(async(req,res)=>{
       reply(res,ready?200:503,{ready});
       return;
     }
+    // 스푼 OAuth의 userId가 rooms의 기본 키다. 연결 해제 시에는 보존되고 계정 삭제 시 제거된다.
+    // 체험 방은 별도의 메모리 DB에 있다. 운영 DB에서는 로컬 데모와 빈 키도 제외한다.
+    if(path==='/api/public/member-summary'||path==='/__radiomate/member-summary'){
+      if(req.method!=='GET'){res.setHeader('Allow','GET');reply(res,405,{available:false});return;}
+      try{
+        const {registeredDjs}=liveServices.store.db.prepare(
+          "SELECT COUNT(*) AS registeredDjs FROM rooms WHERE id <> ? AND trim(id) <> ''"
+        ).get(demoId);
+        reply(res,200,{available:true,registeredDjs,checkedAt:Date.now()});
+      }catch{
+        reply(res,503,{available:false});
+      }
+      return;
+    }
     // ===== 운영자 전용 (OPERATOR_TOKEN) =====
     // 인증: Authorization: Bearer <OPERATOR_TOKEN 환경변수>. 토큰이 없거나 24자 미만이면 이 주소들 자체가 없는 것처럼(404) 동작합니다.
     // 토큰은 해시로 비교하고 응답·로그에 남기지 않습니다. 인증을 통과하면 true, 아니면 알맞은 응답(404/401)을 보내고 false 를 돌려줍니다.
@@ -769,9 +783,9 @@ const server=createServer(async(req,res)=>{
       res.writeHead(200,{'Content-Type':ext,'Cache-Control':'no-cache'});res.end(readFileSync(join(ROOT,'public',path.slice(1))));return;
     }
     // public/ 안에서 제공할 파일의 허용 목록(주소 -> 파일 이름). 목록에 없는 경로는 404이므로 새 화면/스크립트를 추가하면 여기에 등록해야 합니다.
-    // 가입 전에도 재생할 수 있는 프로젝트 내 한 곡만 공개합니다. Safari의 부분 요청도 지원합니다.
-    if(path==='/midnight-signal.mp3'&&['GET','HEAD'].includes(req.method)){
-      const data=readFileSync(join(ROOT,'public','midnight-signal.mp3'));
+    // 기본 음원 목록만 공개합니다. Safari의 부분 요청도 지원합니다.
+    if(['/midnight-signal.mp3','/evening-glow.mp3','/sunlit-walk.mp3','/bach-prelude.mp3','/auld-lang-syne.mp3'].includes(path)&&['GET','HEAD'].includes(req.method)){
+      const data=readFileSync(join(ROOT,'public',path.slice(1)));
       const range=parseRange(req.headers.range,data.length);
       const headers={'Content-Type':'audio/mpeg','Accept-Ranges':'bytes','Cache-Control':'public, max-age=3600'};
       if(range?.invalid){res.writeHead(416,{...headers,'Content-Range':`bytes */${data.length}`});res.end();return;}
@@ -781,7 +795,10 @@ const server=createServer(async(req,res)=>{
       res.end(req.method==='HEAD'?undefined:part);
       return;
     }
-    const files={'/dj-guide.css':'dj-guide.css','/dj-guide.mjs':'dj-guide.mjs','/source':'source.html','/source/':'source.html','/source.mjs':'source.mjs','/start':'invite.html','/start/':'invite.html','/guide':'guide.pdf','/guide.pdf':'guide.pdf','/commands.pdf':'commands.pdf','/donation-voice.mjs':'donation-voice.mjs','/voice-alert':'voice-alert.html','/voice-alert/':'voice-alert.html','/voice-alert.mjs':'voice-alert.mjs','/bot-profile-ui.mjs':'bot-profile-ui.mjs','/mobile':'mobile.html','/mobile/':'mobile.html','/mobile.mjs':'mobile.mjs','/call':'invite.html','/call/':'invite.html','/invite.css':'invite.css','/invite-tools.mjs':'invite-tools.mjs','/connect-ui.mjs':'connect-ui.mjs','/menu-paste.mjs':'menu-paste.mjs','/invite/':'invite.html','/invite':'invite.html','/invite.mjs':'invite.mjs','/manifest.webmanifest':'manifest.webmanifest','/sw.js':'sw.js','/offline.html':'offline.html','/app-icon.svg':'app-icon.svg','/pwa.css':'pwa.css','/pwa.mjs':'pwa.mjs','/playback-position.mjs':'playback-position.mjs','/affinity.mjs':'affinity.mjs','/spoon-charge.mjs':'spoon-charge.mjs','/weather-ui.mjs':'weather-ui.mjs','/travel-ui.mjs':'travel-ui.mjs','/dining-ui.mjs':'dining-ui.mjs','/dining-guide.mjs':'dining-guide.mjs','/community.mjs':'community.mjs','/community.css':'community.css','/sugar.css':'sugar.css','/bloom.css':'bloom.css','/radio-bloom.webp':'radio-bloom.webp','/radio-bloom-mini.webp':'radio-bloom-mini.webp','/operations-ui.mjs':'operations-ui.mjs','/diagnostics-ui.mjs':'diagnostics-ui.mjs','/request-json.mjs':'request-json.mjs','/petal.css':'petal.css','/radio-petal.png':'radio-petal.png','/radio-mini.png':'radio-mini.png','/minimi.js':'minimi.js','/':'index.html','/player':'index.html','/app.js':'app.js','/studio-state.mjs':'studio-state.mjs','/style.css':'style.css','/workspace.css':'workspace.css','/song-utils.mjs':'song-utils.mjs','/playback.mjs':'playback.mjs','/youtube-player.mjs':'youtube-player.mjs','/voice.js':'voice.js','/extra-ui.mjs':'extra-ui.mjs','/chat-levels.mjs':'chat-levels.mjs','/studio.css':'studio.css','/studio-icons.mjs':'studio-icons.mjs'};if(req.method!=='GET'||!Object.hasOwn(files,path)){reply(res,404,{error:'페이지를 찾을 수 없습니다.'});return;}
+    const files={
+      '/portal.mjs':'portal.mjs','/music-library.mjs':'music-library.mjs',
+      '/demo-dashboard.webp':'demo-dashboard.webp','/demo-mobile.webp':'demo-mobile.webp','/demo-command.webp':'demo-command.webp',
+      '/dj-guide.css':'dj-guide.css','/dj-guide.mjs':'dj-guide.mjs','/source':'source.html','/source/':'source.html','/source.mjs':'source.mjs','/start':'invite.html','/start/':'invite.html','/guide':'guide.pdf','/guide.pdf':'guide.pdf','/commands.pdf':'commands.pdf','/donation-voice.mjs':'donation-voice.mjs','/voice-alert':'voice-alert.html','/voice-alert/':'voice-alert.html','/voice-alert.mjs':'voice-alert.mjs','/bot-profile-ui.mjs':'bot-profile-ui.mjs','/mobile':'mobile.html','/mobile/':'mobile.html','/mobile.mjs':'mobile.mjs','/call':'invite.html','/call/':'invite.html','/invite.css':'invite.css','/invite-tools.mjs':'invite-tools.mjs','/connect-ui.mjs':'connect-ui.mjs','/menu-paste.mjs':'menu-paste.mjs','/invite/':'invite.html','/invite':'invite.html','/invite.mjs':'invite.mjs','/manifest.webmanifest':'manifest.webmanifest','/sw.js':'sw.js','/offline.html':'offline.html','/app-icon.svg':'app-icon.svg','/pwa.css':'pwa.css','/pwa.mjs':'pwa.mjs','/playback-position.mjs':'playback-position.mjs','/affinity.mjs':'affinity.mjs','/spoon-charge.mjs':'spoon-charge.mjs','/weather-ui.mjs':'weather-ui.mjs','/travel-ui.mjs':'travel-ui.mjs','/dining-ui.mjs':'dining-ui.mjs','/dining-guide.mjs':'dining-guide.mjs','/community.mjs':'community.mjs','/community.css':'community.css','/sugar.css':'sugar.css','/bloom.css':'bloom.css','/radio-bloom.webp':'radio-bloom.webp','/radio-bloom-mini.webp':'radio-bloom-mini.webp','/operations-ui.mjs':'operations-ui.mjs','/diagnostics-ui.mjs':'diagnostics-ui.mjs','/request-json.mjs':'request-json.mjs','/petal.css':'petal.css','/radio-petal.png':'radio-petal.png','/radio-mini.png':'radio-mini.png','/minimi.js':'minimi.js','/':'index.html','/player':'index.html','/app.js':'app.js','/studio-state.mjs':'studio-state.mjs','/style.css':'style.css','/workspace.css':'workspace.css','/song-utils.mjs':'song-utils.mjs','/playback.mjs':'playback.mjs','/youtube-player.mjs':'youtube-player.mjs','/voice.js':'voice.js','/extra-ui.mjs':'extra-ui.mjs','/chat-levels.mjs':'chat-levels.mjs','/studio.css':'studio.css','/studio-icons.mjs':'studio-icons.mjs'};if(req.method!=='GET'||!Object.hasOwn(files,path)){reply(res,404,{error:'페이지를 찾을 수 없습니다.'});return;}
     // 확장자별 Content-Type 결정 후 파일을 내려줍니다(no-cache: 갱신 확인은 하되 변경 없으면 재사용).
     res.writeHead(200,{'Content-Type':files[path].endsWith('.pdf')?'application/pdf':path.endsWith('.webmanifest')?'application/manifest+json; charset=utf-8':path.endsWith('.webp')?'image/webp':path.endsWith('.png')?'image/png':path.endsWith('.svg')?'image/svg+xml':(/\.m?js$/).test(path)?'text/javascript; charset=utf-8':path.endsWith('.css')?'text/css; charset=utf-8':'text/html; charset=utf-8','Cache-Control':'no-cache'});res.end(readFileSync(join(ROOT,'public',files[path])));
   // 오류 던지는 두 가지 형태: throw Error('메시지') → 상태 코드 400, throw Object.assign(Error('메시지'),{status:404}) → 지정한 상태 코드. 사용자에게 보여도 되는 문장만 던지는 것이 이 서버의 규칙입니다.

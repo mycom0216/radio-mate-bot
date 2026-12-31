@@ -46,7 +46,18 @@ test('invite connects a second DJ during a live broadcast and summon preserves b
     assert.equal((await fetch(track,{headers:{Range:'bytes='+bytes.byteLength+'-'}})).status,416);
     assert.equal((await fetch(origin+'/other.mp3')).status,404);
     assert.equal((await fetch(origin+'/api/reconnect',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})).status,401);
+    const checkMembers=async expected=>{
+      const response=await fetch(origin+'/api/public/member-summary');
+      assert.equal(response.status,200);
+      assert.equal(response.headers.get('cache-control'),'no-store');
+      const summary=await response.json();
+      assert.ok(Number.isSafeInteger(summary.checkedAt));
+      assert.deepEqual(summary,{available:true,registeredDjs:expected,checkedAt:summary.checkedAt});
+    };
+    await checkMembers(0); // development has a local demo room
+    assert.equal((await fetch(origin+'/api/public/member-summary',{method:'POST'})).status,405);
     const first=await login('first-dj'),second=await login('second-dj');
+    await checkMembers(2);
     assert.equal((await fetch(origin+'/mobile')).status,200);assert.equal((await fetch(origin+'/mobile.mjs')).status,200);
     assert.equal((await fetch(origin+'/api/mobile/issue',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})).status,401);
     assert.equal((await fetch(origin+'/api/mobile/issue',{method:'POST',headers:{...first,'X-CSRF-Token':'wrong'},body:'{}'})).status,403);
@@ -115,6 +126,12 @@ test('invite connects a second DJ during a live broadcast and summon preserves b
     assert.equal((await fetch(origin+'/api/bot-call-public/'+rotatedPath.split('/').at(-1))).status,404,'disconnect also revokes capability access');
     response=await fetch(origin+'/api/reconnect',{method:'POST',headers:second,body:'{}'});assert.equal(response.status,400);assert.match((await response.json()).error,/스푼 연결이 필요/);
     const room=await(await fetch(origin+'/api/room',{headers:first})).json();assert.equal(room.live,true,'disconnecting another DJ must preserve the first DJ');assert.equal(counts.get('first-dj'),1);
+    await checkMembers(2); // disconnect retains the account
+    const again=await login('second-dj');
+    await checkMembers(2); // consent again must not double count
+    const deleted=await fetch(origin+'/api/account-delete',{method:'POST',headers:again,body:JSON.stringify({confirm:'방송 데이터 영구 삭제'})});
+    assert.equal(deleted.status,200);
+    await checkMembers(1);
   }finally{
     const exited=new Promise(resolve=>proc.once('exit',resolve));proc.kill();await exited;
     for(const res of streams.values())res.destroy();mock.closeAllConnections();await new Promise(resolve=>mock.close(resolve));rmSync(data,{recursive:true,force:true});

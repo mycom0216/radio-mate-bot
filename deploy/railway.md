@@ -71,3 +71,15 @@ node tools/build-start-gateway.mjs /path/to/site/worker/index.js
 ```
 
 게시 후 `/start` 응답의 `X-RadioMate-Source: edge`는 공개 화면 전달만 확인한다. 실제 DB와 설정은 `/ready`, 계정 연결은 DJ가 직접 로그인한 후 확인한다. 공개 화면만 열리는 상태를 봇 정상 작동으로 판단하지 않는다.
+
+## 등록 DJ 집계 확인
+
+운영 서버를 먼저 배포한 후 고정 주소의 `GET /api/public/member-summary`를 확인한다.
+응답은 집계 성공 여부(`available`), 등록 DJ 계정 수(`registeredDjs`), 서버 집계 시각(`checkedAt`, Unix 밀리초)만 포함한다.
+게이트웨이는 기존 서버 인증을 사용한다. 운영자 토큰이나 개인 정보 목록은 사용하지 않는다.
+
+스푼 로그인에서 확인한 고유 userId 하나가 운영 SQLite의 rooms 기본 키 하나에 해당한다.
+동일 계정 재동의와 여러 기기 로그인은 중복 집계하지 않는다. 연결 해제는 등록을 유지하며 계정 삭제는 등록을 제거한다.
+별도 DB에서 동작하는 체험, 로컬 demo, 청취자, 빈 키는 제외한다. 현재 방송 중인 인원 또는 실명 기준 인원과는 다르다.
+화면을 열거나 새로고침을 누르면 다시 조회한다. 조회 실패 시 0 대신 대시를 표시한다.
+로컬 검증은 `npm test`로 실행하고, 게이트웨이 빌드는 `node tools/build-start-gateway.mjs <출력 파일>`로 생성한다.
