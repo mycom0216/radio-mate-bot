@@ -9,7 +9,7 @@ export const communityHTML=`
    <label>분류<select name="category"><option>자유</option><option>질문</option><option>방송 홍보</option><option>건의</option></select></label>
    <label>제목<input name="title" maxlength="100" required placeholder="제목을 입력하세요"></label>
    <label>내용<textarea name="body" rows="5" maxlength="3000" required placeholder="방송 이야기 또는 질문을 작성하세요"></textarea></label>
-   <label data-board-consent class="rm-consent"><input name="publish" type="checkbox" required> 게시글과 내 스푼 닉네임을 공개하는 데 동의합니다.</label>
+   <label data-board-consent class="rm-consent"><input name="publish" type="checkbox" required> 게시글과 내 스푼 닉네임을 공개하는 데 동의합니다. 글은 서버에 저장되며 언제든 삭제할 수 있습니다.</label>
    <div class="rm-board-actions"><button class="primary" type="submit">저장</button><button type="button" data-board-cancel>취소</button></div>
  </form>
  <p data-board-message class="rm-status-foot" role="status"></p><div data-board-list class="rm-board-list"></div>
@@ -18,7 +18,7 @@ export const communityHTML=`
 export const directoryHTML=`
 <div class="rm-public-members">
  <div class="rm-heading"><h4>공개 가입자 닉네임</h4><button type="button" data-public-refresh>새로고침</button></div>
- <p class="rm-status-foot">스푼에서 확인된 닉네임 중 공개에 동의한 회원만 표시합니다.</p>
+ <p class="rm-status-foot">스푼에서 확인된 닉네임 중 공개에 동의한 회원만 표시합니다. 다음 로그인 확인 시 변경된 닉네임은 다시 동의해야 합니다.</p>
  <p data-public-status class="rm-status-foot" role="status">명단 조회 중…</p>
  <ul class="rm-member-list" data-public-list aria-label="공개 가입자 닉네임"></ul>
  <div class="rm-directory-pages" data-public-pages hidden><button type="button" data-public-prev>이전</button><span data-public-page></span><button type="button" data-public-next>다음</button></div>

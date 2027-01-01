@@ -131,9 +131,138 @@ function secureResponse(response,url){
  }
  return new Response(response.body,{status:response.status,statusText:response.statusText,headers});
 }
+// Sites hosting uses D1 as its durable community store. The existing Railway
+// server remains the identity authority. A browser cannot supply its own room,
+// nickname, admin role or CSRF token value in JSON to impersonate another DJ.
+const communityCategories=new Set(['자유','질문','방송 홍보','건의']);
+const communityError=(message,status=400)=>Object.assign(Error(message),{status});
+async function communityViewer(request,env,fetcher,now,wait,url){
+ const guest={room:null,nickname:null,admin:false,csrf:null};
+ const studio=String(request.headers.get('cookie')||'').split(';').map(x=>x.trim()).filter(x=>x.startsWith('studio='));
+ if(studio.length!==1||!/^studio=[a-f0-9]{64}$/.test(studio[0]))return guest;
+ const get=async path=>{
+   const target=new URL(path,url.origin);
+   return routeGateway(new Request(target,{headers:{cookie:studio[0],origin:url.origin,'sec-fetch-site':'same-origin'}}),env,fetcher,now,wait,target);
+ };
+ const sessionResponse=await get('/api/session');
+ if(!sessionResponse.ok)throw communityError('로그인 상태를 확인하지 못했습니다.',503);
+ const session=await sessionResponse.json();
+ if(!session.loggedIn||session.testing||typeof session.room!=='string'||!session.room||session.room==='demo'||session.room.startsWith('preview-')||typeof session.csrf!=='string')return guest;
+ const [profileResponse,adminResponse]=await Promise.all([get('/api/connect-status'),get('/api/admin/registered-members?page=0')]);
+ const admin=adminResponse.ok;
+ if(adminResponse.body)await adminResponse.body.cancel().catch(()=>{});
+ const profile=profileResponse.ok?await profileResponse.json():{};
+ const nickname=typeof profile.nickname==='string'&&profile.nickname.trim()?profile.nickname.trim().slice(0,40):null;
+ // When a different verified nickname is received, an old opt-in is revoked.
+ if(nickname)await env.DB.prepare('DELETE FROM rm_community_directory WHERE room=? AND nickname<>?').bind(session.room,nickname).run();
+ return {room:session.room,nickname,admin,csrf:session.csrf};
+}
+async function communityBody(request){
+ const reader=request.body?.getReader();if(!reader)throw communityError('JSON 요청이 필요합니다.');
+ const chunks=[];let size=0;
+ for(;;){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>16384){await reader.cancel();throw communityError('요청이 너무 큽니다.',413);}chunks.push(value);}
+ const bytes=new Uint8Array(size);let at=0;for(const chunk of chunks){bytes.set(chunk,at);at+=chunk.length;}
+ let body;try{body=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));}catch{throw communityError('올바른 JSON 요청이 필요합니다.');}
+ if(!body||typeof body!=='object'||Array.isArray(body))throw communityError('올바른 JSON 객체가 필요합니다.');
+ return body;
+}
+function communityFields(body){
+ const clean=(key,max)=>{if(typeof body[key]!=='string')throw communityError('제목과 내용을 입력하세요.');const value=body[key].trim();if(!value||value.length>max||/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/.test(value))throw communityError('제목 100자, 내용 3000자 이하로 작성해 주세요.');return value;};
+ if(!communityCategories.has(body.category))throw communityError('올바른 분류를 선택해 주세요.');
+ return {title:clean('title',100),body:clean('body',3000),category:body.category};
+}
+function communityPage(total,page,size){
+ if(!Number.isSafeInteger(page)||page<0)throw communityError('올바른 페이지를 선택해 주세요.');
+ const pages=Math.max(1,Math.ceil(total/size));return {total,page:Math.min(page,pages-1),pages};
+}
+function communityPost(row,viewer){
+ return {id:row.id,nickname:row.nickname,category:row.category,title:row.title,body:row.body,created:row.created,updated:row.updated,
+ canEdit:!!viewer.room&&row.room===viewer.room,canDelete:!!viewer.room&&(row.room===viewer.room||viewer.admin)};
+}
+async function communityIdentityForWrite(request,env,fetcher,now,wait,url){
+ const viewer=await communityViewer(request,env,fetcher,now,wait,url);
+ if(!viewer.room)throw communityError('실제 스푼 계정으로 로그인해 주세요.',401);
+ if(!viewer.csrf||request.headers.get('x-csrf-token')!==viewer.csrf)throw communityError('새로고침 후 다시 시도해 주세요.',403);
+ return viewer;
+}
+async function edgeCommunity(request,env,fetcher,now,wait,url){
+ const db=env.DB,route=url.pathname.slice('/api/community/'.length);
+ try{
+   if(!['self','posts','directory'].includes(route))return json({error:'없는 주소입니다.'},404);
+   if(request.method==='GET'){
+     const next=Number(url.searchParams.get('page')??0);
+     if(route==='directory'){
+       const total=(await db.prepare('SELECT count(*) n FROM rm_community_directory').first()).n,result=communityPage(total,next,50);
+       const rows=await db.prepare('SELECT nickname FROM rm_community_directory ORDER BY nickname,room LIMIT 50 OFFSET ?').bind(result.page*50).all();
+       return json({...result,members:rows.results});
+     }
+     const viewer=await communityViewer(request,env,fetcher,now,wait,url);
+     if(route==='self'){
+       const visible=!!viewer.nickname&&!!await db.prepare('SELECT 1 FROM rm_community_directory WHERE room=? AND nickname=?').bind(viewer.room,viewer.nickname).first();
+       return json({signedIn:!!viewer.room,nickname:viewer.nickname,canPost:!!viewer.nickname,canManage:viewer.admin,visible});
+     }
+     const category=url.searchParams.get('category')??'';
+     if(category&&!communityCategories.has(category))throw communityError('올바른 분류를 선택해 주세요.');
+     const where=category?' WHERE category=?':'',args=category?[category]:[];
+     const total=(await db.prepare('SELECT count(*) n FROM rm_community_posts'+where).bind(...args).first()).n,result=communityPage(total,next,20);
+     const rows=await db.prepare('SELECT * FROM rm_community_posts'+where+' ORDER BY created DESC,id DESC LIMIT 20 OFFSET ?').bind(...args,result.page*20).all();
+     return json({...result,posts:rows.results.map(row=>communityPost(row,viewer))});
+   }
+   if(request.method!=='POST'||route==='self')return json({error:'지원하지 않는 요청입니다.'},405);
+   const viewer=await communityIdentityForWrite(request,env,fetcher,now,wait,url),body=await communityBody(request),time=now(),bucket=Math.floor(time/60000);
+   const rate=await db.prepare('INSERT INTO rm_community_rate(room,bucket,n) VALUES(?,?,1) ON CONFLICT(room) DO UPDATE SET bucket=excluded.bucket,n=CASE WHEN rm_community_rate.bucket=excluded.bucket THEN rm_community_rate.n+1 ELSE 1 END WHERE rm_community_rate.bucket<>excluded.bucket OR rm_community_rate.n<12').bind(viewer.room,bucket).run();
+   if(!rate.meta?.changes)return json({error:'요청이 너무 많습니다. 잠시 후 다시 시도하세요.'},429);
+   if(route==='directory'){
+     if(typeof body.visible!=='boolean')throw communityError('공개 여부를 선택해 주세요.');
+     if(body.visible&&!viewer.nickname)throw communityError('스푼에서 확인된 닉네임이 필요합니다.',403);
+     if(body.visible)await db.prepare('INSERT INTO rm_community_directory(room,nickname) VALUES(?,?) ON CONFLICT(room) DO UPDATE SET nickname=excluded.nickname').bind(viewer.room,viewer.nickname).run();
+     else await db.prepare('DELETE FROM rm_community_directory WHERE room=?').bind(viewer.room).run();
+     return json({signedIn:true,nickname:viewer.nickname,canPost:!!viewer.nickname,canManage:viewer.admin,visible:body.visible});
+   }
+   if(!viewer.nickname&&!(viewer.admin&&body.action==='delete'))throw communityError('스푼에서 확인된 닉네임이 필요합니다.',403);
+   if(body.action==='create'){
+     if(body.publish!==true)throw communityError('게시글과 닉네임 공개에 동의해 주세요.');
+     const fields=communityFields(body),id=crypto.randomUUID();
+     const result=await db.prepare('INSERT INTO rm_community_posts(id,room,nickname,category,title,body,created,updated) SELECT ?,?,?,?,?,?,?,? WHERE (SELECT count(*) FROM rm_community_posts WHERE room=? AND created>?)<20 AND (SELECT count(*) FROM rm_community_posts)<100000').bind(id,viewer.room,viewer.nickname,fields.category,fields.title,fields.body,time,time,viewer.room,time-86400000).run();
+     if(!result.meta?.changes)throw communityError('게시글 작성 한도에 도달했습니다.',429);
+     return json(communityPost({id,room:viewer.room,nickname:viewer.nickname,...fields,created:time,updated:time},viewer),201);
+   }
+   if(!['edit','delete'].includes(body.action)||typeof body.id!=='string'||!/^[a-f0-9-]{36}$/.test(body.id))throw communityError('올바른 게시글 요청이 필요합니다.');
+   const post=await db.prepare('SELECT * FROM rm_community_posts WHERE id=?').bind(body.id).first();
+   if(!post)throw communityError('게시글이 없습니다.',404);
+   if(post.room!==viewer.room&&!(viewer.admin&&body.action==='delete'))throw communityError('게시글을 변경할 권한이 없습니다.',403);
+   if(body.action==='delete'){await db.prepare('DELETE FROM rm_community_posts WHERE id=?').bind(post.id).run();return json({deleted:true});}
+   if(body.updated!==post.updated)throw communityError('다른 곳에서 수정한 게시글입니다. 새로고침해 주세요.',409);
+   const fields=communityFields(body),updated=Math.max(time,post.updated+1);
+   const result=await db.prepare('UPDATE rm_community_posts SET category=?,title=?,body=?,updated=? WHERE id=? AND room=? AND updated=?').bind(fields.category,fields.title,fields.body,updated,post.id,viewer.room,post.updated).run();
+   if(!result.meta?.changes)throw communityError('다른 곳에서 수정한 게시글입니다. 새로고침해 주세요.',409);
+   return json(communityPost({...post,...fields,updated},viewer));
+ }catch(error){return json({error:error.status?error.message:'게시판 서버 응답을 확인하지 못했습니다.'},error.status||503);}
+}
+// Account erasure is authorized and confirmed on the live server. Remove the
+// hosted community data for that authenticated account before forwarding its
+// explicit deletion request. No other account can select a room to erase.
+async function edgeAccountDelete(request,env,fetcher,now,wait,url){
+ try{
+   if(crossOriginBrowser(request,url))throw communityError('허용되지 않은 출처입니다.',403);
+   const viewer=await communityIdentityForWrite(request,env,fetcher,now,wait,url);
+   const body=await communityBody(request.clone());
+   if(body.confirm!=='방송 데이터 영구 삭제')throw communityError('삭제 확인 문구가 일치하지 않습니다.');
+   await env.DB.batch(['rm_community_posts','rm_community_directory','rm_community_rate'].map(table=>env.DB.prepare('DELETE FROM '+table+' WHERE room=?').bind(viewer.room)));
+   return null;
+ }catch(error){return json({error:error.status?error.message:'게시판 삭제를 완료하지 못했습니다.'},error.status||503);}
+}
+
 export async function gateway(request,env,fetcher=fetch,now=Date.now,wait=delay){
  const url=new URL(request.url);
  if(sensitiveBrowserPath(url.pathname)&&crossOriginBrowser(request,url))return secureResponse(json({error:'허용되지 않은 출처입니다.'},403),url);
+ if(env.DB&&railwayOrigin(env.RAILWAY_ORIGIN)&&/^[a-f0-9]{64}$/.test(env.RADIOMATE_PROXY_KEY||'')){
+  if(url.pathname.startsWith('/api/community/'))return secureResponse(await edgeCommunity(request,env,fetcher,now,wait,url),url);
+  if(url.pathname==='/api/account-delete'&&request.method==='POST'){
+   const rejected=await edgeAccountDelete(request,env,fetcher,now,wait,url);
+   if(rejected)return secureResponse(rejected,url);
+  }
+ }
  return secureResponse(await routeGateway(request,env,fetcher,now,wait,url),url);
 }
 async function routeGateway(request,env,fetcher,now,wait,url){
