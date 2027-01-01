@@ -9,6 +9,16 @@
 - 가입자 현황의 **공개 가입자 닉네임**에는 동의한 회원만 표시됩니다. 운영자 전용 명단은 전체 실제 등록 계정을 표시하고, 미확인 닉네임은 임의로 만들지 않습니다.
 - 공개 닉네임은 회원이 동의할 때 확인된 값입니다. 운영 사이트에서 다음 로그인 확인 시 닉네임 변경이 감지되면 다시 동의해야 합니다. 사이트를 통한 계정 삭제 시 게시글·공개 설정도 함께 삭제합니다. 독립 서버의 SQLite와 운영 사이트의 D1 게시글은 별도이며, 자동 병합하지 않습니다.
 
+### 새 게시판 및 닉네임 목록 실제 운영 화면 (20:47 KST)
+
+[게시판 바로가기](https://radiomate-mycom0216.gallanttamarind4.chatgpt.site/start#rm-board) · [가입자 현황](https://radiomate-mycom0216.gallanttamarind4.chatgpt.site/start#rm-members)
+
+![실제 게시판 운영 화면, 초기 게시글 0개](docs/assets/radiomate-live-board.jpg)
+
+![실제 등록 DJ 9명 및 공개 동의 닉네임 목록, 관리자 전용 명단](docs/assets/radiomate-live-community-members.jpg)
+
+캡처 시점에는 게시글과 닉네임 공개 동의 회원이 아직 없습니다. 실제 등록 DJ 수 9명과 공개에 동의한 회원 명단은 다른 지표입니다. 실제 스푼 계정 로그인 후 글쓰기를 할 수 있습니다.
+
 ## 실제 운영 화면 (2027-01-01)
 
 [라디오메이트 운영 웹사이트 열기](https://radiomate-mycom0216.gallanttamarind4.chatgpt.site/start)
