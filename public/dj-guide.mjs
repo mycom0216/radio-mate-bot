@@ -161,7 +161,7 @@ export function mountGuide(root){
           <div class="dj-row"><span data-progress-label role="status"></span><button type="button" data-import-cancel>중단</button></div>
           <progress data-progress value="0" max="100" aria-label="음악 등록 진행률"></progress>
         </div>
-        <div class="dj-row dj-playlist-options"><input type="search" data-music-search placeholder="가수 또는 곡명 검색" aria-label="가수 또는 곡명 검색"></div>
+        <div class="dj-row dj-playlist-options"><input type="search" data-music-search placeholder="가수 · 곡명 · 장르 검색" aria-label="가수 · 곡명 · 장르 검색"></div>
         <div class="dj-library-filters">
           <select data-kind aria-label="음악 종류"><option value="all">전체 음악</option><option value="builtin">기본 음악</option><option value="local">내 음악</option></select>
           <select data-sort aria-label="목록 표시 순서"><option value="added">추가 순</option><option value="title">곡명 순</option><option value="artist">가수명 순</option></select>
@@ -182,7 +182,7 @@ export function mountGuide(root){
         <p class="dj-note">내 음악 최대 1,000곡을 기본 ${builtInTracks.length}곡과 함께 재생할 수 있어요. 서버 전송 없이 브라우저에 저장하며 저장 공간이 부족하면 이번 접속에서만 재생합니다.</p>
         <p class="dj-note" data-library-status role="status"></p>
         <details class="dj-music-credits"><summary>기본 음악 출처</summary>
-          <p>AI 생성 음원: 원본 3곡 및 새로 추가한 10곡의 오리지널 방송용 연주곡. 클래식·민요: 퍼블릭 도메인 악보를 바탕으로 한 디지털 연주이며 기존 가수의 녹음이 아닙니다.</p>
+          <p>AI 생성 음원: 보컬 없는 오리지널 방송용 짧은 연주곡(${builtInTracks.filter(t=>t.kind==='AI 음악').length}곡). 클래식·민요: 퍼블릭 도메인 악보를 바탕으로 한 디지털 연주이며 기존 가수의 녹음이 아닙니다.</p>
           <p><a href="https://imslp.org/wiki/Prelude_and_Fugue_in_C_major,_BWV_846_(Bach,_Johann_Sebastian)" target="_blank" rel="noopener">바흐: Bach-Gesellschaft 1866년판</a> · <a href="https://imslp.org/wiki/The_Boston_Melodeon_(White,_Edward_Little)" target="_blank" rel="noopener">송년가: Boston Melodeon 1846년판</a></p>
         </details>
       </div>
@@ -252,7 +252,7 @@ export function mountGuide(root){
       const indicator=document.createElement('span');indicator.className='dj-song-indicator';indicator.textContent=current===i?'♪':String(i+1);
       const desc=document.createElement('span');desc.className='dj-song-desc';
       const name=document.createElement('strong');name.textContent=titleText(track);
-      const artist=document.createElement('small');artist.textContent=`${artistText(track)} · ${track.temporary?'임시 음악':track.kind}`;
+      const artist=document.createElement('small');artist.textContent=`${artistText(track)} · ${track.temporary?'임시 음악':track.kind}${track.genre?' · '+track.genre:''}`;
       desc.append(name,artist);choose.append(indicator,desc);
       choose.onclick=()=>{selectTrack(i,true);if(shuffle)resetShuffle();};row.append(choose);
       if(track.blob){

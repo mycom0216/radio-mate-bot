@@ -4,9 +4,11 @@ const {gateway}=await import('data:text/javascript;base64,'+Buffer.from(buildGat
 import {builtInTracks,formatTime,readId3,fileMetadata} from '../public/music-library.mjs';
 const env={RAILWAY_ORIGIN:'https://example.up.railway.app',RADIOMATE_PROXY_KEY:'a'.repeat(64)};
 const fetchAsset=(path,method='GET',headers={})=>gateway(new Request('https://radiomate.invalid'+path,{method,headers}),env,()=>{throw Error('unexpected upstream');});
-assert.equal(builtInTracks.length,15);
-assert.equal(new Set(builtInTracks.map(t=>t.url)).size,15);
-assert.equal(builtInTracks.filter(t=>t.originOnly).length,10);
+assert.equal(builtInTracks.length,100);
+assert.equal(new Set(builtInTracks.map(t=>t.url)).size,100);
+assert.equal(new Set(builtInTracks.map(t=>t.id)).size,100);
+assert.equal(new Set(builtInTracks.map(t=>t.title)).size,100);
+assert.equal(builtInTracks.filter(t=>t.originOnly).length,95);
 for(const track of builtInTracks.filter(t=>!t.originOnly)){
  const head=await fetchAsset(track.url,'HEAD');
  assert.equal(head.status,200);
@@ -48,7 +50,17 @@ const first=libraryPage(all,{kind:'local',page:0});
 assert.equal(first.total,1000);assert.equal(first.rows.length,PAGE_SIZE);assert.equal(first.pages,25);
 const last=libraryPage(all,{kind:'local',page:24});assert.equal(last.rows.length,40);assert.equal(last.rows.at(-1).track.id,'local999');
 const found=libraryPage(all,{query:'test 0999 test a'});assert.equal(found.total,1);assert.equal(found.rows[0].track.id,'local999');
-assert.equal(libraryPage(all,{kind:'builtin'}).total,15);
+assert.equal(libraryPage(all,{kind:'builtin'}).total,100);
+assert.equal(MAX_TRACKS,1100);
+const builtinFirst=libraryPage(all,{kind:'builtin',page:0});
+assert.equal(builtinFirst.rows.length,40);assert.equal(builtinFirst.pages,3);
+const builtinMiddle=libraryPage(all,{kind:'builtin',page:1});
+assert.equal(builtinMiddle.rows.length,40);
+const builtinLast=libraryPage(all,{kind:'builtin',page:2});
+assert.equal(builtinLast.rows.length,20);assert.equal(builtinLast.rows.at(-1).track.id,builtInTracks.at(-1).id);
+assert.equal(new Set([...builtinFirst.rows,...builtinMiddle.rows,...builtinLast.rows].map(r=>r.track.id)).size,100);
+assert.equal(libraryPage(all,{kind:'builtin',query:'로파이'}).total,8);
+assert.equal(libraryPage(all,{kind:'builtin',query:'내일도 라디오'}).total,1);
 assert.equal(libraryPage(all,{kind:'local',page:999}).page,24);
 assert.equal(libraryPage(all,{sort:'title',kind:'local'}).rows[0].track.id,'local0');
 const shuffled=shuffleIds(all,'local999',()=>0.5);
@@ -87,4 +99,4 @@ for(const track of builtInTracks.filter(t=>t.originOnly)){
  });
  assert.equal(response.status,206);assert.equal((await response.arrayBuffer()).byteLength,128);
 }
-console.log('PASS: ten added music URLs and byte ranges forwarded to the origin');
+console.log('PASS: 95 origin-backed music URLs, request forwarding and byte ranges');

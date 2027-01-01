@@ -28,7 +28,7 @@ test('registered DJ directory counts unique persisted accounts, excludes demo, n
  }finally{store.db.close();}
 });
 
-test('live HTTP: real directory is operator-only, no profile leakage, all 15 MP3 assets support HEAD and range',async t=>{
+test('live HTTP: real directory is operator-only, no profile leakage, all 100 MP3 assets support HEAD and range',async t=>{
  const data=mkdtempSync(join(tmpdir(),'rm-members-')),key='61'.repeat(32),proxy='ae'.repeat(32);
  t.after(()=>rmSync(data,{recursive:true,force:true}));
  const store=new Store(join(data,'studio.sqlite'));
@@ -60,8 +60,13 @@ test('live HTTP: real directory is operator-only, no profile leakage, all 15 MP3
   const permitted=await req(path,{cookie:'dj-owner'});
   assert.equal(permitted.status,200);assert.equal(permitted.headers.get('cache-control'),'no-store');
   assert.deepEqual(await permitted.json(),{total:2,page:0,pages:1,memberPageSize:50,members:[{nickname:null},{nickname:'관리자 <닉네임>'}]});
+  assert.equal(builtInTracks.length,100);
+  const hashes=new Set();
   for(const track of builtInTracks){
    const bytes=readFileSync(new URL('../public'+track.url,import.meta.url));
+   const hash=createHash('sha256').update(bytes).digest('hex');
+   assert.ok(!hashes.has(hash),'duplicate audio: '+track.url);hashes.add(hash);
+   assert.ok(bytes.length>10000,'missing or undersized audio: '+track.url);
    const head=await req(track.url,{method:'HEAD'});
    assert.equal(head.status,200,track.url);assert.equal(head.headers.get('content-type'),'audio/mpeg');
    assert.equal(Number(head.headers.get('content-length')),bytes.length);
