@@ -67,6 +67,40 @@ function startResponse(request,path){
  return new Response(bytes,{status,headers});
 }
 
+// 공개 음악 파일만 빌드 시 검증된 Git 커밋/길이/체크섬으로 고정해 제공한다.
+// 로그인 쿠키ㆍ토큰 또는 Railway 프록시 키는 외부 음원 경로로 보내지 않는다.
+async function remoteAudioResponse(request,path,fetcher){
+ if(!['GET','HEAD'].includes(request.method))return null;
+ const asset=startBundle?.remoteAudio?.get(path);
+ if(!asset)return null;
+ const {size,hash,url}=asset,etag='"'+hash+'"';
+ const headers=new Headers({'Content-Type':'audio/mpeg','Accept-Ranges':'bytes','ETag':etag,
+  'Cache-Control':'public, max-age=3600','X-Content-Type-Options':'nosniff','X-RadioMate-Source':'repository-audio'});
+ if(request.headers.get('if-none-match')===etag)return new Response(null,{status:304,headers});
+ const validator=request.headers.get('if-range');
+ const range=(!validator||validator===etag)&&startBundle.parseRange(request.headers.get('range'),size);
+ if(range?.invalid){headers.set('Content-Range','bytes */'+size);return new Response(null,{status:416,headers});}
+ // 고정 URL에는 사용자별 인증 정보를 절대 전달하지 않는다. 취득/검증 실패 시 원본 Railway 파일로 넘어간다.
+ try{
+  const upstream=await fetcher(new Request(url,{method:'GET',redirect:'error',signal:AbortSignal.timeout(10000),headers:{Accept:'application/octet-stream'}}));
+  if(upstream.status!==200||!upstream.body){if(upstream.body)await upstream.body.cancel();return null;}
+  const reader=upstream.body.getReader(),bytes=new Uint8Array(size);
+  let offset=0;
+  for(;;){
+   const {done,value}=await reader.read();if(done)break;
+   if(offset+value.length>size){await reader.cancel();return null;}
+   bytes.set(value,offset);offset+=value.length;
+  }
+  if(offset!==size)return null;
+  const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');
+  if(digest!==hash)return null;
+  const start=range?range.start:0,end=range?range.end:size-1,status=range?206:200;
+  if(range)headers.set('Content-Range','bytes '+start+'-'+end+'/'+size);
+  headers.set('Content-Length',String(end-start+1));
+  return new Response(request.method==='HEAD'?null:bytes.subarray(start,end+1),{status,headers});
+ }catch{return null;}
+}
+
 // 사용자 요청이 도착했을 때만 재시도한다. OAuth 콜백과 일회용 링크는 GET이어도 반복하면 안 된다.
 const retryReads=new Set(['/','/api/session','/api/connect-status','/api/public/member-summary','/__radiomate/member-summary']);
 const wakeErrors=new Set([502,503,504]);
@@ -80,6 +114,8 @@ export async function gateway(request,env,fetcher=fetch,now=Date.now,wait=delay)
  if(pinned){
   const asset=startResponse(request,url.pathname);
   if(asset)return asset;
+  const audio=await remoteAudioResponse(request,url.pathname,fetcher);
+  if(audio)return audio;
  }
  // ── 관리용 경로(route/weather): 서명된 POST 만 허용 ──
  if(['/__radiomate/route','/__radiomate/weather'].includes(url.pathname)){

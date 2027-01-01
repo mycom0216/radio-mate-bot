@@ -28,7 +28,7 @@ test('registered DJ directory counts unique persisted accounts, excludes demo, n
  }finally{store.db.close();}
 });
 
-test('live HTTP: real directory is operator-only, no profile leakage, all 100 MP3 assets support HEAD and range',async t=>{
+test('live HTTP: real directory is operator-only, no profile leakage, all 200 MP3 assets support HEAD and range',async t=>{
  const data=mkdtempSync(join(tmpdir(),'rm-members-')),key='61'.repeat(32),proxy='ae'.repeat(32);
  t.after(()=>rmSync(data,{recursive:true,force:true}));
  const store=new Store(join(data,'studio.sqlite'));
@@ -60,7 +60,7 @@ test('live HTTP: real directory is operator-only, no profile leakage, all 100 MP
   const permitted=await req(path,{cookie:'dj-owner'});
   assert.equal(permitted.status,200);assert.equal(permitted.headers.get('cache-control'),'no-store');
   assert.deepEqual(await permitted.json(),{total:2,page:0,pages:1,memberPageSize:50,members:[{nickname:null},{nickname:'관리자 <닉네임>'}]});
-  assert.equal(builtInTracks.length,100);
+  assert.equal(builtInTracks.length,200);
   const hashes=new Set();
   for(const track of builtInTracks){
    const bytes=readFileSync(new URL('../public'+track.url,import.meta.url));

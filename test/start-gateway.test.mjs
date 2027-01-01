@@ -87,3 +87,39 @@ test('no indefinite retries and no success reported for a sleeping or unavailabl
   assert.equal(stopped.status,503);
   assert.equal(elapsed,11300);
 });
+
+test('pinned public original audio supports ranges and never forwards authentication',async()=>{
+  const revision='a'.repeat(40);
+  const {gateway:published}=await import('data:text/javascript;base64,'+Buffer.from(buildGateway({audioRevision:revision})).toString('base64'));
+  const name='rm-library-200.mp3',data=file(name);
+  const fetcher=async r=>{
+    assert.equal(r.url,'https://raw.githubusercontent.com/mycom0216/radio-mate-bot/'+revision+'/public/'+name);
+    assert.equal(r.method,'GET');
+    for(const header of ['cookie','authorization','x-radiomate-proxy','oai-test'])assert.equal(r.headers.get(header),null);
+    return new Response(data);
+  };
+  const secret={cookie:'session=test',authorization:'Bearer test','x-radiomate-proxy':'fake','oai-test':'private'};
+  const head=await published(req('/'+name,{method:'HEAD',headers:secret}),env,fetcher);
+  assert.equal(head.status,200);
+  assert.equal(head.headers.get('content-length'),String(data.length));
+  assert.equal((await head.arrayBuffer()).byteLength,0);
+  assert.equal(head.headers.get('x-radiomate-source'),'repository-audio');
+  const part=await published(req('/'+name,{headers:{...secret,range:'bytes=5-320'}}),env,fetcher);
+  assert.equal(part.status,206);
+  assert.equal(part.headers.get('content-range'),`bytes 5-320/${data.length}`);
+  assert.deepEqual(Buffer.from(await part.arrayBuffer()),data.subarray(5,321));
+  assert.equal((await published(req('/'+name,{headers:{range:'bytes=10-2'}}),env,()=>{throw Error()})).status,416);
+  const full=await published(req('/'+name),env,fetcher);
+  assert.deepEqual(Buffer.from(await full.arrayBuffer()),data);
+  let fallback=false;
+  const corrupted=await published(req('/'+name,{headers:{cookie:'session=test'}}),env,async r=>{
+    if(r.url.startsWith('https://raw.githubusercontent.com/'))return new Response(new Uint8Array(data.length));
+    fallback=true;
+    assert.equal(r.url,env.RAILWAY_ORIGIN+'/'+name);
+    assert.equal(r.headers.get('x-radiomate-proxy'),env.RADIOMATE_PROXY_KEY);
+    return new Response('origin');
+  });
+  assert.equal(await corrupted.text(),'origin');
+  assert.equal(fallback,true);
+  assert.throws(()=>buildGateway({audioRevision:'bad'}),/Invalid/);
+});

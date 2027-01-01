@@ -21,7 +21,7 @@ REQUIRED = {
     "public/rm-morning-coffee.mp3", "public/rm-breeze-guitar.mp3", "public/rm-dream-frequency.mp3",
     "public/rm-cafe-bossa.mp3", "public/rm-piano-moon.mp3", "public/rm-slow-evening.mp3",
     "public/rm-cloud-hop.mp3", "public/rm-city-light.mp3", "public/rm-late-jazz.mp3", "public/rm-quiet-horizon.mp3",
-    *(f"public/rm-library-{number:03d}.mp3" for number in range(16, 101)),
+    *(f"public/rm-library-{number:03d}.mp3" for number in range(16, 201)),
     "registered-members.mjs",
     "public/portal.mjs", "public/music-library.mjs",
     "public/invite.html", "public/guide.pdf", "public/commands.pdf",
