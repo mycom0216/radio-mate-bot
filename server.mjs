@@ -42,6 +42,7 @@ import {botStats} from './bot-volume.mjs';
 import {applySongAction} from './song-queue.mjs';
 import {AndroidAuth} from './android-auth.mjs';
 import {Sessions} from './sessions.mjs';
+import {studioSessionKey,trustedClientIp,crossOriginBrowser,BoundedRateLimits} from './security.mjs';
 import {BotCall} from './bot-call.mjs';
 import {oauthCookieName,oauthCookieMatches,oauthProviderError,oauthFailurePage} from './oauth-flow.mjs';
 import {MobileLink} from './mobile-link.mjs';
@@ -86,7 +87,7 @@ const trustProxy=env.TRUST_PROXY==='1'||env.TRUST_PROXY==='true';
 const proxyKey=env.RADIOMATE_PROXY_KEY;
 if(proxyKey!==undefined&&!/^[a-f0-9]{64}$/.test(proxyKey))throw Error('게이트웨이 인증 설정을 확인하세요.');
 // 요청의 클라이언트 IP. 속도 제한(attempts)·음성 접수 제한의 키로 쓰입니다.
-function clientIp(req){if(trustProxy){const f=String(req.headers['x-forwarded-for']||'').split(',').pop().trim();if(f)return f;}return req.socket.remoteAddress||'';}
+function clientIp(req){return trustedClientIp(req.socket.remoteAddress,req.headers['x-forwarded-for'],trustProxy);}
 // 운영 환경 안전 장치: HTTPS 주소와 올바른 TOKEN_KEY가 없으면 서버를 아예 시작하지 않습니다.
 if(production&&(!env.PUBLIC_URL.startsWith('https://')||!/^[a-fA-F0-9]{64}$/.test(env.TOKEN_KEY||'')))throw Error('운영 환경에는 PUBLIC_URL HTTPS와 TOKEN_KEY가 필요합니다.');
 // DATA: DB(studio.sqlite)·음성·캡처·백업이 쌓이는 폴더. STATE_DIR: 자동 운영 관리자가 상태 JSON을 두는 폴더.
@@ -149,7 +150,8 @@ const demoId='demo';if(!production)store.create(demoId,'나의 첫 라디오');
 const memberAdmins=adminIds(env.RADIOMATE_ADMIN_SPOON_IDS);
 const builtInAudioPaths=new Set(builtInTracks.map(track=>track.url));
 // 로그인 세션 저장소, oauth: 진행 중인 스푼 연결 요청(state 해시 -> 정보, 10분 유효), attempts: 요청 횟수 제한용 카운터.
-const sessions=new Sessions(store.db,{key:env.TOKEN_KEY,volatile:isDemo}),oauth=new Map(),attempts=new Map();
+const sessions=new Sessions(store.db,{key:env.TOKEN_KEY,volatile:isDemo}),oauth=new Map(),attempts=new BoundedRateLimits();
+function rateLimit(res,scope,key,limit,message='요청이 너무 많습니다. 잠시 후 다시 시도해주세요.'){const result=attempts.take(scope,key,limit);if(!result.allowed){res.setHeader('Retry-After',String(result.retryAfter));throw Object.assign(Error(message),{status:429});}}
 // 안드로이드 앱 로그인 일회용 코드.
 const androidAuth=new AndroidAuth();
 // PC에서 발급해 폰으로 로그인을 넘기는 일회용 코드(스푼 연결 동의가 있는 방만).
@@ -157,18 +159,17 @@ const mobileLink=new MobileLink({authorized:room=>!!store.db.prepare('SELECT 1 F
 // SHA-256 hex. 세션 쿠키 값·OAuth state를 서버 저장소에는 해시로만 두기 위해 씁니다(저장소가 유출돼도 쿠키를 재현할 수 없음).
 const digest=x=>createHash('sha256').update(x).digest('hex');
 // 요청 쿠키의 studio 값을 해시해 세션 저장소 키로 만듭니다.
-function sessionKey(req){const cookie=(req.headers.cookie||'').split(';').map(x=>x.trim()).find(x=>x.startsWith('studio='))?.slice(7);return digest(cookie||'');}
+function sessionKey(req){return studioSessionKey(req.headers.cookie);}
 // 현재 요청의 세션(없거나 만료·방 삭제면 null).
-function session(req){const s=sessions.get(sessionKey(req));return s&&s.expires>Date.now()&&servicesFor(s.room).store.load(s.room)?s:null;}
+function session(req){const key=sessionKey(req);if(!key)return null;const s=sessions.get(key);return s&&s.expires>Date.now()&&servicesFor(s.room).store.load(s.room)?s:null;}
 // 새 로그인 세션을 만들고 쿠키를 심습니다. 기본 12시간(체험은 1시간). 쿠키 값은 32바이트 난수, csrf 토큰은 별도 난수입니다.
-function newSession(res,room,lifetime=12*3600000){const value=randomBytes(32).toString('hex'),s={room,csrf:randomBytes(24).toString('hex'),expires:Date.now()+lifetime};sessions.set(digest(value),s);res.setHeader('Set-Cookie',`studio=${value}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${Math.floor(lifetime/1000)}${production?'; Secure':''}`);return s;}
+function newSession(req,res,room,lifetime=12*3600000){const value=randomBytes(32).toString('hex'),s={room,csrf:randomBytes(24).toString('hex'),expires:Date.now()+lifetime};sessions.set(digest(value),s);const old=sessionKey(req);if(old)sessions.delete(old);res.appendHeader('Set-Cookie',`studio=${value}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${Math.floor(lifetime/1000)}${production?'; Secure':''}`);return s;}
 // JSON 응답 도우미. no-store 로 캐시를 막습니다.
 function reply(res,status,data){res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});res.end(JSON.stringify(data));}
 // JSON 본문 읽기(http-utils.mjs)의 별칭.
 const body=readJSON;
-// 관리자 API 공통 관문: 세션이 없으면 401. GET이 아니면 Origin(있으면 PUBLIC_URL과 같아야 함)과 CSRF 토큰을 추가 검사합니다(403).
-function requireSession(req){const s=session(req);if(!s)throw Object.assign(Error('로그인이 필요합니다.'),{status:401});if(req.method!=='GET'){
-  const origin=req.headers.origin;if(origin&&origin!==env.PUBLIC_URL)throw Object.assign(Error('허용되지 않은 출처입니다.'),{status:403});
+// 관리자 API 공통 관문: 다른 출처의 브라우저를 거부하며, 유효 세션 및 변경 요청의 CSRF 토큰을 검사한다.
+function requireSession(req){if(crossOriginBrowser(req.headers,env.PUBLIC_URL))throw Object.assign(Error('허용되지 않은 출처입니다.'),{status:403});const s=session(req);if(!s)throw Object.assign(Error('로그인이 필요합니다.'),{status:401});if(req.method!=='GET'){
   const a=Buffer.from(req.headers['x-csrf-token']||''),b=Buffer.from(s.csrf);if(a.length!==b.length||!timingSafeEqual(a,b))throw Object.assign(Error('새로고침 후 다시 시도해주세요.'),{status:403});
 }return s;}
 // 동시 편집 충돌 방지(낙관적 잠금): 화면이 읽은 settingsRevision 이 현재와 다르면 409. 다른 탭·채팅 명령으로 바뀐 설정을 덮어쓰지 않기 위함.
@@ -181,6 +182,9 @@ function automationRuntime(){try{const data=JSON.parse(readFileSync(join(STATE_D
 function safeRoom(room){const {store,spoon,engine:roomEngine}=servicesFor(room);const r=store.load(room);return {...r,guided:undefined,plan:planSummary(r,Date.now()),botApp:isDemo(room)?{saved:false,active:false,hint:''}:spoon.botAppStatus(room),profileSync:isDemo(room)?{enabled:false,online:false,state:'disabled'}:profileBridge.status(room),choiceProgress:roomEngine.liveSummary(r,Date.now()),captureStatus:isDemo(room)?null:spoon.captures.diagnostics(room),systemAutomation:isDemo(room)?{enabled:false}:automationRuntime(),id:isDemo(room)?'demo':r.id,connection:isDemo(room)?'테스트 모드 · 실제 방송 미연결':spoon.status.get(room)||'미연결',djStatus:activeDjStatus(r,Date.now()),djLabel:djLabel(r),connect:isDemo(room)?null:connectionView(r,spoon.connectionInfo(room)),logs:store.logs(room),botStats:botStats(store.db,room,Date.now()),outbox:spoon.outbox.list(room),backups:store.db.prepare('SELECT id,time,reason FROM backups WHERE room=? ORDER BY time DESC LIMIT 20').all(room).map(x=>({...x,reason:backupLabel(x.reason)}))};}
 // HTTP 서버 본체. 모든 요청이 이 하나의 핸들러를 지나며, try 안에서 라우트를 위에서부터 차례로 검사합니다.
 const server=createServer(async(req,res)=>{
+  res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','strict-origin-when-cross-origin');res.setHeader('X-Frame-Options','DENY');
+  res.setHeader('Permissions-Policy','payment=(), usb=()');
+  if(production)res.setHeader('Strict-Transport-Security','max-age=31536000');
   if(proxyKey&&!(req.method==='GET'&&['/ready','/health'].includes(req.url))){
     const provided=req.headers['x-radiomate-proxy'];
     if(typeof provided!=='string'||!/^[a-f0-9]{64}$/.test(provided)||!timingSafeEqual(Buffer.from(provided),Buffer.from(proxyKey))){
@@ -188,13 +192,18 @@ const server=createServer(async(req,res)=>{
     }
     delete req.headers['x-radiomate-proxy'];
   }
-  res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','strict-origin-when-cross-origin');res.setHeader('X-Frame-Options','DENY');
   // CSP(콘텐츠 보안 정책): 같은 출처 + YouTube 플레이어만 허용하고 프레임 삽입·외부 연결을 막습니다. 새 외부 스크립트/이미지를 쓰려면 여기에 추가해야 합니다.
-  res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self' https://www.youtube.com https://s.ytimg.com; frame-src https://www.youtube.com https://www.youtube-nocookie.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
+  res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self' https://www.youtube.com https://s.ytimg.com; frame-src https://www.youtube.com https://www.youtube-nocookie.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'");
   try{
     // 이후 코드(음성 접수 제한 등)가 쓰도록 요청 객체에 클라이언트 IP를 붙입니다.
     req.clientIp=clientIp(req);
     const url=new URL(req.url,env.PUBLIC_URL),path=url.pathname;
+    if(path.startsWith('/api/')||path.startsWith('/oauth/')){res.setHeader('Cache-Control','no-store');res.setHeader('Referrer-Policy','no-referrer');}
+    if(path==='/api/session'||path.startsWith('/api/admin/')||path==='/api/demo'||path.startsWith('/api/mobile/')||path==='/api/android/exchange'){
+      res.setHeader('Cross-Origin-Resource-Policy','same-origin');
+      res.setHeader('Vary','Origin, Sec-Fetch-Site');
+      if(crossOriginBrowser(req.headers,env.PUBLIC_URL))throw Object.assign(Error('허용되지 않은 출처입니다.'),{status:403});
+    }
     // [공개·비밀 링크] /broadcast-overlay/<토큰>은 OBS 브라우저 소스 화면입니다. 토큰이 유효해야 화면을 내려줍니다.
     const broadcastPage=/^\/broadcast-overlay\/([A-Za-z0-9_-]{43})$/.exec(path);
     if(broadcastPage&&req.method==='GET'){
@@ -267,6 +276,7 @@ const server=createServer(async(req,res)=>{
       if(req.method==='GET'){reply(res,200,botCall.status(room));return;}
       if(req.method!=='POST')throw Object.assign(Error('허용되지 않은 요청입니다.'),{status:405});
       if(req.headers.origin!==env.PUBLIC_URL)throw Object.assign(Error('호출 페이지에서 버튼을 눌러주세요.'),{status:403});
+      rateLimit(res,'public-call',req.clientIp,30);
       const data=await readJSON(req);
       if(data.action==='device-code'){reply(res,200,botCall.deviceCode(room));return;}
       reply(res,200,await botCall.summon(room));return;
@@ -275,11 +285,8 @@ const server=createServer(async(req,res)=>{
     if(path==='/api/bot-call-code'){
       if(req.method!=='POST')throw Object.assign(Error('허용되지 않은 요청입니다.'),{status:405});
       if(req.headers.origin!==env.PUBLIC_URL)throw Object.assign(Error('호출 코드 입력 화면에서 요청해주세요.'),{status:403});
-      // 속도 제한(rate limit) 패턴: attempts Map에 키(용도+IP)별 {time:구간 시작, count:횟수}를 둡니다. 60초(60000ms)가 지나면 0으로 리셋, 10회를 넘으면 429(Too Many Requests).
-      // attempts가 2000개 이상이면 새 키는 받지 않아 공격으로 메모리가 무한히 늘어나는 것을 막습니다(오래된 항목은 1분마다 cleanup이 삭제). 이 패턴은 아래 mobile·android·demo 라우트에서도 반복됩니다.
-      const key='device-code:'+req.clientIp,now=Date.now(),rate=attempts.get(key)||{time:now,count:0};if(now-rate.time>=60000){rate.time=now;rate.count=0;}
-      if(attempts.size>=2000&&!attempts.has(key))throw Object.assign(Error('잠시 후 다시 시도해주세요.'),{status:429});
-      attempts.set(key,rate);if(++rate.count>10)throw Object.assign(Error('입력 횟수를 초과했습니다. 1분 뒤 다시 시도해주세요.'),{status:429});
+      // 용도별 제한 저장소를 분리하고 한도 초과 시 Retry-After와 429를 반환한다.
+      rateLimit(res,'device-code',req.clientIp,10,'입력 횟수를 초과했습니다. 잠시 후 다시 시도해주세요.');
       const data=await readJSON(req),token=botCall.resolveCode(data.code);
       if(!token)throw Object.assign(Error('호출 코드가 올바르지 않거나 만료되었습니다. DJ가 새 코드를 확인해야 합니다.'),{status:404});
       reply(res,200,{url:env.PUBLIC_URL+'/call/'+token});return;
@@ -319,9 +326,7 @@ const server=createServer(async(req,res)=>{
     // 로그인 없이 볼 수 있지만(소스는 GitHub 에 공개), 한 IP 가 1분에 120번까지만 — 오래 켜 두는 방송 모드(파일을 이어서 여는 정도)는 넉넉하고 긁어 가기는 막아요.
     // 목록에 없는 경로는 404 라서 ../ 같은 경로 조작이나 .env 요청은 통하지 않아요.
     if((path==='/api/source/tree'||path==='/api/source/file')&&req.method==='GET'){
-      const key='source:'+req.clientIp,now=Date.now(),rate=attempts.get(key)||{time:now,count:0};if(now-rate.time>=60000){rate.time=now;rate.count=0;}
-      if(attempts.size>=2000&&!attempts.has(key))throw Object.assign(Error('잠시 후 다시 시도해주세요.'),{status:429});
-      attempts.set(key,rate);if(++rate.count>120)throw Object.assign(Error('요청이 많아요. 1분 뒤 다시 시도해주세요.'),{status:429});
+      rateLimit(res,'source',req.clientIp,120);
       res.setHeader('Cache-Control','no-cache');
       if(path==='/api/source/tree'){reply(res,200,sourceViewer.list());return;}
       const file=sourceViewer.read(url.searchParams.get('path'));if(!file)throw Object.assign(Error('볼 수 없는 파일이에요.'),{status:404});
@@ -358,6 +363,7 @@ const server=createServer(async(req,res)=>{
       if(req.method!=='GET'){res.setHeader('Allow','GET');reply(res,405,{error:'GET 요청만 지원합니다.'});return;}
       const s=requireSession(req);
       if(isDemo(s.room)||!memberAdmins.has(String(s.room))){reply(res,403,{error:'운영자 계정만 가입자 명단을 확인할 수 있습니다.'});return;}
+      rateLimit(res,'registered-members',sessionKey(req),30);
       const page=Number(url.searchParams.get('page')??0);
       if(!Number.isSafeInteger(page)||page<0){reply(res,400,{error:'올바른 페이지를 입력해 주세요.'});return;}
       try{reply(res,200,registeredMemberPage(liveServices.store.db,page));}
@@ -370,6 +376,7 @@ const server=createServer(async(req,res)=>{
     const operatorOk=()=>{
       const token=String(env.OPERATOR_TOKEN||'');
       if(token.length<24){reply(res,404,{error:'없는 주소입니다.'});return false;}
+      rateLimit(res,'operator',req.clientIp,30);
       const given=/^Bearer (.+)$/.exec(req.headers.authorization||'')?.[1]||'',digest=x=>createHash('sha256').update(x).digest();
       if(!timingSafeEqual(digest(given),digest(token))){reply(res,401,{error:'인증이 필요합니다.'});return false;}
       return true;
@@ -406,21 +413,16 @@ const server=createServer(async(req,res)=>{
     // [공개·코드 인증] POST /api/mobile/preview, /api/mobile/exchange : PC에서 발급한 모바일 연결 코드(예: M-XXXXX-XXXXX)로 폰에서 로그인. preview는 확인만, exchange는 코드를 소모하고 세션 쿠키를 발급합니다. IP당 분당 10회 제한, Origin 검사.
     if(['/api/mobile/preview','/api/mobile/exchange'].includes(path)&&req.method==='POST'){
       if(req.headers.origin!==env.PUBLIC_URL)throw Object.assign(Error('모바일 연결 화면에서 요청해주세요.'),{status:403});
-      const key='mobile-link:'+req.clientIp,now=Date.now(),rate=attempts.get(key)||{time:now,count:0};
-      if(now-rate.time>=60000){rate.time=now;rate.count=0;}
-      if(attempts.size>=2000&&!attempts.has(key))throw Object.assign(Error('잠시 후 다시 시도해주세요.'),{status:429});attempts.set(key,rate);
-      if(++rate.count>10)throw Object.assign(Error('모바일 연결 시도가 많습니다. 1분 후 다시 시도해주세요.'),{status:429});
+      rateLimit(res,'mobile-link',req.clientIp,10);
       const data=await readJSON(req,{limit:2048}),entry=mobileLink.preview(data.code),dj=store.load(entry.room).name;
       if(path==='/api/mobile/preview'){reply(res,200,{dj,expiresAt:entry.expiresAt});return;}
-      const room=mobileLink.redeem(data.code);newSession(res,room);reply(res,200,{ok:true,dj});return;
+      const room=mobileLink.redeem(data.code);newSession(req,res,room);reply(res,200,{ok:true,dj});return;
     }
     // [공개·코드 인증] POST /api/android/exchange : 앱이 받은 일회용 code와 verifier(PKCE)로 세션 발급. IP당 분당 20회 제한.
     if(path==='/api/android/exchange'&&req.method==='POST'){
       if(req.headers.origin&&req.headers.origin!==env.PUBLIC_URL)throw Object.assign(Error('허용되지 않은 출처입니다.'),{status:403});
-      const key='android:'+req.clientIp,now=Date.now(),rate=attempts.get(key)||{time:now,count:0};
-      if(now-rate.time>60000){rate.time=now;rate.count=0;}if(++rate.count>20)throw Object.assign(Error('연결 시도가 너무 많습니다. 잠시 후 다시 시도해주세요.'),{status:429});
-      if(attempts.size>2000&&!attempts.has(key))throw Object.assign(Error('잠시 후 다시 시도해주세요.'),{status:429});attempts.set(key,rate);
-      const b=await body(req),room=androidAuth.redeem(b.code,b.verifier);newSession(res,room);reply(res,200,{ok:true});return;
+      rateLimit(res,'android',req.clientIp,20);
+      const b=await body(req),room=androidAuth.redeem(b.code,b.verifier);newSession(req,res,room);reply(res,200,{ok:true});return;
     }
     // [공개] /listener/* : 청취자 음성 확장 화면 파일 목록(허용 목록에 있는 파일만 제공해 경로 조작을 막음).
     const listenerFiles={'/listener/':'panel.html','/listener/panel.css':'panel.css','/listener/panel.mjs':'panel.mjs','/listener/speech.mjs':'speech.mjs','/listener/shared.mjs':'shared.mjs','/listener/icon.png':'icon.png','/listener/guide.html':'guide.html'};
@@ -434,14 +436,15 @@ const server=createServer(async(req,res)=>{
       if(req.headers.origin&&req.headers.origin!==env.PUBLIC_URL)throw Error('허용되지 않은 출처입니다.');
       if(publicDemo){
         const current=session(req);if(current&&sandbox.has(current.room)){reply(res,200,{csrf:current.csrf});return;}
-        const key='preview:'+req.clientIp,now=Date.now(),rate=attempts.get(key)||{time:now,count:0};if(now-rate.time>60000){rate.time=now;rate.count=0;}if(++rate.count>5||attempts.size>2000)throw Object.assign(Error('테스트 화면을 너무 자주 열었습니다. 잠시 후 다시 시도해주세요.'),{status:429});attempts.set(key,rate);
-        const room=sandbox.create(),s=newSession(res,room,3600000);reply(res,200,{csrf:s.csrf});return;
+        rateLimit(res,'preview',req.clientIp,5);
+        const room=sandbox.create(),s=newSession(req,res,room,3600000);reply(res,200,{csrf:s.csrf});return;
       }
       const remote=req.socket.remoteAddress||'';if(!['127.0.0.1','::1','::ffff:127.0.0.1'].includes(remote))throw Error('테스트 모드는 이 PC에서만 가능합니다.');
-      const s=newSession(res,demoId);reply(res,200,{csrf:s.csrf});return;
+      const s=newSession(req,res,demoId);reply(res,200,{csrf:s.csrf});return;
     }
     // [공개] GET /oauth/start : 스푼 OAuth 시작. state(난수)를 만들어 서버에는 해시만 저장하고, 같은 값을 HttpOnly 쿠키(/oauth 경로 한정, 10분)로 브라우저에 심은 뒤 스푼 동의 화면으로 302 이동합니다. 옵션: app_challenge(앱 PKCE), bot=own(내 봇 앱으로 재연결, 로그인 필요), handle(@아이디 표시용), return_to=invite.
     if(path==='/oauth/start'&&req.method==='GET'){
+      rateLimit(res,'oauth-start',req.clientIp,20);
       if(!spoon.configured())throw Error('서버의 SPOON_CLIENT_ID와 SPOON_CLIENT_SECRET을 설정해주세요.');
       const appChallenge=url.searchParams.get('app_challenge')||'';
       if(appChallenge&&!AndroidAuth.validChallenge(appChallenge))throw Error('올바르지 않은 앱 연결 요청입니다.');
@@ -454,16 +457,18 @@ const server=createServer(async(req,res)=>{
       // state = CSRF(다른 사이트가 사용자를 속여 연결을 시작시키는 공격) 방지용 난수. 같은 값이 (a) 스푼 동의 화면 주소와 (b) 브라우저 쿠키로 따로 가서, 콜백에서 둘이 일치해야 "이 브라우저에서 시작한 요청"임을 확인합니다.
       // 서버 메모리(oauth Map)에는 digest(state)만 두고 10분(10*60000ms) 유효하며, 요청 정보(앱 연결 PKCE challenge·@아이디·내 봇 방·돌아갈 주소)를 함께 기억합니다. 쿠키 Max-Age=600은 초 단위 10분입니다.
       // 마지막 줄: client_id는 내 봇 앱이면 DJ의 앱, 아니면 서버 공용 앱 ID. scope는 요청할 권한 목록. 302는 "다른 주소로 이동하라"는 응답 코드이며 Location이 스푼 동의 화면입니다.
-      const state=randomBytes(32).toString('hex');oauth.set(digest(state),{expires:Date.now()+10*60000,appChallenge,handle,ownRoom,returnTo:url.searchParams.get('return_to')==='invite'?'/invite':'/'});res.setHeader('Set-Cookie',`${oauthCookieName(state)}=${state}; HttpOnly; SameSite=Lax; Path=/oauth; Max-Age=600${production?'; Secure':''}`);console.log('oauth: authorization-started');
+      const state=randomBytes(32).toString('hex');oauth.set(digest(state),{expires:Date.now()+10*60000,appChallenge,handle,ownRoom,ownSession:ownRoom?sessionKey(req):null,returnTo:url.searchParams.get('return_to')==='invite'?'/invite':'/'});res.setHeader('Set-Cookie',`${oauthCookieName(state)}=${state}; HttpOnly; SameSite=Lax; Path=/oauth; Max-Age=600${production?'; Secure':''}`);console.log('oauth: authorization-started');
       const q=new URLSearchParams({response_type:'code',client_id:ownRoom?spoon.botApp(ownRoom).clientId:env.SPOON_CLIENT_ID,redirect_uri:`${env.PUBLIC_URL}/oauth/callback`,scope:oauthScope(env),state});res.writeHead(302,{Location:`https://developers.spooncast.net/${spoonRegion(env)}/oauth/authorize?${q}`});res.end();return;
     }
     // [공개] GET /oauth/callback : 스푼이 돌려보내는 주소. 순서: state 유효·미사용 확인 -> 쿠키로 같은 브라우저 확인 -> state 즉시 폐기(재사용 방지) -> 오류 처리 -> code를 토큰으로 교환해 방 연결(spoon.connect) -> 앱 흐름이면 일회용 코드가 담긴 안내 화면, 아니면 세션 쿠키 발급 후 이동. 실패 시 맨 아래 catch 에서 전용 실패 페이지를 보여 줍니다.
     if(path==='/oauth/callback'&&req.method==='GET'){
       const state=url.searchParams.get('state')||'';
-      const pending=oauth.get(digest(state));
+      const pending=oauthCookieName(state)?oauth.get(digest(state)):null;
       if(!pending||pending.expires<Date.now())throw Object.assign(Error('연결 요청이 만료되었거나 이미 처리되었습니다. DJ 연결을 다시 시작해주세요.'),{oauthReason:'expired-or-used'});
       if(!oauthCookieMatches(req.headers.cookie,state))throw Object.assign(Error('연결을 시작한 브라우저를 확인할 수 없습니다. 앱·다른 브라우저로 이동했거나 쿠키가 차단되었을 수 있습니다. 같은 브라우저에서 DJ 연결을 다시 시작해주세요.'),{oauthReason:'browser-cookie-missing'});
       oauth.delete(digest(state));
+      res.appendHeader('Set-Cookie',`${oauthCookieName(state)}=; HttpOnly; SameSite=Lax; Path=/oauth; Max-Age=0${production?'; Secure':''}`);
+      if(pending.ownRoom&&(sessionKey(req)!==pending.ownSession||session(req)?.room!==pending.ownRoom))throw Object.assign(Error('DJ 로그인 세션이 변경되었습니다. 다시 연결해주세요.'),{status:403,oauthReason:'session-changed'});
       if(url.searchParams.has('error'))throw oauthProviderError(url.searchParams.get('error'));
       const code=url.searchParams.get('code');if(!code)throw Error('스푼 연결이 취소되었습니다.');
       const room=await spoon.connect(code,{handle:pending.handle,ownRoom:pending.ownRoom});
@@ -473,7 +478,7 @@ const server=createServer(async(req,res)=>{
         res.setHeader('Referrer-Policy','no-referrer');res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'});
         res.end(`<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>라디오메이트 앱 연결</title><body style="font-family:sans-serif;background:#fff4fa;padding:40px;text-align:center"><h1>DJ 계정 연결 완료</h1><p>2분 안에 아래 버튼으로 앱에 돌아가세요.</p><p><a style="display:inline-block;padding:20px;background:#a94778;color:white;border-radius:18px" href="radiomate://auth?code=${appCode}">라디오메이트 앱으로 돌아가기</a></p><p>앱이 열리지 않으면 설치 여부를 확인하고 앱에서 다시 연결해주세요.</p></body></html>`);return;
       }
-      newSession(res,room);res.writeHead(302,{Location:pending.returnTo||'/'});res.end();return;
+      newSession(req,res,room);res.writeHead(302,{Location:pending.returnTo||'/'});res.end();return;
     }
     // ===== 5) 관리자(DJ) API =====
     // 여기부터 /api/* 는 모두 로그인 세션 필수입니다(requireSession: 세션 쿠키 + POST는 Origin·CSRF). roomId는 세션이 가리키는 본인 방이며, 다른 방의 데이터는 요청 파라미터로 고를 수 없습니다.
@@ -560,7 +565,8 @@ const server=createServer(async(req,res)=>{
       // [POST 계열: 변경]
       if(req.method!=='POST')throw Object.assign(Error('지원하지 않는 요청입니다.'),{status:404});
       // 여기 속도 제한의 키는 IP가 아니라 쿠키 해시입니다(로그인한 DJ 한 명 기준). 체험 방은 분당 60회, 실제 방은 180회까지.
-      const key=digest(req.headers.cookie||'');const a=attempts.get(key)||{time:Date.now(),count:0};if(Date.now()-a.time>60000){a.time=Date.now();a.count=0;}if(++a.count>(sandbox?.has(roomId)?60:180))throw Object.assign(Error('요청이 너무 많습니다.'),{status:429});attempts.set(key,a);
+      // 세션의 실제 인증 키만 사용하므로 부가 쿠키를 바꿔도 요청 제한은 초기화되지 않는다.
+      if(path!=='/api/logout')rateLimit(res,'dj-write',sessionKey(req),sandbox?.has(roomId)?60:180);
       const b=await readJSON(req,{limit:path==='/api/settings'?512000:256000});
       // [DJ] POST /api/broadcast-overlay {action:'issue'|'revoke'} : OBS 읽기 전용 링크를 발급하거나 즉시 해지합니다.
       // 토큰 원문은 발급 응답에만 담기고 저장소에는 해시만 남습니다. 데모에서는 공개 링크를 만들 수 없습니다.
@@ -638,10 +644,10 @@ const server=createServer(async(req,res)=>{
         if(isDemo(roomId))throw Error('테스트 방송은 계정 삭제 대상이 아닙니다.');
         mobileLink.revoke(roomId);profileBridge.forget(roomId);const result=await spoon.disconnect(roomId);spoon.removeBotApp(roomId);spoon.captures.remove(roomId,null);deleteRoom(store,voice,roomId); // 서버에 보관된 후원 캡처도 함께 삭제
         for(const [key,value] of sessions)if(value.room===roomId)sessions.delete(key);
-        res.setHeader('Set-Cookie','studio=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0');reply(res,200,{ok:true,...result});return;
+        res.setHeader('Set-Cookie','studio=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0'+(production?'; Secure':''));reply(res,200,{ok:true,...result});return;
       }
       // [DJ] POST /api/logout : 세션 삭제와 쿠키 만료. 체험 방이면 방 자체도 삭제합니다.
-      if(path==='/api/logout'){sessions.delete(sessionKey(req));if(sandbox?.has(roomId))sandbox.remove(roomId);res.setHeader('Set-Cookie','studio=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0');reply(res,200,{ok:true});return;}
+      if(path==='/api/logout'){sessions.delete(sessionKey(req));if(sandbox?.has(roomId))sandbox.remove(roomId);res.setHeader('Set-Cookie','studio=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0'+(production?'; Secure':''));reply(res,200,{ok:true});return;}
       // [DJ] POST /api/settings {settings, botProfile?, expectedRevision} : 방 설정 저장. validateSettings로 값을 검증하고, 저장 전 자동 백업, 동시 편집 충돌 검사, 봇 이름이 스푼 닉네임과 다르면 채팅 앞 이름표를 켭니다.
       if(path==='/api/settings'){
         const profile=b.botProfile===undefined?null:validateBotProfile(b.botProfile);const settings=validateSettings(profile?{...b.settings,chatName:profile.name}:b.settings);let oldName='';store.transaction(roomId,r=>{checkSettingsRevision(r,b.expectedRevision);store.backup(roomId);const old=r.settings;oldName=old.chatName;if(profile&&profile.name!==oldName)settings.botNameTag=!r.ownBot&&profile.name!==spoonBot.name;/* 스푼 닉네임과 다른 이름이면 이 방송 채팅 앞에 [이름] */engine.syncBuffs(r);r.settings=settings;if(profile)r.botAvatar=profile.avatar;stampDjRank(old,settings);engine.syncBuffs(r);r.settingsRevision=(r.settingsRevision||0)+1;if(JSON.stringify([old.autoChatEnabled,old.autoChatMode,old.autoChatMinutes,old.autoChatMessages])!==JSON.stringify([settings.autoChatEnabled,settings.autoChatMode,settings.autoChatMinutes,settings.autoChatMessages]))delete r.autoChat;if(b.name)r.name=String(b.name).slice(0,50);store.log(roomId,'dj','settings-update',{});});
@@ -821,7 +827,10 @@ const server=createServer(async(req,res)=>{
       console.error('oauth: callback-failed '+(e.oauthReason||'token-or-identity-exchange'));
       res.writeHead(e.status||400,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Referrer-Policy':'no-referrer'});res.end(oauthFailurePage(e.message));return;
     }
-    if(e.status===413)res.setHeader('Connection','close');reply(res,e.status||400,{error:e.message});
+    if(e.status===413)res.setHeader('Connection','close');
+    const internal=(e.status>=500||typeof e.code==='string');
+    if(internal){console.error('http: internal-error');reply(res,e.status>=500&&e.status<=599?e.status:500,{error:'서버 처리 중 오류가 발생했습니다.'});return;}
+    reply(res,e.status||400,{error:e.message});
   }
 });
 // Bound slow headers/uploads and idle keep-alive sockets on the public server.
@@ -833,7 +842,7 @@ for(const id of store.ids())if(id!==demoId){store.transaction(id,r=>{if(env.AUTO
 // (참고: spoon.mjs의 tick 설명에는 "1초 단위"라고 적혀 있으나 실제 호출 간격은 아래 5000ms = 5초입니다. 겹쳐 실행은 tick 안의 ticking 플래그가 막습니다.)
 const timer=setInterval(()=>spoon.tick().catch(e=>console.error('scheduler:',e.message)),5000);
 // 1분마다 메모리 정리: 체험 방 만료, 오래된 일회용 코드·세션·OAuth state·횟수 카운터 삭제.
-const cleanup=setInterval(()=>{sandbox?.expire();sandbox?.services.store.prune({eventsKeep:2000,backupsKeep:5,auditDays:1});sandbox?.services.spoon.donationVoice.prune();androidAuth.prune();mobileLink.prune();spoon.captures.prune();spoon.donationVoice.prune();const now=Date.now();for(const [k,s] of sessions)if(s.expires<now)sessions.delete(k);for(const [k,t]of oauth)if(t.expires<now)oauth.delete(k);for(const [k,a]of attempts)if(now-a.time>60000)attempts.delete(k);},60000);
+const cleanup=setInterval(()=>{sandbox?.expire();sandbox?.services.store.prune({eventsKeep:2000,backupsKeep:5,auditDays:1});sandbox?.services.spoon.donationVoice.prune();androidAuth.prune();mobileLink.prune();spoon.captures.prune();spoon.donationVoice.prune();const now=Date.now();for(const [k,s] of sessions)if(s.expires<now)sessions.delete(k);for(const [k,t]of oauth)if(t.expires<now)oauth.delete(k);attempts.prune();},60000);
 // HTTP 서버 시작. 기본은 127.0.0.1(로컬 전용)이며, 외부 공개는 HOST와 리버스 프록시/터널로 별도 설정합니다.
 server.listen(Number(env.PORT||4310),env.HOST||'127.0.0.1',()=>console.log(`Spoon Studio: http://${env.HOST||'127.0.0.1'}:${server.address().port} (${production?'production':'local demo'})`));
 // 6시간마다 유지보수 작업(음성 만료, DB 정리, 스냅샷, 전체 백업)을 실행합니다.

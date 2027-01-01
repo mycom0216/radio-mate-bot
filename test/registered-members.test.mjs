@@ -30,6 +30,7 @@ test('registered DJ directory counts unique persisted accounts, excludes demo, n
 
 test('live HTTP: real directory is operator-only, no profile leakage, all 200 MP3 assets support HEAD and range',async t=>{
  const data=mkdtempSync(join(tmpdir(),'rm-members-')),key='61'.repeat(32),proxy='ae'.repeat(32);
+ const tokenFor=id=>createHash('sha256').update('fixture:'+id).digest('hex');
  t.after(()=>rmSync(data,{recursive:true,force:true}));
  const store=new Store(join(data,'studio.sqlite'));
  try{
@@ -37,7 +38,7 @@ test('live HTTP: real directory is operator-only, no profile leakage, all 200 MP
   store.transaction('dj-owner',r=>{r.djProfile={nickname:'관리자 <닉네임>',tag:'private-handle'};});
   const sessions=new Sessions(store.db,{key});
   for(const id of ['dj-owner','dj-other','demo','preview-fake']){
-    sessions.set(createHash('sha256').update(id).digest('hex'),{room:id,csrf:'test',expires:Date.now()+3600000});
+    sessions.set(createHash('sha256').update(tokenFor(id)).digest('hex'),{room:id,csrf:'test',expires:Date.now()+3600000});
   }
  }finally{store.db.close();}
  const proc=spawn(process.execPath,['server.mjs'],{cwd:new URL('..',import.meta.url),env:{...process.env,NODE_ENV:'production',PUBLIC_URL:'https://radio.example.com',HOST:'127.0.0.1',PORT:'0',DATA_DIR:data,TOKEN_KEY:key,RADIOMATE_PROXY_KEY:proxy,RADIOMATE_ADMIN_SPOON_IDS:'dj-owner,demo,preview-fake',PUBLIC_DEMO:'0',WEATHER_SOURCE:'openmeteo',SPOON_CLIENT_ID:'',SPOON_CLIENT_SECRET:''},stdio:['ignore','pipe','pipe']});
@@ -47,7 +48,7 @@ test('live HTTP: real directory is operator-only, no profile leakage, all 200 MP
   let address;
   for(let i=0;i<100&&!address;i++){address=logs.match(/http:\/\/127\.0\.0\.1:\d+/)?.[0];if(!address)await new Promise(r=>setTimeout(r,50));}
   assert.ok(address,logs);
-  const req=(path,{cookie,method='GET',range,auth=true}={})=>fetch(address+path,{method,headers:{...(auth?{'x-radiomate-proxy':proxy}:{}),...(cookie?{cookie:'studio='+cookie}:{}),...(range?{range}:{})}});
+  const req=(path,{cookie,method='GET',range,auth=true}={})=>fetch(address+path,{method,headers:{...(auth?{'x-radiomate-proxy':proxy}:{}),...(cookie?{cookie:'studio='+tokenFor(cookie)}:{}),...(range?{range}:{})}});
   const publicSummary=await req('/api/public/member-summary');
   assert.equal(publicSummary.status,200);const summary=await publicSummary.json();
   assert.equal(summary.registeredDjs,2);assert.deepEqual(Object.keys(summary).sort(),['available','checkedAt','registeredDjs']);

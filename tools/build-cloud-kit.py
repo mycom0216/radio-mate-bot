@@ -22,7 +22,7 @@ REQUIRED = {
     "public/rm-cafe-bossa.mp3", "public/rm-piano-moon.mp3", "public/rm-slow-evening.mp3",
     "public/rm-cloud-hop.mp3", "public/rm-city-light.mp3", "public/rm-late-jazz.mp3", "public/rm-quiet-horizon.mp3",
     *(f"public/rm-library-{number:03d}.mp3" for number in range(16, 201)),
-    "registered-members.mjs",
+    "registered-members.mjs", "security.mjs",
     "public/portal.mjs", "public/music-library.mjs",
     "public/invite.html", "public/guide.pdf", "public/commands.pdf",
     "extensions/listener-voice/manifest.json", "extensions/profile-bridge/manifest.json",

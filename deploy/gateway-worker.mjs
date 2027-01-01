@@ -37,7 +37,7 @@ function startResponse(request,path){
   'Content-Type':type,'X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer',
   'X-Frame-Options':'DENY','X-RadioMate-Source':'edge',
   'Cache-Control':startPages.has(path)?'no-store':'public, max-age=0, must-revalidate',
-  'Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+  'Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'"
  });
  if(!startPages.has(path)){
   headers.set('ETag',etag);
@@ -105,8 +105,38 @@ async function remoteAudioResponse(request,path,fetcher){
 const retryReads=new Set(['/','/api/session','/api/connect-status','/api/public/member-summary','/__radiomate/member-summary']);
 const wakeErrors=new Set([502,503,504]);
 const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+// 민감한 브라우저 API는 외부 출처에서 호출할 수 없게 하고 Native 앱의 인증 흐름은 유지한다.
+function sensitiveBrowserPath(path){
+ return path==='/api/session'||path.startsWith('/api/admin/')||path==='/api/demo'||path.startsWith('/api/mobile/')||path==='/api/android/exchange';
+}
+function crossOriginBrowser(request,url){
+ const origin=request.headers.get('origin'),site=request.headers.get('sec-fetch-site');
+ return (origin!==null&&origin!==url.origin)||site==='cross-site'||site==='same-site';
+}
+function secureResponse(response,url){
+ const headers=new Headers(response.headers);
+ headers.set('X-Content-Type-Options','nosniff');
+ headers.set('X-Frame-Options','DENY');
+ headers.set('Permissions-Policy','payment=(), usb=()');
+ if(url.protocol==='https:')headers.set('Strict-Transport-Security','max-age=31536000');
+ if(url.pathname.startsWith('/api/')||url.pathname.startsWith('/oauth/')){
+  headers.set('Cache-Control','no-store');headers.set('Referrer-Policy','no-referrer');
+ }
+ if(sensitiveBrowserPath(url.pathname)){
+  headers.set('Cross-Origin-Resource-Policy','same-origin');
+  // 원본의 CORS 정책이 잘못 설정되더라도 민감 API는 다른 출처에 공개하지 않는다.
+  for(const h of ['access-control-allow-origin','access-control-allow-credentials','access-control-expose-headers'])headers.delete(h);
+  const vary=new Set((headers.get('vary')||'').split(',').map(v=>v.trim().toLowerCase()).filter(Boolean));
+  if(!vary.has('*')){vary.add('origin');vary.add('sec-fetch-site');headers.set('Vary',[...vary].join(', '));}
+ }
+ return new Response(response.body,{status:response.status,statusText:response.statusText,headers});
+}
 export async function gateway(request,env,fetcher=fetch,now=Date.now,wait=delay){
  const url=new URL(request.url);
+ if(sensitiveBrowserPath(url.pathname)&&crossOriginBrowser(request,url))return secureResponse(json({error:'허용되지 않은 출처입니다.'},403),url);
+ return secureResponse(await routeGateway(request,env,fetcher,now,wait,url),url);
+}
+async function routeGateway(request,env,fetcher,now,wait,url){
  const pinned=env.RAILWAY_ORIGIN!==undefined;
  const cloud=railwayOrigin(env.RAILWAY_ORIGIN);
  if(pinned && (!cloud||!/^[a-f0-9]{64}$/.test(env.RADIOMATE_PROXY_KEY||'')))return json({error:'배포 설정을 확인해 주세요.'},503);
@@ -131,6 +161,7 @@ export async function gateway(request,env,fetcher=fetch,now=Date.now,wait=delay)
   const key=await crypto.subtle.importKey('raw',new TextEncoder().encode(env.ROUTER_KEY),{name:'HMAC',hash:'SHA-256'},false,['verify']);
   const valid=await crypto.subtle.verify('HMAC',key,Uint8Array.from(signature.match(/../g),n=>parseInt(n,16)),new TextEncoder().encode(timestamp+'\n'+text));if(!valid)return json({error:'unauthorized'},401);
   let body;try{body=JSON.parse(text);}catch{return json({error:'invalid body'},400);}
+  if(!body||typeof body!=='object'||Array.isArray(body))return json({error:'invalid body'},400);
   // ── 날씨 중계 ──  period: current(현재) / tomorrow(내일) / thisWeek(이번 주) / nextWeek(다음 주)
   if(url.pathname==='/__radiomate/weather'){
    if(!['current','tomorrow','thisWeek','nextWeek'].includes(body.period))return json({error:'invalid period'},400);
@@ -164,10 +195,17 @@ export async function gateway(request,env,fetcher=fetch,now=Date.now,wait=delay)
  const target=new URL(origin);
  target.pathname=url.pathname;
  target.search=url.search;
- const headers=new Headers(request.headers);headers.delete('host');
- headers.delete('x-radiomate-proxy');
+ const headers=new Headers(request.headers);
+ // 전달 헤더는 클라이언트가 위조할 수 있다. 원본 네트워크의 신뢰 프록시가 실제 IP 정보를 추가한다.
+ const nominated=(headers.get('connection')||'').split(',').map(h=>h.trim().toLowerCase()).filter(h=>/^[a-z0-9-]+$/.test(h));
+ for(const h of nominated)headers.delete(h);
+ for(const h of ['host','x-radiomate-proxy','forwarded','x-real-ip','cf-connecting-ip','true-client-ip','x-client-ip','x-original-url','x-rewrite-url','x-http-method-override','connection','keep-alive','proxy-authenticate','proxy-authorization','te','trailer','transfer-encoding','upgrade'])headers.delete(h);
+ for(const name of [...headers.keys()])if(name.startsWith('oai-')||name.startsWith('x-forwarded-'))headers.delete(name);
+ // 공개 오디오 fallback에도 브라우저 자격 증명을 붙이지 않는다.
+ if(startBundle?.remoteAudio?.has(url.pathname)&&['GET','HEAD'].includes(request.method)){
+  for(const h of ['cookie','authorization','x-csrf-token','referer','origin'])headers.delete(h);
+ }
  if(pinned)headers.set('x-radiomate-proxy',env.RADIOMATE_PROXY_KEY);
- for(const name of [...headers.keys()])if(name.toLowerCase().startsWith('oai-'))headers.delete(name);
  // 요청 전달: GET/HEAD 는 본문 없음, 그 외는 본문을 스트림으로 그대로 전달(duplex:'half' 는 스트림 본문을 보낼 때 필요한 설정). redirect:'manual' 은 리다이렉트를 따라가지 않고 그대로 응답에 전달.
  // 응답은 상태·본문을 그대로 돌려주되 Cache-Control 만 no-store 로 덮어씁니다. 연결 실패 시 503 안내.
  const safe=pinned&&request.method==='GET'&&retryReads.has(url.pathname)&&!url.search;

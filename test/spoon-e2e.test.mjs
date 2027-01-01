@@ -90,7 +90,10 @@ test('OAuth login, SSE chat event and chat reply work end to end against a mock 
     const browserCookies=oauthCookie+'; '+parallelCookie;
     res = await fetch(`${address}/oauth/callback?code=abc&state=${state}`, { redirect: 'manual', headers: { Cookie: browserCookies } });
     assert.equal(res.status, 302);
-    const session = res.headers.get('set-cookie').split(';')[0];
+    const session = res.headers.getSetCookie().find(c=>c.startsWith('studio=')).split(';')[0];
+    assert.ok(res.headers.getSetCookie().some(c=>c.startsWith('oauth_')&&c.includes('Max-Age=0')));
+    assert.equal(res.headers.get('cache-control'),'no-store');
+    assert.equal(res.headers.get('referrer-policy'),'no-referrer');
     const connectedProfile=await (await fetch(address+'/api/connect-status',{headers:{Cookie:session}})).json();
     assert.equal(connectedProfile.nickname,'실제 스푼 DJ');
     assert.equal(seen.token.length, 1);
@@ -213,7 +216,8 @@ test('OAuth login, SSE chat event and chat reply work end to end against a mock 
     const appLocation=new URL(res.headers.get('location')),appState=appLocation.searchParams.get('state'),appCookie=res.headers.get('set-cookie').split(';')[0];
     res=await fetch(`${address}/oauth/callback?code=app-code&state=${appState}`,{redirect:'manual',headers:{Cookie:appCookie}});
     assert.equal(res.status,200);assert.equal(res.headers.get('referrer-policy'),'no-referrer');
-    assert.equal(res.headers.get('set-cookie'),null,'browser must not receive the native session');
+    assert.equal(res.headers.getSetCookie().some(c=>c.startsWith('studio=')),false,'browser must not receive the native session');
+    assert.ok(res.headers.getSetCookie().some(c=>c.startsWith('oauth_')&&c.includes('Max-Age=0')));
     const appCode=(await res.text()).match(/radiomate:\/\/auth\?code=([A-Za-z0-9_-]{43})/)[1];
     const exchange=(v,extra={})=>fetch(address+'/api/android/exchange',{method:'POST',headers:{'Content-Type':'application/json',...extra},body:JSON.stringify({code:appCode,verifier:v})});
     assert.equal((await exchange(verifier,{Origin:'https://untrusted.example'})).status,403);
@@ -241,6 +245,9 @@ test('OAuth login, SSE chat event and chat reply work end to end against a mock 
     res=await fetch(address+'/api/bot-app',{method:'POST',headers,body:JSON.stringify({clientId:'djbotapp',clientSecret:'topsecret99'})});assert.equal(res.status,200);assert.deepEqual(await res.json(),{ok:true,disconnected:false});
     const appRoom=await(await fetch(address+'/api/room',{headers})).text();assert.ok(!appRoom.includes('topsecret99'));assert.deepEqual(JSON.parse(appRoom).botApp,{saved:true,hint:'djbo…',active:false});
     res=await fetch(address+'/oauth/start?bot=own',{redirect:'manual',headers});assert.equal(res.status,302);assert.equal(new URL(res.headers.get('location')).searchParams.get('client_id'),'djbotapp');
+    const ownState=new URL(res.headers.get('location')).searchParams.get('state'),ownCookie=res.headers.getSetCookie()[0].split(';')[0],tokenCalls=seen.token.length;
+    res=await fetch(address+'/oauth/callback?code=unexpected&state='+ownState,{redirect:'manual',headers:{Cookie:ownCookie}});
+    assert.equal(res.status,403);assert.equal(seen.token.length,tokenCalls,'a different browser session cannot complete a DJ-specific OAuth request');
     res=await fetch(address+'/api/account-delete',{method:'POST',headers,body:JSON.stringify({confirm:'wrong'})});assert.equal(res.status,400);
     res=await fetch(address+'/api/account-delete',{method:'POST',headers,body:JSON.stringify({confirm:'방송 데이터 영구 삭제'})});assert.equal(res.status,200);assert.equal((await res.json()).revoked,true);assert.match(seen.revoked[0],/token=RT/);
     res=await fetch(address+'/api/room',{headers:{Cookie:session}});assert.equal(res.status,401);

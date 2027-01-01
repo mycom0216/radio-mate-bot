@@ -117,6 +117,7 @@ test('pinned public original audio supports ranges and never forwards authentica
     fallback=true;
     assert.equal(r.url,env.RAILWAY_ORIGIN+'/'+name);
     assert.equal(r.headers.get('x-radiomate-proxy'),env.RADIOMATE_PROXY_KEY);
+    assert.equal(r.headers.get('cookie'),null);assert.equal(r.headers.get('authorization'),null);
     return new Response('origin');
   });
   assert.equal(await corrupted.text(),'origin');
