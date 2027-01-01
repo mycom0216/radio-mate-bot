@@ -179,10 +179,10 @@ export function mountGuide(root){
           <label>가수명<input data-edit-artist maxlength="180" placeholder="가수 정보 없음"></label>
           <div class="dj-row"><button type="button" data-edit-cancel>취소</button><button type="button" data-edit-save class="primary">저장</button></div>
         </div>
-        <p class="dj-note">내 음악 최대 1,000곡을 기본 5곡과 함께 재생할 수 있어요. 서버 전송 없이 브라우저에 저장하며 저장 공간이 부족하면 이번 접속에서만 재생합니다.</p>
+        <p class="dj-note">내 음악 최대 1,000곡을 기본 ${builtInTracks.length}곡과 함께 재생할 수 있어요. 서버 전송 없이 브라우저에 저장하며 저장 공간이 부족하면 이번 접속에서만 재생합니다.</p>
         <p class="dj-note" data-library-status role="status"></p>
         <details class="dj-music-credits"><summary>기본 음악 출처</summary>
-          <p>AI 생성 음원: 자정의 주파수, 저녁의 온도, 햇살 산책. 클래식·민요: 퍼블릭 도메인 악보를 바탕으로 한 디지털 연주이며 기존 가수의 녹음이 아닙니다.</p>
+          <p>AI 생성 음원: 원본 3곡 및 새로 추가한 10곡의 오리지널 방송용 연주곡. 클래식·민요: 퍼블릭 도메인 악보를 바탕으로 한 디지털 연주이며 기존 가수의 녹음이 아닙니다.</p>
           <p><a href="https://imslp.org/wiki/Prelude_and_Fugue_in_C_major,_BWV_846_(Bach,_Johann_Sebastian)" target="_blank" rel="noopener">바흐: Bach-Gesellschaft 1866년판</a> · <a href="https://imslp.org/wiki/The_Boston_Melodeon_(White,_Edward_Little)" target="_blank" rel="noopener">송년가: Boston Melodeon 1846년판</a></p>
         </details>
       </div>

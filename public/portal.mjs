@@ -1,6 +1,7 @@
 // Public home panels. Test screenshots are from the project's documented test-mode UI.
 // No real member count is invented or derived from a demo screenshot.
-const dateText='2026.12.31';
+import {builtInTracks} from './music-library.mjs';
+const dateText='2027.01.01';
 const number=n=>n.toLocaleString('ko-KR');
 const demos=[
  {title:'방송 대시보드',kind:'PC',image:'/demo-dashboard.webp',detail:'방송 상태, 빠른 설정, 신청곡 대기열, 운영 체크 화면'},
@@ -21,7 +22,7 @@ export function mountPortal(root,{playSample}={}){
  nav.className='rm-quicknav';nav.setAttribute('aria-label','라디오메이트 바로가기');
  nav.innerHTML='<a href="#rm-connect">봇 연결</a><a href="#rm-notices">공지사항</a><a href="#rm-demo">시연 화면</a><a href="#rm-members">가입자 현황</a><a href="#rm-music">음악</a>';
  const banner=document.createElement('div');banner.className='rm-notice-banner';
- banner.innerHTML='<div class="rm-notice-icon" aria-hidden="true">✦</div><div><span class="rm-small">최신 공지 · '+dateText+'</span><strong>음악 라이브러리 업데이트</strong><span class="rm-notice-sub">내 음악 최대 1,000곡 일괄 등록 · 재생 안내 자막</span></div><a href="#rm-notices">공지 보기</a>';
+ banner.innerHTML='<div class="rm-notice-icon" aria-hidden="true">✦</div><div><span class="rm-small">최신 공지 · '+dateText+'</span><strong>음악 라이브러리 업데이트</strong><span class="rm-notice-sub">기본 재생 목록 확장 · 가입자 관리 · 내 음악 최대 1,000곡</span></div><a href="#rm-notices">공지 보기</a>';
  layout.before(nav,banner);
  const hub=document.createElement('section');hub.className='rm-portal';hub.setAttribute('aria-label','라디오메이트 소식과 서비스 현황');
  hub.innerHTML=`
@@ -30,8 +31,8 @@ export function mountPortal(root,{playSample}={}){
    <section id="rm-notices" class="rm-panel" aria-label="공지사항">
      <div class="rm-heading"><h3>공지사항</h3><span>업데이트</span></div>
      <details class="rm-notice" open>
-       <summary><span class="rm-notice-type">기능 개선</span><span><strong>내 음악 1,000곡 등록 지원</strong><small>${dateText}</small></span></summary>
-       <p>음악 파일 또는 폴더를 추가하고 가수명·곡명 검색, 정렬, 랜덤 및 반복 재생을 이용하세요. 실제 업로드한 파일만 표시되며 기본 음악 5곡과 함께 재생됩니다.</p>
+       <summary><span class="rm-notice-type">기능 개선</span><span><strong>기본 음악 ${builtInTracks.length}곡 · 내 음악 1,000곡</strong><small>${dateText}</small></span></summary>
+       <p>음악 파일 또는 폴더를 추가하고 가수명·곡명 검색, 정렬, 랜덤 및 반복 재생을 이용하세요. 실제 업로드한 파일만 표시되며 기본 음악 ${builtInTracks.length}곡과 함께 재생됩니다.</p>
      </details>
      <details class="rm-notice">
        <summary><span class="rm-notice-type">화면</span><span><strong>하단 음악 안내 자막 추가</strong><small>${dateText}</small></span></summary>
@@ -53,6 +54,18 @@ export function mountPortal(root,{playSample}={}){
      </div>
      <p class="rm-status-foot" data-checked role="status">조회 중…</p>
      <p class="rm-status-foot">스푼으로 등록한 DJ 계정을 한 번씩 집계합니다. 연결을 해제해도 등록은 유지되며, 삭제한 계정과 체험 계정은 제외합니다.</p>
+     <details class="rm-member-directory" data-member-directory>
+       <summary>관리자 전용 · 스푼 닉네임 명단</summary>
+       <p class="rm-status-foot">허가된 운영자 계정으로 로그인해야 실제 닉네임을 확인할 수 있습니다.</p>
+       <button type="button" data-member-load>가입자 명단 조회</button>
+       <p data-directory-status class="rm-status-foot" role="status"></p>
+       <ul data-directory-list class="rm-member-list" aria-label="등록 DJ 닉네임"></ul>
+       <div class="rm-directory-pages" data-directory-pages hidden>
+         <button type="button" data-member-prev>이전</button>
+         <span data-directory-page></span>
+         <button type="button" data-member-next>다음</button>
+       </div>
+     </details>
    </section>
  </div>
  <section id="rm-demo" class="rm-panel rm-demo-panel" aria-label="시연 화면">
@@ -76,6 +89,46 @@ export function mountPortal(root,{playSample}={}){
  </section>`;
  layout.after(hub);
  const q=s=>hub.querySelector(s);
+ const directory=q('[data-member-directory]'),directoryList=q('[data-directory-list]');
+ const directoryPages=q('[data-directory-pages]'),directoryStatus=q('[data-directory-status]');
+ const directoryButton=q('[data-member-load]'),directoryPrev=q('[data-member-prev]'),directoryNext=q('[data-member-next]');
+ let directoryRevision=0,directoryPage=0;
+ function clearDirectory(){
+   ++directoryRevision;directoryList.replaceChildren();directoryPages.hidden=true;
+   directoryStatus.textContent='';directoryButton.disabled=false;
+ }
+ async function loadDirectory(page=0){
+   const id=++directoryRevision;
+   directoryButton.disabled=directoryPrev.disabled=directoryNext.disabled=true;
+   directoryList.replaceChildren();directoryPages.hidden=true;directoryStatus.textContent='실제 가입자 명단 조회 중…';
+   try{
+     const response=await fetch('/api/admin/registered-members?page='+page,{cache:'no-store',credentials:'same-origin',signal:AbortSignal.timeout(12000)});
+     if(id!==directoryRevision)return;
+     if(response.status===401){directoryStatus.textContent='스푼 계정으로 로그인해 주세요.';return;}
+     if(response.status===403){directoryStatus.textContent='운영자 계정만 명단을 확인할 수 있습니다.';return;}
+     if(!response.ok)throw Error('조회 실패');
+     const data=await response.json();
+     if(id!==directoryRevision)return;
+     if(!Number.isSafeInteger(data.total)||data.total<0||!Number.isSafeInteger(data.page)||data.page<0||
+       !Number.isSafeInteger(data.pages)||data.pages<=data.page||!Array.isArray(data.members))throw Error('응답 오류');
+     directoryPage=data.page;
+     for(const entry of data.members){
+       const li=document.createElement('li');
+       li.textContent=typeof entry.nickname==='string'&&entry.nickname.trim()?entry.nickname:'닉네임 미확인';
+       directoryList.append(li);
+     }
+     directoryStatus.textContent=data.total?number(data.total)+'명 등록 · 스푼에서 확인된 닉네임만 표시':'등록 DJ가 없습니다.';
+     q('[data-directory-page]').textContent=(directoryPage+1)+' / '+data.pages;
+     directoryPages.hidden=data.pages<=1;directoryPrev.disabled=directoryPage===0;directoryNext.disabled=directoryPage+1>=data.pages;
+   }catch{if(id===directoryRevision)directoryStatus.textContent='명단 조회 실패 · 다시 시도해 주세요.';}
+   finally{if(id===directoryRevision)directoryButton.disabled=false;}
+ }
+ directoryButton.onclick=()=>loadDirectory(0);
+ directoryPrev.onclick=()=>loadDirectory(Math.max(0,directoryPage-1));
+ directoryNext.onclick=()=>loadDirectory(directoryPage+1);
+ directory.addEventListener('toggle',()=>{if(!directory.open)clearDirectory();});
+ window.addEventListener('pagehide',clearDirectory);
+
  let selected=0,revision=0;
  function selectDemo(index){
    selected=index;const d=demos[index];
@@ -97,6 +150,7 @@ export function mountPortal(root,{playSample}={}){
  q('[data-demo-play]').onclick=()=>{player?.scrollIntoView({behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth',block:'start'});playSample?.();};
  selectDemo(0);
  function updateAccount(state={}){
+   if(state.signedIn===false)clearDirectory();
    const value=typeof state.signedIn==='boolean'?(state.signedIn?'연결됨':'연결 전'):'확인 중';
    q('[data-account-value]').textContent=value;
    q('[data-account-note]').textContent=state.signedIn?'스푼 계정 동의 확인':'스푼 계정으로 연결 가능';

@@ -42,7 +42,7 @@ test('OAuth login, SSE chat event and chat reply work end to end against a mock 
         seen.me++;
         assert.equal(req.headers.authorization, 'Bearer AT');
         res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ userId: 'dj-e2e-12345' }));
+        res.end(JSON.stringify({ userId: 'dj-e2e-12345', nickname: '실제 스푼 DJ' }));
       } else if (req.url === '/v1/live/events') {
         seen.events++;
         stream=res;
@@ -91,6 +91,8 @@ test('OAuth login, SSE chat event and chat reply work end to end against a mock 
     res = await fetch(`${address}/oauth/callback?code=abc&state=${state}`, { redirect: 'manual', headers: { Cookie: browserCookies } });
     assert.equal(res.status, 302);
     const session = res.headers.get('set-cookie').split(';')[0];
+    const connectedProfile=await (await fetch(address+'/api/connect-status',{headers:{Cookie:session}})).json();
+    assert.equal(connectedProfile.nickname,'실제 스푼 DJ');
     assert.equal(seen.token.length, 1);
     assert.equal(seen.token[0].auth, 'Basic ' + Buffer.from('cid:secret').toString('base64'));
     assert.match(seen.token[0].body, /grant_type=authorization_code/);

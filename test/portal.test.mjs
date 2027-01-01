@@ -4,8 +4,10 @@ const {gateway}=await import('data:text/javascript;base64,'+Buffer.from(buildGat
 import {builtInTracks,formatTime,readId3,fileMetadata} from '../public/music-library.mjs';
 const env={RAILWAY_ORIGIN:'https://example.up.railway.app',RADIOMATE_PROXY_KEY:'a'.repeat(64)};
 const fetchAsset=(path,method='GET',headers={})=>gateway(new Request('https://radiomate.invalid'+path,{method,headers}),env,()=>{throw Error('unexpected upstream');});
-assert.equal(builtInTracks.length,5);
-for(const track of builtInTracks){
+assert.equal(builtInTracks.length,15);
+assert.equal(new Set(builtInTracks.map(t=>t.url)).size,15);
+assert.equal(builtInTracks.filter(t=>t.originOnly).length,10);
+for(const track of builtInTracks.filter(t=>!t.originOnly)){
  const head=await fetchAsset(track.url,'HEAD');
  assert.equal(head.status,200);
  assert.equal(head.headers.get('content-type'),'audio/mpeg');
@@ -46,7 +48,7 @@ const first=libraryPage(all,{kind:'local',page:0});
 assert.equal(first.total,1000);assert.equal(first.rows.length,PAGE_SIZE);assert.equal(first.pages,25);
 const last=libraryPage(all,{kind:'local',page:24});assert.equal(last.rows.length,40);assert.equal(last.rows.at(-1).track.id,'local999');
 const found=libraryPage(all,{query:'test 0999 test a'});assert.equal(found.total,1);assert.equal(found.rows[0].track.id,'local999');
-assert.equal(libraryPage(all,{kind:'builtin'}).total,5);
+assert.equal(libraryPage(all,{kind:'builtin'}).total,15);
 assert.equal(libraryPage(all,{kind:'local',page:999}).page,24);
 assert.equal(libraryPage(all,{sort:'title',kind:'local'}).rows[0].track.id,'local0');
 const shuffled=shuffleIds(all,'local999',()=>0.5);
@@ -75,3 +77,14 @@ for(const path of ['/portal.mjs','/demo-dashboard.webp','/demo-mobile.webp','/de
   assert.equal(res.status,200);assert.ok((await res.arrayBuffer()).byteLength>1000);
 }
 console.log('PASS: real-data-only membership status, aggregate-only source handling, UI module and three reviewed demo screenshots');
+
+for(const track of builtInTracks.filter(t=>t.originOnly)){
+ const response=await gateway(new Request('https://radiomate.invalid'+track.url,{headers:{range:'bytes=0-127'}}),env,async request=>{
+   assert.equal(new URL(request.url).pathname,track.url);
+   assert.equal(request.headers.get('range'),'bytes=0-127');
+   assert.equal(request.headers.get('x-radiomate-proxy'),env.RADIOMATE_PROXY_KEY);
+   return new Response(new Uint8Array(128),{status:206,headers:{'Content-Type':'audio/mpeg','Content-Range':'bytes 0-127/256','Accept-Ranges':'bytes'}});
+ });
+ assert.equal(response.status,206);assert.equal((await response.arrayBuffer()).byteLength,128);
+}
+console.log('PASS: ten added music URLs and byte ranges forwarded to the origin');

@@ -302,3 +302,11 @@ body.invite-page:has(.dj-caption-bar){padding-bottom:100px}
  .rm-demo-description h4{font-size:18px}.rm-demo-description p{font-size:14px}
 }
 .rm-demo-image.is-phone img{object-fit:cover;object-position:center top;width:min(210px,100%);margin-inline:auto;height:100%;border-radius:12px}
+
+/* 운영자 명단: 닉네임은 실제 조회 후에만 표시되며 작은 화면에서도 줄바꿈한다. */
+.rm-member-directory{border-top:1px solid #ebd5e3;margin-top:14px;padding-top:12px}
+.rm-member-directory summary{cursor:pointer;font-weight:700;color:var(--ink)}
+.rm-member-directory [data-member-load]{margin-top:10px}
+.rm-member-list{display:grid;gap:5px;margin:10px 0;padding:0;list-style:none;max-height:290px;overflow:auto}
+.rm-member-list li{padding:8px 10px;border-radius:9px;background:#fdf3f8;overflow-wrap:anywhere;font-size:14px}
+.rm-directory-pages:not([hidden]){display:flex;gap:10px;align-items:center;justify-content:space-between;font-size:13px}

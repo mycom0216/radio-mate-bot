@@ -122,11 +122,13 @@ export class Spoon {
     const token=await this.tokenRequest({grant_type:'authorization_code',code,redirect_uri:`${this.env.PUBLIC_URL}/oauth/callback`},this.creds(ownRoom,!!ownRoom));
     const res=await fetch(`${this.base}/v1/me`,{headers:{Authorization:`Bearer ${token.access_token}`},signal:AbortSignal.timeout(15000)});
     if(!res.ok)throw Error('DJ 정보를 확인할 수 없습니다. me.read 권한을 확인하세요.');
-    const {userId}=await res.json();
+    const identity=await res.json(),{userId}=identity;
     if(!userId)throw Error('DJ ID가 없습니다.');
     if(ownRoom&&String(userId)!==String(ownRoom))throw Error('내 봇 계정으로 연결하려면 스푼 로그인 창에서 이 방송의 DJ 계정(봇 계정 말고 방송하는 본인 계정)으로 로그인해야 합니다.');
     if(ownRoom)token.app='own';
     this.store.create(userId,`DJ ${userId.slice(0,6)}`);
+    // /v1/me 응답이 닉네임을 제공한 경우에만 저장하며, 없으면 실제 DJ 채팅 이벤트가 도착할 때 갱신한다.
+    if(typeof identity.nickname==='string'&&identity.nickname.trim())this.rememberDj(userId,{id:userId,nickname:identity.nickname,tag:identity.tag});
     const enableAutomation=this.env.AUTO_OPERATIONS==='1'&&this.store.load(userId).automation===undefined;
     // @아이디는 DJ가 입력한 표시용 값입니다. 연결 권한과 방송은 스푼에서 확인한 userId로 결정합니다.
     if(handle||enableAutomation)this.store.transaction(userId,r=>{
@@ -236,8 +238,10 @@ export class Spoon {
   rememberDj(room,user){
     if(String(user?.id)!==String(room))return;
     const nickname=typeof user.nickname==='string'?user.nickname.trim().slice(0,40):'',tag=typeof user.tag==='string'?user.tag.trim().replace(/^@/,'').slice(0,40):'';
-    if(!nickname&&!tag)return;const r=this.store.load(room);if(!r||(r.djProfile?.nickname||'')===nickname&&(r.djProfile?.tag||'')===tag)return;
-    this.store.transaction(room,x=>{x.djProfile={...(nickname?{nickname}:{}),...(tag?{tag}:{})};});
+    if(!nickname&&!tag)return;const r=this.store.load(room);if(!r)return;
+    const profile={...r.djProfile,...(nickname?{nickname}:{}),...(tag?{tag}:{})};
+    if((r.djProfile?.nickname||'')===(profile.nickname||'')&&(r.djProfile?.tag||'')===(profile.tag||''))return;
+    this.store.transaction(room,x=>{x.djProfile=profile;});
   }
   // 이벤트 수신 루프를 백그라운드로 시작합니다. 이미 실행 중이거나, 설정이 없거나, 연결 동의(토큰)가 없으면 아무것도 하지 않습니다.
   start(room){if(this.running.has(room)||!this.configured()||!this.store.db.prepare('SELECT 1 FROM tokens WHERE room=?').get(room))return;const controller=new AbortController();this.running.set(room,controller);void this.loop(room,controller).catch(()=>{});}

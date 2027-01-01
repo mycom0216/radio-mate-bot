@@ -5,6 +5,16 @@ export const builtInTracks=[
   {id:'sunlit',title:'햇살 산책',artist:'AI 생성 음악 (보컬 없음)',kind:'AI 음악',url:'/sunlit-walk.mp3',duration:32.94},
   {id:'bach',title:'평균율 클라비어 1권 · 전주곡 C장조 (BWV 846) 첫 8마디',artist:'요한 제바스티안 바흐',kind:'클래식 · 디지털 연주',url:'/bach-prelude.mp3',duration:30.38},
   {id:'auld',title:'Auld Lang Syne (송년가)',artist:'스코틀랜드 전통 민요',kind:'민요 · 디지털 연주',url:'/auld-lang-syne.mp3',duration:43.62},
+  {id:'rm-morning-coffee',title:'아침의 커피',artist:'AI 생성 음악 (보컬 없음)',kind:'AI 음악',url:'/rm-morning-coffee.mp3',duration:20.56,originOnly:true},
+  {id:'rm-breeze-guitar',title:'바람이 부는 길',artist:'AI 생성 음악 (보컬 없음)',kind:'AI 음악',url:'/rm-breeze-guitar.mp3',duration:26.06,originOnly:true},
+  {id:'rm-dream-frequency',title:'꿈의 주파수',artist:'AI 생성 음악 (보컬 없음)',kind:'AI 음악',url:'/rm-dream-frequency.mp3',duration:23.040000,originOnly:true},
+  {id:'rm-cafe-bossa',title:'카페 보사노바',artist:'AI 생성 음악 (보컬 없음)',kind:'AI 음악',url:'/rm-cafe-bossa.mp3',duration:30.06,originOnly:true},
+  {id:'rm-piano-moon',title:'달빛 왈츠',artist:'AI 생성 음악 (보컬 없음)',kind:'AI 음악',url:'/rm-piano-moon.mp3',duration:30.06,originOnly:true},
+  {id:'rm-slow-evening',title:'느린 저녁',artist:'AI 생성 음악 (보컬 없음)',kind:'AI 음악',url:'/rm-slow-evening.mp3',duration:23.04,originOnly:true},
+  {id:'rm-cloud-hop',title:'구름 위 산책',artist:'AI 생성 음악 (보컬 없음)',kind:'AI 음악',url:'/rm-cloud-hop.mp3',duration:23.54,originOnly:true},
+  {id:'rm-city-light',title:'도시의 불빛',artist:'AI 생성 음악 (보컬 없음)',kind:'AI 음악',url:'/rm-city-light.mp3',duration:26.06,originOnly:true},
+  {id:'rm-late-jazz',title:'늦은 밤 재즈',artist:'AI 생성 음악 (보컬 없음)',kind:'AI 음악',url:'/rm-late-jazz.mp3',duration:25.56,originOnly:true},
+  {id:'rm-quiet-horizon',title:'고요한 수평선',artist:'AI 생성 음악 (보컬 없음)',kind:'AI 음악',url:'/rm-quiet-horizon.mp3',duration:27.04,originOnly:true},
 ];
 const clean=value=>String(value||'').replace(/^\uFEFF/,'').replace(/\0.*$/s,'').trim().slice(0,180);
 export const fallbackTitle=name=>clean(name.replace(/\.[^.]+$/,''))||'제목 정보 없음';

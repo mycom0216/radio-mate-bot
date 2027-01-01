@@ -54,6 +54,8 @@ import {savedSongVideo,rememberSongVideo} from './song-library.mjs';
 import {youtubeId,musicPlatform} from './public/song-utils.mjs';
 import {PublicSandbox} from './sandbox.mjs';
 import {readJSON,readBytes,parseRange,publicOrigin} from './http-utils.mjs';
+import {builtInTracks} from './public/music-library.mjs';
+import {adminIds,registeredMemberPage,registeredMemberCount} from './registered-members.mjs';
 import {fullBackup} from './backup.mjs';
 import {renameSync,rmSync,readdirSync} from 'node:fs';
 import {deleteRoom,deleteListener,expireVoice} from './privacy.mjs';
@@ -144,6 +146,8 @@ const servicesFor=room=>sandbox?.has(room)?sandbox.services:liveServices;
 const isDemo=room=>room==='demo'||!!sandbox?.has(room);
 // 로컬 개발 모드에서만 'demo' 방을 미리 만듭니다(운영에서는 만들지 않음).
 const demoId='demo';if(!production)store.create(demoId,'나의 첫 라디오');
+const memberAdmins=adminIds(env.RADIOMATE_ADMIN_SPOON_IDS);
+const builtInAudioPaths=new Set(builtInTracks.map(track=>track.url));
 // 로그인 세션 저장소, oauth: 진행 중인 스푼 연결 요청(state 해시 -> 정보, 10분 유효), attempts: 요청 횟수 제한용 카운터.
 const sessions=new Sessions(store.db,{key:env.TOKEN_KEY,volatile:isDemo}),oauth=new Map(),attempts=new Map();
 // 안드로이드 앱 로그인 일회용 코드.
@@ -342,13 +346,22 @@ const server=createServer(async(req,res)=>{
     if(path==='/api/public/member-summary'||path==='/__radiomate/member-summary'){
       if(req.method!=='GET'){res.setHeader('Allow','GET');reply(res,405,{available:false});return;}
       try{
-        const {registeredDjs}=liveServices.store.db.prepare(
-          "SELECT COUNT(*) AS registeredDjs FROM rooms WHERE id <> ? AND trim(id) <> ''"
-        ).get(demoId);
+        const registeredDjs=registeredMemberCount(liveServices.store.db);
         reply(res,200,{available:true,registeredDjs,checkedAt:Date.now()});
       }catch{
         reply(res,503,{available:false});
       }
+      return;
+    }
+    // 운영자 전용 등록 명단: 공개 집계 API와 분리하고 일반 DJ·체험 계정을 거부한다.
+    if(path==='/api/admin/registered-members'){
+      if(req.method!=='GET'){res.setHeader('Allow','GET');reply(res,405,{error:'GET 요청만 지원합니다.'});return;}
+      const s=requireSession(req);
+      if(isDemo(s.room)||!memberAdmins.has(String(s.room))){reply(res,403,{error:'운영자 계정만 가입자 명단을 확인할 수 있습니다.'});return;}
+      const page=Number(url.searchParams.get('page')??0);
+      if(!Number.isSafeInteger(page)||page<0){reply(res,400,{error:'올바른 페이지를 입력해 주세요.'});return;}
+      try{reply(res,200,registeredMemberPage(liveServices.store.db,page));}
+      catch{reply(res,503,{error:'가입자 명단을 조회할 수 없습니다.'});}
       return;
     }
     // ===== 운영자 전용 (OPERATOR_TOKEN) =====
@@ -784,7 +797,7 @@ const server=createServer(async(req,res)=>{
     }
     // public/ 안에서 제공할 파일의 허용 목록(주소 -> 파일 이름). 목록에 없는 경로는 404이므로 새 화면/스크립트를 추가하면 여기에 등록해야 합니다.
     // 기본 음원 목록만 공개합니다. Safari의 부분 요청도 지원합니다.
-    if(['/midnight-signal.mp3','/evening-glow.mp3','/sunlit-walk.mp3','/bach-prelude.mp3','/auld-lang-syne.mp3'].includes(path)&&['GET','HEAD'].includes(req.method)){
+    if(builtInAudioPaths.has(path)&&['GET','HEAD'].includes(req.method)){
       const data=readFileSync(join(ROOT,'public',path.slice(1)));
       const range=parseRange(req.headers.range,data.length);
       const headers={'Content-Type':'audio/mpeg','Accept-Ranges':'bytes','Cache-Control':'public, max-age=3600'};
