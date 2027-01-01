@@ -1,6 +1,7 @@
 // Public home panels. Test screenshots are from the project's documented test-mode UI.
 // No real member count is invented or derived from a demo screenshot.
 import {builtInTracks} from './music-library.mjs';
+import {communityHTML,directoryHTML,mountCommunityBoard} from './community-board.mjs';
 const dateText='2027.01.01';
 const number=n=>n.toLocaleString('ko-KR');
 const demos=[
@@ -20,7 +21,7 @@ export function mountPortal(root,{playSample}={}){
  if(player)player.id='rm-music';
  const nav=document.createElement('nav');
  nav.className='rm-quicknav';nav.setAttribute('aria-label','라디오메이트 바로가기');
- nav.innerHTML='<a href="#rm-connect">봇 연결</a><a href="#rm-notices">공지사항</a><a href="#rm-demo">시연 화면</a><a href="#rm-members">가입자 현황</a><a href="#rm-music">음악</a>';
+ nav.innerHTML='<a href="#rm-connect">봇 연결</a><a href="#rm-notices">공지사항</a><a href="#rm-demo">시연 화면</a><a href="#rm-members">가입자 현황</a><a href="#rm-board">게시판</a><a href="#rm-music">음악</a>';
  const banner=document.createElement('div');banner.className='rm-notice-banner';
  banner.innerHTML='<div class="rm-notice-icon" aria-hidden="true">✦</div><div><span class="rm-small">최신 공지 · '+dateText+'</span><strong>음악 라이브러리 업데이트</strong><span class="rm-notice-sub">기본 '+builtInTracks.length+'곡 · 가입자 관리 · 내 음악 최대 1,000곡</span></div><a href="#rm-notices">공지 보기</a>';
  layout.before(nav,banner);
@@ -54,6 +55,7 @@ export function mountPortal(root,{playSample}={}){
      </div>
      <p class="rm-status-foot" data-checked role="status">조회 중…</p>
      <p class="rm-status-foot">스푼으로 등록한 DJ 계정을 한 번씩 집계합니다. 연결을 해제해도 등록은 유지되며, 삭제한 계정과 체험 계정은 제외합니다.</p>
+     ${directoryHTML}
      <details class="rm-member-directory" data-member-directory>
        <summary>관리자 전용 · 스푼 닉네임 명단</summary>
        <p class="rm-status-foot">허가된 운영자 계정으로 로그인해야 실제 닉네임을 확인할 수 있습니다.</p>
@@ -68,6 +70,7 @@ export function mountPortal(root,{playSample}={}){
      </details>
    </section>
  </div>
+ ${communityHTML}
  <section id="rm-demo" class="rm-panel rm-demo-panel" aria-label="시연 화면">
    <div class="rm-heading"><div><h3>시연 화면</h3><p>프로젝트 테스트 모드에서 기록한 실제 화면</p></div><span class="rm-demo-badge">실제 방송 미연결</span></div>
    <div class="rm-demo-tabs" role="tablist" aria-label="시연 화면 종류">
@@ -128,6 +131,7 @@ export function mountPortal(root,{playSample}={}){
  directoryNext.onclick=()=>loadDirectory(directoryPage+1);
  directory.addEventListener('toggle',()=>{if(!directory.open)clearDirectory();});
  window.addEventListener('pagehide',clearDirectory);
+ const community=mountCommunityBoard(hub,{onAdmin:()=>{directory.open=true;void loadDirectory(0);}});
 
  let selected=0,revision=0;
  function selectDemo(index){
@@ -180,7 +184,7 @@ export function mountPortal(root,{playSample}={}){
    q('[data-checked]').textContent=(result.value==='—'?'최근 조회 시도 ': '최근 집계 ')+stamp+' (한국 시간)';
    button.disabled=false;
  }
- q('[data-refresh-status]').onclick=checkStatus;
+ q('[data-refresh-status]').onclick=()=>{void checkStatus();void community.refresh();if(directory.open)void loadDirectory(0);};
  void checkStatus();
  return {updateAccount,updateMusic};
 }

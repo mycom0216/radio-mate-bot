@@ -12,7 +12,7 @@ const types={
 const assets=[
   'invite.html','style.css','invite.css','dj-guide.css','invite.mjs','dj-guide.mjs',
   'connect-ui.mjs','invite-tools.mjs','request-json.mjs','radio-bloom-mini.webp',
-  'portal.mjs','music-library.mjs','demo-dashboard.webp','demo-mobile.webp','demo-command.webp',
+  'portal.mjs','community-board.mjs','music-library.mjs','demo-dashboard.webp','demo-mobile.webp','demo-command.webp',
   // 신규 음원은 Worker 번들의 크기 증가를 피하기 위해 Railway 원본에서 범위 요청으로 제공한다.
   ...builtInTracks.filter(track=>!track.originOnly).map(track=>track.url.slice(1))
 ];

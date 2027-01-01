@@ -310,3 +310,23 @@ body.invite-page:has(.dj-caption-bar){padding-bottom:100px}
 .rm-member-list{display:grid;gap:5px;margin:10px 0;padding:0;list-style:none;max-height:290px;overflow:auto}
 .rm-member-list li{padding:8px 10px;border-radius:9px;background:#fdf3f8;overflow-wrap:anywhere;font-size:14px}
 .rm-directory-pages:not([hidden]){display:flex;gap:10px;align-items:center;justify-content:space-between;font-size:13px}
+
+/* Responsive community board and opt-in member directory. */
+.rm-board{margin-top:18px}.rm-board .rm-heading p{margin:5px 0 0;color:var(--muted,#725c68);font-size:14px}
+.rm-board-tools{display:flex;justify-content:space-between;align-items:end;gap:12px;flex-wrap:wrap;margin:14px 0 8px}
+.rm-board-tools label,.rm-board-form label:not(.rm-consent){display:grid;gap:6px;font-size:14px;font-weight:700}
+.rm-board select,.rm-board input:not([type=checkbox]),.rm-board textarea{box-sizing:border-box;width:100%;min-height:44px;border:1px solid #e8d4df;border-radius:9px;padding:10px;color:#352034;background:white;font:inherit}
+.rm-board-form{padding:16px;border:1px solid #e8d4df;background:#fff8fb;border-radius:14px;display:grid;gap:14px;margin:12px 0}
+.rm-board-form[hidden],.rm-public-members [hidden]{display:none!important}
+.rm-board-form textarea{resize:vertical;min-height:115px}
+.rm-consent{display:flex;align-items:flex-start;gap:8px;font-size:14px;line-height:1.5;margin:10px 0}
+.rm-consent input{flex:none;margin:3px 0 0;accent-color:#9e3270}
+.rm-board-actions{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+.rm-board-list{display:grid;gap:10px}.rm-board-empty{padding:22px 10px;text-align:center;background:#fdf4f9;border-radius:12px;color:#6d5261}
+.rm-board-item{border:1px solid #e9d5e0;border-radius:12px;padding:14px;background:white;min-width:0}
+.rm-board-item-head{display:flex;gap:8px;align-items:start;flex-wrap:wrap}.rm-board h4,.rm-public-members h4{margin:0;color:#442b3e;overflow-wrap:anywhere}
+.rm-board-category{font-size:13px;font-weight:700;color:#96386b;background:#faeaf3;padding:4px 9px;border-radius:99px}
+.rm-board-body{white-space:pre-wrap;overflow-wrap:anywhere;font-size:16px;line-height:1.6;margin:12px 0}
+.rm-board .rm-directory-pages{margin-top:12px;justify-content:center}.rm-public-members{border-top:1px solid #ebd5e3;margin-top:14px;padding-top:12px}
+.rm-public-members .rm-heading{align-items:center}
+@media(max-width:520px){.rm-board-form,.rm-board-item{padding:12px}.rm-board-tools label{flex:1;min-width:120px}}

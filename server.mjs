@@ -57,6 +57,7 @@ import {PublicSandbox} from './sandbox.mjs';
 import {readJSON,readBytes,parseRange,publicOrigin} from './http-utils.mjs';
 import {builtInTracks} from './public/music-library.mjs';
 import {adminIds,registeredMemberPage,registeredMemberCount} from './registered-members.mjs';
+import {setupCommunity,listPosts,writePost,publicDirectory,memberState,updateDirectory} from './board.mjs';
 import {fullBackup} from './backup.mjs';
 import {renameSync,rmSync,readdirSync} from 'node:fs';
 import {deleteRoom,deleteListener,expireVoice} from './privacy.mjs';
@@ -148,6 +149,7 @@ const isDemo=room=>room==='demo'||!!sandbox?.has(room);
 // 로컬 개발 모드에서만 'demo' 방을 미리 만듭니다(운영에서는 만들지 않음).
 const demoId='demo';if(!production)store.create(demoId,'나의 첫 라디오');
 const memberAdmins=adminIds(env.RADIOMATE_ADMIN_SPOON_IDS);
+setupCommunity(store.db);
 const builtInAudioPaths=new Set(builtInTracks.map(track=>track.url));
 // 로그인 세션 저장소, oauth: 진행 중인 스푼 연결 요청(state 해시 -> 정보, 10분 유효), attempts: 요청 횟수 제한용 카운터.
 const sessions=new Sessions(store.db,{key:env.TOKEN_KEY,volatile:isDemo}),oauth=new Map(),attempts=new BoundedRateLimits();
@@ -199,7 +201,7 @@ const server=createServer(async(req,res)=>{
     req.clientIp=clientIp(req);
     const url=new URL(req.url,env.PUBLIC_URL),path=url.pathname;
     if(path.startsWith('/api/')||path.startsWith('/oauth/')){res.setHeader('Cache-Control','no-store');res.setHeader('Referrer-Policy','no-referrer');}
-    if(path==='/api/session'||path.startsWith('/api/admin/')||path==='/api/demo'||path.startsWith('/api/mobile/')||path==='/api/android/exchange'){
+    if(path==='/api/session'||path.startsWith('/api/admin/')||path.startsWith('/api/community/')||path==='/api/demo'||path.startsWith('/api/mobile/')||path==='/api/android/exchange'){
       res.setHeader('Cross-Origin-Resource-Policy','same-origin');
       res.setHeader('Vary','Origin, Sec-Fetch-Site');
       if(crossOriginBrowser(req.headers,env.PUBLIC_URL))throw Object.assign(Error('허용되지 않은 출처입니다.'),{status:403});
@@ -357,6 +359,28 @@ const server=createServer(async(req,res)=>{
         reply(res,503,{available:false});
       }
       return;
+    }
+    // 공동체 게시판·공개 동의 회원 명단. 테스트 계정은 운영 DB에 글을 쓸 수 없다.
+    if(path.startsWith('/api/community/')){
+      const route=path.slice('/api/community/'.length);
+      const current=session(req),room=current&&!isDemo(current.room)?current.room:null,admin=!!room&&memberAdmins.has(String(room));
+      if(req.method==='GET'){
+        rateLimit(res,'community-read',req.clientIp,90);
+        const page=Number(url.searchParams.get('page')??0);
+        if(route==='posts'){reply(res,200,listPosts(store.db,{page,category:url.searchParams.get('category')??'',room,admin}));return;}
+        if(route==='directory'){reply(res,200,publicDirectory(store.db,page));return;}
+        if(route==='self'){reply(res,200,memberState(store.db,room,admin));return;}
+      }
+      if(req.method==='POST'&&(route==='posts'||route==='directory')){
+        const active=requireSession(req);
+        if(isDemo(active.room)||!room){reply(res,403,{error:'실제 스푼 계정으로 로그인해 주세요.'});return;}
+        rateLimit(res,'community-write',room,12);
+        rateLimit(res,'community-write-ip',req.clientIp,40);
+        const b=await readJSON(req,{limit:16384});
+        if(route==='posts'){reply(res,b.action==='create'?201:200,writePost(store.db,room,b,{admin}));return;}
+        reply(res,200,updateDirectory(store.db,room,b.visible));return;
+      }
+      res.setHeader('Allow','GET, POST');reply(res,405,{error:'지원하지 않는 게시판 요청입니다.'});return;
     }
     // 운영자 전용 등록 명단: 공개 집계 API와 분리하고 일반 DJ·체험 계정을 거부한다.
     if(path==='/api/admin/registered-members'){
@@ -815,7 +839,7 @@ const server=createServer(async(req,res)=>{
       return;
     }
     const files={
-      '/portal.mjs':'portal.mjs','/music-library.mjs':'music-library.mjs',
+      '/portal.mjs':'portal.mjs','/community-board.mjs':'community-board.mjs','/music-library.mjs':'music-library.mjs',
       '/demo-dashboard.webp':'demo-dashboard.webp','/demo-mobile.webp':'demo-mobile.webp','/demo-command.webp':'demo-command.webp',
       '/dj-guide.css':'dj-guide.css','/dj-guide.mjs':'dj-guide.mjs','/source':'source.html','/source/':'source.html','/source.mjs':'source.mjs','/start':'invite.html','/start/':'invite.html','/guide':'guide.pdf','/guide.pdf':'guide.pdf','/commands.pdf':'commands.pdf','/donation-voice.mjs':'donation-voice.mjs','/voice-alert':'voice-alert.html','/voice-alert/':'voice-alert.html','/voice-alert.mjs':'voice-alert.mjs','/bot-profile-ui.mjs':'bot-profile-ui.mjs','/mobile':'mobile.html','/mobile/':'mobile.html','/mobile.mjs':'mobile.mjs','/call':'invite.html','/call/':'invite.html','/invite.css':'invite.css','/invite-tools.mjs':'invite-tools.mjs','/connect-ui.mjs':'connect-ui.mjs','/menu-paste.mjs':'menu-paste.mjs','/invite/':'invite.html','/invite':'invite.html','/invite.mjs':'invite.mjs','/manifest.webmanifest':'manifest.webmanifest','/sw.js':'sw.js','/offline.html':'offline.html','/app-icon.svg':'app-icon.svg','/pwa.css':'pwa.css','/pwa.mjs':'pwa.mjs','/playback-position.mjs':'playback-position.mjs','/affinity.mjs':'affinity.mjs','/spoon-charge.mjs':'spoon-charge.mjs','/weather-ui.mjs':'weather-ui.mjs','/travel-ui.mjs':'travel-ui.mjs','/dining-ui.mjs':'dining-ui.mjs','/dining-guide.mjs':'dining-guide.mjs','/community.mjs':'community.mjs','/community.css':'community.css','/sugar.css':'sugar.css','/bloom.css':'bloom.css','/radio-bloom.webp':'radio-bloom.webp','/radio-bloom-mini.webp':'radio-bloom-mini.webp','/operations-ui.mjs':'operations-ui.mjs','/diagnostics-ui.mjs':'diagnostics-ui.mjs','/request-json.mjs':'request-json.mjs','/petal.css':'petal.css','/radio-petal.png':'radio-petal.png','/radio-mini.png':'radio-mini.png','/minimi.js':'minimi.js','/':'index.html','/player':'index.html','/app.js':'app.js','/studio-state.mjs':'studio-state.mjs','/style.css':'style.css','/workspace.css':'workspace.css','/song-utils.mjs':'song-utils.mjs','/playback.mjs':'playback.mjs','/youtube-player.mjs':'youtube-player.mjs','/voice.js':'voice.js','/extra-ui.mjs':'extra-ui.mjs','/chat-levels.mjs':'chat-levels.mjs','/studio.css':'studio.css','/studio-icons.mjs':'studio-icons.mjs'};if(req.method!=='GET'||!Object.hasOwn(files,path)){reply(res,404,{error:'페이지를 찾을 수 없습니다.'});return;}
     // 확장자별 Content-Type 결정 후 파일을 내려줍니다(no-cache: 갱신 확인은 하되 변경 없으면 재사용).

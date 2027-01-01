@@ -65,6 +65,7 @@ export function deleteRoom(store,voice,room){
   try{
     // 방에 딸린 모든 테이블 정리. 새 테이블에 room 컬럼으로 방 데이터를 저장하게 되면 이 목록에도 추가해야 합니다(빠뜨리면 삭제 후에도 데이터가 남음).
     for(const table of ['voice_cards','voice_links','tokens','outbox','events','audit','backups'])store.db.prepare(`DELETE FROM ${table} WHERE room=?`).run(room);
+    for(const table of ['community_posts','community_directory'])if(store.db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(table))store.db.prepare(`DELETE FROM ${table} WHERE room=?`).run(room);
     store.db.prepare('DELETE FROM rooms WHERE id=?').run(room);store.db.exec('COMMIT');
   }catch(e){store.db.exec('ROLLBACK');throw e;}
 }
