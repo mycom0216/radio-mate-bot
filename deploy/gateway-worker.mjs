@@ -107,7 +107,7 @@ const wakeErrors=new Set([502,503,504]);
 const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 // 민감한 브라우저 API는 외부 출처에서 호출할 수 없게 하고 Native 앱의 인증 흐름은 유지한다.
 function sensitiveBrowserPath(path){
- return path==='/api/session'||path.startsWith('/api/admin/')||path.startsWith('/api/community/')||path==='/api/demo'||path.startsWith('/api/mobile/')||path==='/api/android/exchange';
+ return path==='/api/session'||path.startsWith('/api/admin/')||path.startsWith('/api/member/')||path.startsWith('/api/community/')||path==='/api/demo'||path.startsWith('/api/mobile/')||path==='/api/android/exchange';
 }
 function crossOriginBrowser(request,url){
  const origin=request.headers.get('origin'),site=request.headers.get('sec-fetch-site');

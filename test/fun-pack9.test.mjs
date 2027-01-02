@@ -59,9 +59,10 @@ test('오늘의 색 조합: 방 전체 같은 결과, 날짜마다 다양', () =
 
 test('core 연결: 세 명령이 실제 채팅 흐름에서 답한다(이름 없으면 호출한 사람)', () => {
   const store=new Store(':memory:');
-  const engine=new Engine(store,{now:()=>new Date('2026-12-10T03:00:00Z'),int:a=>a});
+  let now=Date.parse('2026-12-10T03:00:00Z');
+  const engine=new Engine(store,{now:()=>now,int:a=>a});
   store.create('a','A');
-  const say=(id,message,nickname='민지')=>engine.handle('a',{id,user:{id:'u1',nickname},message,isDj:false}).text;
+  const say=(id,message,nickname='민지')=>{now+=21000;return engine.handle('a',{id,user:{id:'u1',nickname},message,isDj:false}).text;};
   assert.match(say('e1','!이름풀이'),/^🔤 민지님은 /u);
   assert.match(say('e2','!이름풀이 철수'),/^🔤 철수님은 /u);
   assert.match(say('e3','!하루점수'),/^💯 민지님의 오늘 하루 점수는 \d+점!/u);

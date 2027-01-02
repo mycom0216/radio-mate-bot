@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#fbf8f4">
+  <meta name="referrer" content="no-referrer">
+  <title>첫 방송 가이드 · 라디오메이트</title>
+  <link rel="icon" href="/radio-bloom-mini.webp">
+  <link rel="stylesheet" href="/studio-guide.css">
+  <script type="module" src="/studio-guide.mjs"></script>
+</head>
+<body>
+  <a class="skip" href="#tour">본문으로 이동</a>
+  <header class="wrap mast">
+    <a href="/" class="brand"><svg viewBox="0 0 34 34" width="32" height="32" aria-hidden="true"><rect width="34" height="34" rx="11" fill="#a83161"/><path d="M7 15v5m5-10v14m5-18v22m5-16v10m5-8v6" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round"/></svg>라디오메이트</a>
+    <nav aria-label="빠른 이동"><a href="#account">내 연결</a><a href="#reviews">이용 후기</a><a href="/start#rm-music">음악</a><a class="solid" href="/">방송 관리 ↗</a></nav>
+  </header>
+  <main class="wrap">
+    <noscript>가이드를 넘기고 내 연결 상태를 확인하려면 자바스크립트를 허용해 주세요. <a href="/guide.pdf">사용 안내서 읽기</a></noscript>
+    <div id="error" class="warning" role="alert" hidden></div>
+    <section id="tour" aria-labelledby="headline">
+      <div class="intro">
+        <div><p class="kicker">RADIO GUIDE</p><h1 id="headline">첫 방송 가이드</h1></div>
+        <div class="switch" role="group" aria-label="안내 대상">
+          <button type="button" aria-pressed="true" data-mode="dj">DJ</button>
+          <button type="button" aria-pressed="false" data-mode="fan">청취자</button>
+        </div>
+      </div>
+      <div class="story">
+        <div class="story-main">
+          <div class="story-label"><span id="chapter"></span><span id="count"></span></div>
+          <div class="track" aria-hidden="true"><div id="progress"></div></div>
+          <div aria-live="polite" aria-atomic="true"><h2 id="step-title"></h2><p id="caption"></p></div>
+          <a class="story-link" id="step-action" href="#account">연결 방법 보기</a>
+        </div>
+        <div class="sample">
+          <div class="mock">
+            <div class="mock-top"><i></i><span id="sample-title"></span><span>예시</span></div>
+            <div id="sample-items"></div>
+          </div>
+        </div>
+      </div>
+      <div class="controls">
+        <div><button id="prev" aria-label="이전 장면">←</button><button id="play">자동 재생</button><button id="next" aria-label="다음 장면">→</button></div>
+        <div><button id="speak" aria-pressed="false">음성 안내 끔</button><label class="select"><span class="sr">장면 바로가기</span><select id="scene"></select></label></div>
+      </div>
+      <div id="speech-status" role="status"></div>
+    </section>
+    <div class="notice"><strong>방송 팁</strong><span id="notice"></span><button id="more-tip" aria-label="다음 방송 팁">다음 →</button></div>
+    <section id="account" class="section">
+      <div class="heading"><div><p class="kicker">MY STUDIO</p><h2>내 방송 연결</h2></div><button id="reload">상태 새로고침</button></div>
+      <div class="split">
+        <div class="card">
+          <h3 id="account-title">연결 상태를 확인하고 있어요</h3>
+          <p id="account-desc">잠시만 기다려 주세요.</p>
+          <div class="row">
+            <a id="connect" class="solid" href="/oauth/start?return_to=guide" hidden>스푼 계정 연결</a>
+            <a id="dashboard" class="solid" href="/" hidden>방송 관리 열기</a>
+            <a id="mobile" class="button" href="/mobile">모바일 연결</a>
+          </div>
+          <div id="group" hidden><p>운영자가 등록한 오픈채팅입니다. 참여와 퇴장은 카카오톡에서 직접 관리해 주세요.</p>
+            <a id="group-link" class="button" target="_blank" rel="noopener noreferrer">카카오 오픈채팅 ↗</a>
+          </div>
+          <details id="application">
+            <summary id="application-title">닉네임으로 먼저 신청하기 <small>선택</small></summary>
+            <p id="approval"></p>
+            <form id="join">
+              <label>스푼 닉네임<input name="nickname" required maxlength="40" autocomplete="off" placeholder="스푼에서 쓰는 닉네임"></label>
+              <label>신청 확인 PIN<input name="pin" required type="password" inputmode="numeric" autocomplete="off" pattern="[0-9]{4}" minlength="4" maxlength="4" placeholder="숫자 4자리"></label>
+              <div class="row small">
+                <button type="button" id="generate">자동 생성</button>
+                <button type="button" id="reveal">표시</button>
+                <button type="button" id="copy-pin">PIN 복사</button>
+              </div>
+              <p class="hint">이 브라우저에서만 확인할 수 있어요. 방송을 관리하려면 스푼 로그인이 필요합니다. 신청 내용은 7일 뒤 지워집니다.</p>
+              <div class="row"><button class="solid" type="submit" id="join-action">가입 신청</button><button id="cancel-join" type="button" hidden>신청 취소</button></div>
+            </form>
+            <p id="join-status" role="status"></p>
+          </details>
+          <button id="finish" type="button" hidden>연결 완료 · 임시 신청 지우기</button>
+        </div>
+        <aside class="card">
+          <h3>함께하는 DJ</h3>
+          <dl id="counts"><div><dt>가입</dt><dd id="registered">—</dd></div><div><dt>계정 연결</dt><dd id="linked">—</dd></div><div><dt>방송 중</dt><dd id="live">—</dd></div></dl>
+          <p class="hint">체험 계정은 제외합니다. 방송 중 수는 연결 상태를 확인한 시점의 값입니다.</p>
+          <div id="team" hidden><h3>운영진</h3><ul id="roster"></ul></div>
+          <button id="toggle-team" type="button" hidden></button>
+          <div class="row"><button id="copy-link">가이드 주소 복사</button><a href="/start#rm-notices">공지사항 ↗</a></div>
+          <span id="share-status" role="status"></span>
+        </aside>
+      </div>
+      <details id="admin" class="card" hidden><summary>운영자 · 가입 신청 관리</summary><p>스푼 계정 연결 전의 신청만 표시합니다. 승인으로 방송 권한이 부여되지는 않습니다.</p><div id="queue"></div><div id="queue-pages" class="row"></div></details>
+    </section>
+    <section id="reviews" class="section">
+      <div class="heading"><div><p class="kicker">FROM DJs</p><h2>이용 후기 <span id="total"></span></h2></div>
+        <button id="write" class="solid" type="button" hidden>후기 남기기</button></div>
+      <div class="card" id="review-account">
+        <p id="renewal"></p>
+        <a href="#account" id="sign-in">내 연결 확인하기 ↑</a>
+        <form id="review" hidden>
+          <label>내 후기<textarea name="body" rows="4" required minlength="5" maxlength="500" placeholder="편했던 점이나 다음 방송 전에 바뀌면 좋을 점을 알려 주세요."></textarea></label>
+          <div class="spread"><label>공개 범위<select name="visibility"><option value="private">비공개</option><option value="anonymous">익명 공개</option><option value="public">닉네임 공개</option></select></label><output id="chars">0 / 500</output></div>
+          <p class="hint">공개하면 누구나 본문을 볼 수 있어요. 연락처, PIN, 방송 비밀 링크는 적지 마세요. 공개 범위와 평가 내용은 연장 여부에 영향을 주지 않습니다.</p>
+          <label id="extend" class="check" hidden><input type="checkbox" name="renew">이번 후기로 이용 기간 연장 신청</label>
+          <div class="row"><button class="solid" id="save-review" type="submit">후기 저장</button><button type="button" id="delete-review" hidden>내 후기 삭제</button></div>
+        </form>
+        <p id="review-status" role="status"></p>
+      </div>
+      <div id="list"></div>
+      <div id="pages" class="row"></div>
+    </section>
+  </main>
+  <footer class="wrap"><a href="/">라디오메이트</a><a href="/guide.pdf">사용 가이드</a><a href="/commands.pdf">명령어 모음</a><a href="/start">시작 화면</a></footer>
+</body>
+</html>

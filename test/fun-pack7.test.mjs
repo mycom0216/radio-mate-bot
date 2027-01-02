@@ -42,8 +42,9 @@ test('오늘의 노래 분위기: 사람+날짜 결정적, 사람마다 다양',
 
 test('core 연결: !오늘의운동 · !오늘의간식 · !오늘의노래분위기', () => {
   const store=new Store();store.create('a','A');
-  const engine=new Engine(store,{now:()=>new Date('2026-12-10T03:00:00Z'),int:a=>a});
-  const say=(message,id)=>engine.handle('a',{id,user:{id:'u1',nickname:'민지'},message,isDj:false}).text;
+  let now=Date.parse('2026-12-10T03:00:00Z');
+  const engine=new Engine(store,{now:()=>now,int:a=>a});
+  const say=(message,id)=>{now+=21000;return engine.handle('a',{id,user:{id:'u1',nickname:'민지'},message,isDj:false}).text;};
   assert.match(say('!오늘의운동','1'),/💪 오늘의 운동/u);
   assert.match(say('!오늘의간식','2'),/민지님의 오늘의 간식은/u);
   assert.match(say('!오늘의간식 철수','3'),/철수님의 오늘의 간식은/u);

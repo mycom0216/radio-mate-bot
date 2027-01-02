@@ -41,8 +41,9 @@ test('행운의 장소: 사람+날짜 결정적, 사람마다 다양', () => {
 
 test('core 연결: !오늘의칭호 · !오늘의도전 · !행운의장소', () => {
   const store=new Store();store.create('a','A');
-  const engine=new Engine(store,{now:()=>new Date('2026-12-10T03:00:00Z'),int:a=>a});
-  const say=(message,id)=>engine.handle('a',{id,user:{id:'u1',nickname:'민지'},message,isDj:false}).text;
+  let now=Date.parse('2026-12-10T03:00:00Z');
+  const engine=new Engine(store,{now:()=>now,int:a=>a});
+  const say=(message,id)=>{now+=21000;return engine.handle('a',{id,user:{id:'u1',nickname:'민지'},message,isDj:false}).text;};
   assert.match(say('!오늘의칭호','1'),/민지님의 오늘의 칭호는/u);
   assert.match(say('!오늘의칭호 철수','2'),/철수님의 오늘의 칭호는/u);
   assert.match(say('!오늘의도전','3'),/🎯 오늘의 도전/u);

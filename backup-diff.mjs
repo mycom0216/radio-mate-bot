@@ -17,7 +17,7 @@ export function backupLabel(reason){
 
 /** 켜져 있는 게임 개수(낚시·홀짝·가위바위보·주사위·숫자맞히기·퀴즈·룰렛). 복원 미리보기에서 비교합니다. */
 export function gamesOn(s){
-  return ['fishing','odd','rps','dice','numberGuess','quiz','roulette'].filter(k=>s?.[k]).length;
+  return ['fishing','odd','rps','dice','numberGuess','quiz','roulette','slots','sponsorWheel'].filter(k=>s?.[k]).length;
 }
 
 /**
@@ -42,7 +42,7 @@ export function describeDiff(current,backup){
   text(current.notice,backup.notice,'공지 문구');
   text(current.welcome,backup.welcome,'환영 문구');
   // 위에서 이름 붙여 설명한 키들을 뺀 나머지 중 값이 다른 최상위 키 개수
-  const named=new Set(['donationReactions','quizQuestions','fishing','odd','rps','dice','numberGuess','quiz','roulette','requests','attendance','quiet','regularSchedule','chatMode','notice','welcome']);
+  const named=new Set(['donationReactions','quizQuestions','fishing','odd','rps','dice','numberGuess','quiz','roulette','slots','sponsorWheel','requests','attendance','quiet','regularSchedule','chatMode','notice','welcome']);
   const keys=new Set([...Object.keys(current||{}),...Object.keys(backup||{})]);
   let others=0;
   for(const key of keys)if(!named.has(key)&&JSON.stringify(current?.[key])!==JSON.stringify(backup?.[key]))others++;

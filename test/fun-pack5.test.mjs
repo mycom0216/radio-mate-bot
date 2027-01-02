@@ -52,8 +52,9 @@ test('감성 한 줄: 이름 반영, 사람마다 다르고 같은 사람·날�
 
 test('core 연결: !혈액형 · !우리말 · !감성한줄', () => {
   const store=new Store();store.create('a','A');
-  const engine=new Engine(store,{now:()=>new Date('2026-12-10T03:00:00Z'),int:a=>a});
-  const say=(message,id)=>engine.handle('a',{id,user:{id:'u1',nickname:'민지'},message,isDj:false}).text;
+  let now=Date.parse('2026-12-10T03:00:00Z');
+  const engine=new Engine(store,{now:()=>now,int:a=>a});
+  const say=(message,id)=>{now+=21000;return engine.handle('a',{id,user:{id:'u1',nickname:'민지'},message,isDj:false}).text;};
   assert.match(say('!혈액형 O','1'),/🩸 O형/u);
   assert.match(say('!혈액형','2'),/🩸 (AB|A|B|O)형/u);
   assert.match(say('!혈액형 Z','3'),/A · B · O · AB/u);

@@ -21,9 +21,9 @@ export function mountPortal(root,{playSample}={}){
  if(player)player.id='rm-music';
  const nav=document.createElement('nav');
  nav.className='rm-quicknav';nav.setAttribute('aria-label','라디오메이트 바로가기');
- nav.innerHTML='<a href="#rm-connect">봇 연결</a><a href="#rm-notices">공지사항</a><a href="#rm-demo">시연 화면</a><a href="#rm-members">가입자 현황</a><a href="#rm-board">게시판</a><a href="#rm-music">음악</a>';
+ nav.innerHTML='<a href="#rm-connect">봇 연결</a><a href="/studio-guide?role=fan">청취자 가이드</a><a href="/studio-guide#reviews">이용 후기</a><a href="#rm-notices">공지사항</a><a href="#rm-demo">시연 화면</a><a href="#rm-members">가입자 현황</a><a href="#rm-board">게시판</a><a href="#rm-music">음악</a>';
  const banner=document.createElement('div');banner.className='rm-notice-banner';
- banner.innerHTML='<div class="rm-notice-icon" aria-hidden="true">✦</div><div><span class="rm-small">최신 공지 · '+dateText+'</span><strong>음악 라이브러리 업데이트</strong><span class="rm-notice-sub">기본 '+builtInTracks.length+'곡 · 가입자 관리 · 내 음악 최대 1,000곡</span></div><a href="#rm-notices">공지 보기</a>';
+ banner.innerHTML='<div class="rm-notice-icon" aria-hidden="true">✦</div><div><span class="rm-small">새 기능 · 라이브 데스크</span><strong>인사부터 보상 지급까지 한곳에서</strong><span class="rm-notice-sub">게임별 대기 시간 · 후원 룰렛 · 신청곡 관리</span></div><a href="/studio-guide">가이드 보기</a>';
  layout.before(nav,banner);
  const hub=document.createElement('section');hub.className='rm-portal';hub.setAttribute('aria-label','라디오메이트 소식과 서비스 현황');
  hub.innerHTML=`
@@ -32,6 +32,11 @@ export function mountPortal(root,{playSample}={}){
    <section id="rm-notices" class="rm-panel" aria-label="공지사항">
      <div class="rm-heading"><h3>공지사항</h3><span>업데이트</span></div>
      <details class="rm-notice" open>
+       <summary><span class="rm-notice-type">기능 개선</span><span><strong>첫 방송 가이드와 라이브 데스크</strong><small>DJ · 청취자</small></span></summary>
+       <p>방송 관리의 라이브 데스크에서 첫 채팅 인사, 게임별 대기 시간과 보상을 정하세요. 청취자는 스푼 채팅에서 !보상함과 !게임대기를 입력해 확인할 수 있어요.</p>
+       <p><a href="/studio-guide">DJ용 21장면</a> · <a href="/studio-guide?role=fan">처음 온 청취자 안내</a> · <a href="/studio-guide#reviews">이용 후기</a></p>
+     </details>
+     <details class="rm-notice">
        <summary><span class="rm-notice-type">기능 개선</span><span><strong>기본 음악 ${builtInTracks.length}곡 · 내 음악 1,000곡</strong><small>${dateText}</small></span></summary>
        <p>음악 파일 또는 폴더를 추가하고 가수명·곡명·장르 검색, 정렬, 랜덤 및 반복 재생을 이용하세요. 실제 업로드한 파일만 표시되며 기본 음악 ${builtInTracks.length}곡과 함께 재생됩니다.</p>
      </details>
