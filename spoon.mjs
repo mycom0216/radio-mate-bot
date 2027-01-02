@@ -46,11 +46,9 @@ export function unseal(text,key){const b=Buffer.from(text,'base64'),c=createDeci
 // SSE(Server-Sent Events) = 서버가 연결을 열어 둔 채 이벤트를 계속 흘려 보내는 HTTP 방식. 한 이벤트는 "event: chat\n id: 1\n data: {...}" 같은 줄들이며 빈 줄(\n\n)이 이벤트의 끝입니다.
 // async function*(비동기 제너레이터)는 호출하는 쪽이 `for await (const f of frames(...))`로 프레임이 완성될 때마다 하나씩 받게 해 줍니다. 네트워크 조각(chunk)은 프레임 경계와 무관하게 잘려 오므로 buffer에 이어 붙이다가 빈 줄이 보이면 한 프레임으로 자릅니다.
 // 줄 해석: "field: value"에서 첫 ':' 앞이 필드 이름, 뒤의 맨 앞 공백 한 칸은 규격상 값에 포함하지 않아 제거합니다. event 기본값은 'message'입니다.
-export async function* frames(body){
-  const reader=body.pipeThrough(new TextDecoderStream()).getReader();let buffer='';
-  try{for(;;){const {value,done}=await reader.read();if(done)break;buffer+=value;let match;while((match=/\r?\n\r?\n/.exec(buffer))){const block=buffer.slice(0,match.index);buffer=buffer.slice(match.index+match[0].length);const frame={id:'',event:'message',data:[]};for(const line of block.split(/\r?\n/)){if(line.startsWith(':'))continue;const p=line.indexOf(':');if(p<0)continue;const field=line.slice(0,p),v=line.slice(p+1).replace(/^ /,'');if(field==='data')frame.data.push(v);else if(field==='event'||field==='id')frame[field]=v;}if(frame.data.length)yield {...frame,data:JSON.parse(frame.data.join('\n'))};}if(buffer.length>1000000)throw Error('SSE frame too large');}}
-  finally{await reader.cancel().catch(()=>{});reader.releaseLock();}
-}
+export {frames} from './event-stream.mjs';
+import {frames} from './event-stream.mjs';
+import {createStreamWatchdog, retryAfterMs, retryDelayWithJitter, STREAM_IDLE_MS} from './stream-health.mjs';
 // 한 서버가 여러 DJ 방의 연결을 동시에 관리합니다. 방(room)은 DJ의 스푼 userId입니다. 상태용 Map들(running/status/phases/refreshes/authEpochs/sendTimes/sendEpochs/greeted/timers)은 모두 메모리 값이라 서버를 재시작하면 초기화됩니다.
 export class Spoon {
   // store: 방 상태 저장소, engine: 명령 처리 엔진, env: 환경변수. 시작할 때 "sending" 상태로 남은 아웃박스 메시지는 서버가 중간에 죽었던 것이라 전송 여부를 알 수 없으므로 uncertain으로 바꿔 자동 재전송하지 않습니다.
@@ -251,25 +249,33 @@ export class Spoon {
     // status(화면 문구)와 phase(내부 단계)는 별개입니다. phase 종류: waiting(방송 시작 대기) / connected(연결됨) / reconsent(재동의·권한 필요) / blocked(봇 차단됨) / replaced(다른 서버가 연결을 가져감) / retrying(오류로 재시도 중).
     // backoff: 오류 재시도 대기 시간(ms)이며 5000에서 시작해 실패마다 ×1.5(최대 60000), 연결에 성공하면 5000으로 되돌립니다. 맨 아래 finally는 루프가 끝날 때 방송 중 표시를 끄고 running 목록에서 자신을 지웁니다.
     try{while(!signal.aborted){
-      let waitingForLive=false;
+      let waitingForLive=false, openedAt=0, retryAfter=0;
       try{
         this.status.set(room,'방송 대기 / 연결 중');
         const token=await this.access(room);if(signal.aborted)return;
         // AbortSignal.any([...]): 둘 중 하나라도 발동하면 요청을 끊습니다 — stop()의 중지 신호 또는 65분(65*60*1000ms) 타임아웃. 스트림은 원래 오래 열어 두는 연결이라 요청 자체의 타임아웃은 길게 잡고, 끊기면 바깥 while이 자동으로 다시 연결합니다.
         // Accept: text/event-stream은 "SSE로 보내 달라"는 헤더, Bearer는 access_token을 실어 보내는 인증 방식입니다.
-        const res=await fetch(`${this.base}/v1/live/events`,{headers:{Authorization:`Bearer ${token}`,Accept:'text/event-stream'},signal:AbortSignal.any([signal,AbortSignal.timeout(65*60*1000)])});
+        const idleController=new AbortController(), headersController=new AbortController();
+        const headersTimer=setTimeout(()=>headersController.abort(Error('Spoon event stream handshake timeout')),15000);
+        let res;
+        try{res=await fetch(`${this.base}/v1/live/events`,{headers:{Authorization:`Bearer ${token}`,Accept:'text/event-stream'},signal:AbortSignal.any([signal,idleController.signal,headersController.signal,AbortSignal.timeout(65*60*1000)])});}
+        finally{clearTimeout(headersTimer);}
         if(signal.aborted)return;
         // 404 = 아직 방송이 시작되지 않음. 오류가 아니므로 짧은 간격으로 다시 확인합니다.
-        if(res.status===404){this.setLive(room,false);this.status.set(room,'방송 시작 대기');this.setPhase(room,'waiting');waitingForLive=true;}
+        if(res.status===404){await res.body?.cancel().catch(()=>{});this.setLive(room,false);this.status.set(room,'방송 시작 대기');this.setPhase(room,'waiting');waitingForLive=true;}
         else if(res.status===401||res.status===403){let body='';try{body=(await res.text()).slice(0,2000);}catch{}const blocked=res.status===403&&body.includes('OAPI_MNGR_0209');this.setLive(room,false);this.setPhase(room,blocked?'blocked':'reconsent');this.status.set(room,blocked?'봇 차단됨 — 차단을 풀면 자동으로 다시 연결':`재연결 또는 권한 확인 필요 (${res.status})`);
           // 강퇴·차단된 봇은 DJ가 차단을 풀 때까지 403이 옵니다. 멈추지 않고 방송 대기와 같은 간격(최대 10초)으로 계속 확인해, 풀리면 바로 다시 붙습니다.
           if(!blocked)return;waitingForLive=true;}
-        else if(!res.ok)throw Error(`API ${res.status}`);
+        else if(!res.ok){retryAfter=retryAfterMs(res.headers.get('retry-after'));await res.body?.cancel().catch(()=>{});throw Error(`API ${res.status}`);}
         else {
-          this.setLive(room,true);this.status.set(room,'방송 연결됨');this.setPhase(room,'connected');backoff=5000;void this.ensureFollow(room).catch(()=>{});
+          openedAt=Date.now();this.setLive(room,true);this.status.set(room,'방송 연결됨');this.setPhase(room,'connected');void this.ensureFollow(room).catch(()=>{});
           // 연결에 성공해 이벤트 프레임을 하나씩 처리하는 부분. 이벤트 종류: end(종료/중복연결), chat, presence(입장), like, donation.
-          for await(const f of frames(res.body)){
+          const watchdog=createStreamWatchdog({timeoutMs:STREAM_IDLE_MS,onTimeout:()=>idleController.abort(Error('Spoon event stream idle timeout'))});
+          let lastMalformedAt=0;
+          const reportMalformed=()=>{const now=Date.now();if(!lastMalformedAt||now-lastMalformedAt>=60000){lastMalformedAt=now;this.store.log(room,'system','stream-invalid-event',{});}};
+          try{for await(const f of frames(res.body,{onActivity:watchdog.touch,onMalformed:reportMalformed})){
             if(signal.aborted)return;
+            if(!f.data||typeof f.data!=='object'||(['chat','presence','like','donation'].includes(f.event)&&f.data.user?.id==null)){reportMalformed();continue;}
             // 서버가 보낸 종료 신호. DUPLICATE_CONNECTION이면 다른 서버가 이 방송을 잡은 것이므로 재연결하지 않습니다. LIVE_ENDED면 입장 인사 기록을 초기화합니다.
             if(f.event==='end'){
               this.donationVoice.clear(room);
@@ -325,9 +331,9 @@ export class Spoon {
               // 조용 모드가 꺼져 있으면 쌓인 메시지를 간격을 지키며 이어서 보냅니다. (기다리지 않아 다음 이벤트 처리를 막지 않음)
               if(!s.quiet&&result.messages.length)this.kickOutbox(room);
             }
-          }
+          }}finally{watchdog.stop();}
           if(signal.aborted)return;
-          this.setLive(room,false);
+          this.setLive(room,false);this.status.set(room,'연결 재시도 중');this.setPhase(room,'retrying');
         }
       }catch(e){
         if(signal.aborted)return;
@@ -343,7 +349,8 @@ export class Spoon {
       }
       // 다음 재시도까지 대기합니다. 중지(abort) 신호가 오면 타이머를 즉시 해제하고 깨어납니다.
       // 순서 주의: 대기 시간은 "현재 backoff"로 계산한 뒤, 줄 끝에서 backoff를 ×1.5 올립니다(5000→7500→11250→…→60000). 정상 연결 때는 위에서 backoff=5000으로 초기화됩니다.
-      const wait=liveRetryDelay(backoff,waitingForLive);
+      if(openedAt&&Date.now()-openedAt>=60000)backoff=5000;
+      const wait=waitingForLive?liveRetryDelay(backoff,true):Math.max(retryDelayWithJitter(backoff),retryAfter);
       await new Promise(resolve=>{const timer=setTimeout(done,wait);function done(){clearTimeout(timer);signal.removeEventListener('abort',done);resolve();}signal.addEventListener('abort',done,{once:true});});backoff=Math.min(60000,backoff*1.5);
     }}finally{if(this.running.get(room)===controller&&this.store.load(room)){this.setLive(room,false);this.running.delete(room);}}
   }
