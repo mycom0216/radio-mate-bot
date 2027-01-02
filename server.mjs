@@ -62,6 +62,7 @@ import {fullBackup} from './backup.mjs';
 import {renameSync,rmSync,readdirSync} from 'node:fs';
 import {deleteRoom,deleteListener,expireVoice} from './privacy.mjs';
 import {acquireServerLock} from './server-lock.mjs';
+import {sendStaticFile} from './static-file.mjs';
 import {VoiceInbox,audioRange} from './voice.mjs';
 import {keepName} from './public/song-utils.mjs';
 import { createServer } from 'node:http';
@@ -823,7 +824,7 @@ const server=createServer(async(req,res)=>{
     // OBS 오버레이용 모듈·스타일은 일반 정적 허용 목록에 들어가기 전에 명시적으로 제공합니다.
     if(req.method==='GET'&&['/broadcast-overlay.mjs','/broadcast-overlay.css','/broadcast-overlay-ui.mjs'].includes(path)){
       const ext=path.endsWith('.mjs')?'text/javascript; charset=utf-8':'text/css; charset=utf-8';
-      res.writeHead(200,{'Content-Type':ext,'Cache-Control':'no-cache'});res.end(readFileSync(join(ROOT,'public',path.slice(1))));return;
+      sendStaticFile(res,join(ROOT,'public',path.slice(1)),{'Content-Type':ext,'Cache-Control':'no-cache'});return;
     }
     // public/ 안에서 제공할 파일의 허용 목록(주소 -> 파일 이름). 목록에 없는 경로는 404이므로 새 화면/스크립트를 추가하면 여기에 등록해야 합니다.
     // 기본 음원 목록만 공개합니다. Safari의 부분 요청도 지원합니다.
@@ -843,10 +844,11 @@ const server=createServer(async(req,res)=>{
       '/demo-dashboard.webp':'demo-dashboard.webp','/demo-mobile.webp':'demo-mobile.webp','/demo-command.webp':'demo-command.webp',
       '/dj-guide.css':'dj-guide.css','/dj-guide.mjs':'dj-guide.mjs','/source':'source.html','/source/':'source.html','/source.mjs':'source.mjs','/start':'invite.html','/start/':'invite.html','/guide':'guide.pdf','/guide.pdf':'guide.pdf','/commands.pdf':'commands.pdf','/donation-voice.mjs':'donation-voice.mjs','/voice-alert':'voice-alert.html','/voice-alert/':'voice-alert.html','/voice-alert.mjs':'voice-alert.mjs','/bot-profile-ui.mjs':'bot-profile-ui.mjs','/mobile':'mobile.html','/mobile/':'mobile.html','/mobile.mjs':'mobile.mjs','/call':'invite.html','/call/':'invite.html','/invite.css':'invite.css','/invite-tools.mjs':'invite-tools.mjs','/connect-ui.mjs':'connect-ui.mjs','/menu-paste.mjs':'menu-paste.mjs','/invite/':'invite.html','/invite':'invite.html','/invite.mjs':'invite.mjs','/manifest.webmanifest':'manifest.webmanifest','/sw.js':'sw.js','/offline.html':'offline.html','/app-icon.svg':'app-icon.svg','/pwa.css':'pwa.css','/pwa.mjs':'pwa.mjs','/playback-position.mjs':'playback-position.mjs','/affinity.mjs':'affinity.mjs','/spoon-charge.mjs':'spoon-charge.mjs','/weather-ui.mjs':'weather-ui.mjs','/travel-ui.mjs':'travel-ui.mjs','/dining-ui.mjs':'dining-ui.mjs','/dining-guide.mjs':'dining-guide.mjs','/community.mjs':'community.mjs','/community.css':'community.css','/sugar.css':'sugar.css','/bloom.css':'bloom.css','/radio-bloom.webp':'radio-bloom.webp','/radio-bloom-mini.webp':'radio-bloom-mini.webp','/operations-ui.mjs':'operations-ui.mjs','/diagnostics-ui.mjs':'diagnostics-ui.mjs','/request-json.mjs':'request-json.mjs','/petal.css':'petal.css','/radio-petal.png':'radio-petal.png','/radio-mini.png':'radio-mini.png','/minimi.js':'minimi.js','/':'index.html','/player':'index.html','/app.js':'app.js','/studio-state.mjs':'studio-state.mjs','/style.css':'style.css','/workspace.css':'workspace.css','/song-utils.mjs':'song-utils.mjs','/playback.mjs':'playback.mjs','/youtube-player.mjs':'youtube-player.mjs','/voice.js':'voice.js','/extra-ui.mjs':'extra-ui.mjs','/chat-levels.mjs':'chat-levels.mjs','/studio.css':'studio.css','/studio-icons.mjs':'studio-icons.mjs'};if(req.method!=='GET'||!Object.hasOwn(files,path)){reply(res,404,{error:'페이지를 찾을 수 없습니다.'});return;}
     // 확장자별 Content-Type 결정 후 파일을 내려줍니다(no-cache: 갱신 확인은 하되 변경 없으면 재사용).
-    res.writeHead(200,{'Content-Type':files[path].endsWith('.pdf')?'application/pdf':path.endsWith('.webmanifest')?'application/manifest+json; charset=utf-8':path.endsWith('.webp')?'image/webp':path.endsWith('.png')?'image/png':path.endsWith('.svg')?'image/svg+xml':(/\.m?js$/).test(path)?'text/javascript; charset=utf-8':path.endsWith('.css')?'text/css; charset=utf-8':'text/html; charset=utf-8','Cache-Control':'no-cache'});res.end(readFileSync(join(ROOT,'public',files[path])));
+    sendStaticFile(res,join(ROOT,'public',files[path]),{'Content-Type':files[path].endsWith('.pdf')?'application/pdf':path.endsWith('.webmanifest')?'application/manifest+json; charset=utf-8':path.endsWith('.webp')?'image/webp':path.endsWith('.png')?'image/png':path.endsWith('.svg')?'image/svg+xml':(/\.m?js$/).test(path)?'text/javascript; charset=utf-8':path.endsWith('.css')?'text/css; charset=utf-8':'text/html; charset=utf-8','Cache-Control':'no-cache'});
   // 오류 던지는 두 가지 형태: throw Error('메시지') → 상태 코드 400, throw Object.assign(Error('메시지'),{status:404}) → 지정한 상태 코드. 사용자에게 보여도 되는 문장만 던지는 것이 이 서버의 규칙입니다.
   // 공통 오류 처리: OAuth 콜백 실패는 전용 안내 페이지(oauth-flow.mjs)로, 나머지는 {error: 메시지} JSON + e.status(기본 400). 413(너무 큰 요청)은 연결을 닫아 남은 업로드를 중단합니다. 내부 스택·비밀값은 응답하지 않습니다.
   }catch(e){
+    if(res.headersSent){res.destroy();return;}
     if(req.url?.split('?')[0]==='/oauth/callback'){
       console.error('oauth: callback-failed '+(e.oauthReason||'token-or-identity-exchange'));
       res.writeHead(e.status||400,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Referrer-Policy':'no-referrer'});res.end(oauthFailurePage(e.message));return;
