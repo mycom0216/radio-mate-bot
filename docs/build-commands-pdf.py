@@ -4,7 +4,7 @@
          python docs/build-commands-pdf.py
 결과:    docs/RadioMate-commands.pdf 와 public/commands.pdf (봇 사이트의 /commands.pdf)
 """
-import shutil, subprocess, tempfile, pathlib, importlib.util
+import pathlib, importlib.util
 import markdown
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -21,13 +21,7 @@ def main():
     body = markdown.markdown(NEW.read_text(encoding='utf-8'), extensions=['tables', 'fenced_code'])
     body += '<div class="appendix">' + markdown.markdown(COMMANDS.read_text(encoding='utf-8'), extensions=['tables']) + '</div>'
     html = f'<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>라디오메이트 봇 명령어 안내</title><style>{guide.CSS}</style></head><body>{body}</body></html>'
-    with tempfile.TemporaryDirectory() as tmp:
-        page = pathlib.Path(tmp) / 'commands.html'
-        page.write_text(html, encoding='utf-8')
-        subprocess.run([guide.browser(), '--headless=new', '--disable-gpu', '--no-pdf-header-footer', f'--user-data-dir={tmp}/profile',
-                        f'--print-to-pdf={OUT}', page.as_uri()], check=True, capture_output=True, timeout=120)
-    shutil.copyfile(OUT, PUBLIC)
-    print(f'{OUT} ({OUT.stat().st_size:,} bytes) -> {PUBLIC}')
+    guide.print_pdf(html, OUT, PUBLIC)
 
 if __name__ == '__main__':
     main()

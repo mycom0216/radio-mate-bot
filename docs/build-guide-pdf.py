@@ -20,9 +20,18 @@ PUBLIC = ROOT / 'public' / 'guide.pdf'
 
 # 아래 CSS 문자열은 PDF 모양을 정하는 스타일 규칙입니다(문자열 안이라 줄마다 주석을 달 수 없어 여기에 요약).
 # @page = 용지 A4, 여백 위아래 16mm·좌우 14mm / h2·h3 의 break-after:avoid = 제목만 쪽 끝에 홀로 남지 않게 / tr 의 break-inside:avoid = 표의 한 행이 쪽 사이에서 잘리지 않게 /
-# .appendix 의 break-before:page = 부록(명령어 목록)은 새 쪽에서 시작 / td code 의 nowrap = 표 안의 코드는 줄바꿈하지 않음.
+# 부록은 새 쪽에서 시작하며 긴 명령은 표 내부에서 줄바꿈합니다.
 CSS = """
-@page { size: A4; margin: 16mm 14mm; }
+@page {
+  size: A4; margin: 16mm 14mm;
+  @bottom-left { content: "RADIO MATE"; color: #8a3f6b; font: 8pt Arial; letter-spacing: 0.1em; }
+  @bottom-right { content: counter(page) " / " counter(pages); color: #654758; font: 9pt Arial; }
+}
+html { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+p, li { orphans: 2; widows: 2; overflow-wrap: anywhere; }
+pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+a { color: #863667; text-decoration-color: #db9cbc; }
+
 body { font-family: 'Malgun Gothic', 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif; color: #2d2433; font-size: 10.5pt; line-height: 1.6; }
 h1 { color: #8a3f6b; font-size: 22pt; margin: 0 0 6px; border-bottom: 3px solid #f2c4d8; padding-bottom: 8px; }
 h2 { color: #8a3f6b; font-size: 15pt; margin: 22px 0 8px; break-after: avoid; }
@@ -38,7 +47,12 @@ blockquote { margin: 10px 0; padding: 8px 12px; background: #fff6fa; border-left
 hr { border: none; border-top: 1px dashed #e6c7d6; margin: 18px 0; }
 h2 + p, h2 + table { break-before: avoid; }
 .appendix { break-before: page; }
-td code { white-space: nowrap; }
+td code { white-space: normal; overflow-wrap: anywhere; word-break: keep-all; }
+td:first-child code { display: inline-block; box-sizing: border-box; max-width: 100%; }
+body > table:first-of-type td:first-child { white-space: normal; }
+.appendix table { table-layout: fixed; }
+.appendix :is(th, td):first-child { width: 31%; }
+th, td { overflow-wrap: anywhere; }
 """
 
 # 사용할 브라우저 실행 파일을 찾습니다. 후보 순서: Edge(32비트 위치, 64비트 위치) → Chrome → PATH 에서 찾은 chrome/chromium/google-chrome.
@@ -58,6 +72,9 @@ def main():
     if COMMANDS.exists():
         body += '<div class="appendix">' + markdown.markdown(COMMANDS.read_text(encoding='utf-8'), extensions=['tables']) + '</div>'
     html = f'<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>라디오메이트 봇 사용 가이드</title><style>{CSS}</style></head><body>{body}</body></html>'
+    print_pdf(html, OUT, PUBLIC)
+
+def print_pdf(html, output, public):
     # Windows에서 인쇄 직후 Edge가 임시 프로필을 잠깐 잡고 있어도 PDF 복사까지 진행합니다.
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         page = pathlib.Path(tmp) / 'guide.html'
@@ -73,15 +90,15 @@ def main():
             try:
                 raw = generated.read_bytes()
                 if raw.startswith(b'%PDF-') and raw.rstrip().endswith(b'%%EOF'):
-                    OUT.write_bytes(raw)
+                    output.write_bytes(raw)
                     break
             except (FileNotFoundError, PermissionError):
                 pass
             time.sleep(0.2)
         else:
             raise RuntimeError('브라우저에서 새 안내서 PDF를 완성하지 못했습니다.')
-    shutil.copyfile(OUT, PUBLIC)
-    print(f'{OUT} ({OUT.stat().st_size:,} bytes) -> {PUBLIC}')
+    shutil.copyfile(output, public)
+    print(f'{output} ({output.stat().st_size:,} bytes) -> {public}')
 
 # 이 파일을 직접 실행했을 때만 main() 을 호출합니다(다른 파이썬 파일이 import 할 때는 실행되지 않음).
 if __name__ == '__main__':
