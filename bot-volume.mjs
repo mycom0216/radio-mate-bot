@@ -27,7 +27,7 @@ const OPTIONAL_PREFIXES=['chat-opener:','presence:','chat-race:','chat-leader:',
  * 쌓여 있던 환영·후원 인사까지 같이 나가, 조용 모드인데도 봇이 계속 말하는 것처럼 보였습니다(Outbox.flush 의 allow 조건으로 막음).
  */
 // 주의: 이 목록은 OPTIONAL_PREFIXES 를 포함합니다(펼침 연산자). 여기에만 있고 선택적 목록에는 없는 접두어(후원·목표·대결 종료)는 조용 모드에서 보류되지만 시간당 상한에는 걸리지 않습니다.
-const QUIET_HELD_PREFIXES=[...OPTIONAL_PREFIXES,'donation:','donation-reward:','donation-tickets:','goal:','battle-end:'];
+const QUIET_HELD_PREFIXES=[...OPTIONAL_PREFIXES,'donation:','donation-reward:','donation-tickets:','wheel-grant:','goal:','battle-end:'];
 
 /** 조용 모드에서 이 키의 발언은 보류해야 하는가? (true 면 대기열에 남겨 두고 보내지 않음) */
 // 사용처: spoon.mjs 의 kickOutbox 가 Outbox.flush 의 allow 조건으로 넘깁니다. 조용 모드에서는 이 함수가 true 인 행을 보내지 않고 pending 으로 남깁니다(10분이 지나면 flush 가 만료 처리하므로 조용 모드를 오래 켜 두면 사라집니다).

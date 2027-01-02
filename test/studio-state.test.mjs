@@ -2,6 +2,17 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {levelProgress,commandWait,suppressionMessage,parseTestHistory,sharedSettingsAction} from '../public/studio-state.mjs';
 
+test('테스트 창도 명령별 대기 시간과 게임 변경 잠금을 반영한다',()=>{
+  const room={lastResponse:28000,settings:{responseGap:2,cooldown:20,gameCooldowns:{fishing:0,dice:10,odd:5}},
+    users:{u:{lastCommand:27000,lastKeepCommand:29250,gameTimes:{dice:25200,odd:26000}}}};
+  const wait=message=>commandWait(room,'u',false,30000,message);
+  assert.equal(wait('!출석'),17);assert.equal(wait('!낚시'),0);
+  assert.equal(wait('!주사위 100'),6);assert.equal(wait('!주사위 on'),17);
+  assert.equal(wait('!홀 10'),1);assert.equal(wait('!짝 10'),1);
+  assert.equal(wait('!킵'),1);assert.equal(wait('!보상함'),1);
+  assert.match(suppressionMessage({suppressed:'disabled'},true),/DJ에게/);
+});
+
 test('shared settings refresh across devices without replacing drafts or focused controls',()=>{
  const current={id:'dj',name:'Radio',settingsRevision:1,settings:{quiet:false,cooldown:20}},next={...current,settingsRevision:2,settings:{quiet:true,cooldown:5}};
  assert.equal(sharedSettingsAction(current,next),'reload');assert.equal(sharedSettingsAction(current,next,{dirty:true}),'conflict');assert.equal(sharedSettingsAction(current,next,{editing:true}),'defer');assert.equal(sharedSettingsAction(current,next,{busy:true}),'defer');

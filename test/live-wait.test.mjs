@@ -1,7 +1,8 @@
 // 방송 시작 전 대기 간격: DJ가 방송을 켜면 10초 안에 봇이 붙어야 합니다.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
+import {Store,Engine} from '../core.mjs';
+import {Spoon} from '../spoon.mjs';
 import {liveRetryDelay,LIVE_WAIT_MAX} from '../spoon.mjs';
 
 test('while waiting for the broadcast to start, checks never wait more than 10 seconds',()=>{
@@ -19,8 +20,22 @@ test('connection errors still back off up to 60 seconds',()=>{
   assert.equal(liveRetryDelay(7500,false),7500);
 });
 
-test('the live loop marks 404 as waiting for the broadcast and uses the capped delay',()=>{
-  const src=readFileSync(new URL('../spoon.mjs',import.meta.url),'utf8');
-  assert.match(src,/res\.status===404\)\{[^}]*waitingForLive=true;\}/);
-  assert.match(src,/const wait=liveRetryDelay\(backoff,waitingForLive\);\s*await new Promise\(resolve=>\{const timer=setTimeout\(done,wait\);/);
+test('404 대기는 연결 오류와 분리되고 실제 재시도 간격도 10초를 넘지 않는다', async t=>{
+  const store=new Store(),spoon=new Spoon(store,new Engine(store),{TOKEN_KEY:'ab'.repeat(32)});
+  const controller=new AbortController(),waits=[];
+  store.create('dj','테스트');
+  spoon.running.set('dj',controller);
+  spoon.access=async()=>'mock';
+  t.mock.method(globalThis,'fetch',async()=>new Response('',{status:404}));
+  const realTimer=globalThis.setTimeout;
+  t.mock.method(globalThis,'setTimeout',(fn,ms,...args)=>{
+    if(ms===15000)return realTimer(fn,ms,...args); // 연결 시작 제한
+    waits.push([ms,spoon.connectionInfo('dj').phase]);
+    queueMicrotask(()=>{if(waits.length>=5)controller.abort();else fn(...args);});
+    return undefined;
+  });
+  try{
+    await spoon.loop('dj',controller);
+    assert.deepEqual(waits, [5000,7500,10000,10000,10000].map(ms=>[ms,'waiting']));
+  }finally{controller.abort();store.db.close();}
 });

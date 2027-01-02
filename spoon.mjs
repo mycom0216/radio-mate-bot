@@ -10,6 +10,7 @@
 //  - 토큰 갱신은 방마다 한 번에 하나만(refreshes Map) 수행해, 갱신 토큰(refresh token)이 동시에 두 번 쓰여 무효화되는 사고를 막습니다.
 //  - 같은 방송에는 SSE 연결이 하나만 허용됩니다. 두 번째 연결이 생기면 스푼이 먼저 연결을 끊으므로(DUPLICATE_CONNECTION) 재연결을 멈춥니다.
 //  - 채팅 전송은 "중복 발송 방지"가 최우선입니다. 결과가 불확실하면 자동 재전송하지 않습니다(outbox.mjs 참고).
+import {greetOnce,greetingIsCurrent} from './broadcast-greetings.mjs';
 import {hasScope,followResult,followDone,oauthScope} from './bot-follow.mjs';
 import {fetchAllDonations,summarizeDonations,NO_SCOPE_MESSAGE} from './donation-stats.mjs';
 import {setAutomation} from './automation.mjs';
@@ -160,7 +161,7 @@ export class Spoon {
         // 방송 오버레이에는 실방의 명령 이름만 전달합니다. 모듈 안에서 인수·닉네임·답변은 제거합니다.
         if(payload.delivery)try{this.broadcastOverlay?.recordCommand(room,payload,out);}catch{/* 공개 화면 기록 오류가 명령 처리를 막지 않게 합니다. */}
         // 자연스러운 대화 답은 타자 시간만큼 기다린 뒤 대기열을 비우고, 일반 명령은 바로 보냅니다.
-        if(out.text){if(out.humanDelayMs>0)setTimeout(()=>this.kickOutbox(room),out.humanDelayMs+50).unref?.();else this.kickOutbox(room);}
+        if(out.text||out.queuedGreeting){if(out.humanDelayMs>0)setTimeout(()=>this.kickOutbox(room),out.humanDelayMs+50).unref?.();else this.kickOutbox(room);}
       }
       catch(error){try{this.store.log(room,'system','chat-handle-error',{message:String(error?.message||error).slice(0,120)});}catch{/* 기록 실패가 처리를 막지 않게 */}}
       finally{running.delete(task);}
@@ -185,6 +186,7 @@ export class Spoon {
   async deliverOutbox(room,text,row){
     // 봇이 꺼져 있는 동안 쌓인 메시지(환영·후원 감사·안내 등)는 보내지 않고 버립니다. 켜기/끄기 확인 메시지만 보냅니다.
     if(!row.event_key.startsWith('bot-power:')&&this.store.load(room)?.settings.botOff)return {kind:'cancelled'};
+    if(row.event_key.startsWith('presence:')&&!greetingIsCurrent(this.store.load(room),row,Date.now()))return {kind:'cancelled'};
     if(!row.event_key.startsWith('chat-opener:'))return this.sendDetailed(room,text,{wait:true});
     const conversation=this.engine.conversation;
     if(!conversation.canDeliverOpener(this.store.load(room),row.created,Date.now()))return {kind:'cancelled'};
@@ -215,7 +217,7 @@ export class Spoon {
     const epoch=this.sendEpochs.get(room)||0;
     // A single concise message; never flood a room to paginate a long result.
     // DJ가 '봇 이름 표시'를 켜면 채팅 앞에 [봇이름]을 붙입니다.
-    const tagged=taggedMessage(r.settings,message),clipped=tagged.length>200?tagged.slice(0,196)+'…':tagged;
+    const tagged=taggedMessage(r.settings,message),clipped=tagged.length>200?tagged.slice(0,196).replace(/[\uD800-\uDBFF]$/,'')+'…':tagged;
     try{
       const token=await this.access(room);
       if((this.sendEpochs.get(room)||0)!==epoch||!this.store.load(room)?.live)return {kind:'deferred'};
@@ -275,12 +277,12 @@ export class Spoon {
           const reportMalformed=()=>{const now=Date.now();if(!lastMalformedAt||now-lastMalformedAt>=60000){lastMalformedAt=now;this.store.log(room,'system','stream-invalid-event',{});}};
           try{for await(const f of frames(res.body,{onActivity:watchdog.touch,onMalformed:reportMalformed})){
             if(signal.aborted)return;
-            if(!f.data||typeof f.data!=='object'||(['chat','presence','like','donation'].includes(f.event)&&f.data.user?.id==null)){reportMalformed();continue;}
+            if(!f.data||typeof f.data!=='object'||(['chat','presence','like','donation','follow'].includes(f.event)&&f.data.user?.id==null)){reportMalformed();continue;}
             // 서버가 보낸 종료 신호. DUPLICATE_CONNECTION이면 다른 서버가 이 방송을 잡은 것이므로 재연결하지 않습니다. LIVE_ENDED면 입장 인사 기록을 초기화합니다.
             if(f.event==='end'){
               this.donationVoice.clear(room);
               if(f.data.reason==='DUPLICATE_CONNECTION'){this.status.set(room,'다른 서버가 연결됨 — 재연결 중지');this.setLive(room,false);this.setPhase(room,'replaced');return;}
-              if(f.data.reason==='LIVE_ENDED'){for(const k of this.greeted)if(k.startsWith(room+':'))this.greeted.delete(k);this.store.transaction(room,r=>r.introDueAt=null);}
+              if(f.data.reason==='LIVE_ENDED'){for(const k of this.greeted)if(k.startsWith(room+':'))this.greeted.delete(k);this.store.transaction(room,r=>{r.introDueAt=null;if(r.liveSession)r.liveSession.ended=true;});}
               break;
             }
             // 채팅 처리: 금칙어 검사 -> DJ 본인 여부 판별 -> 대화 분위기 기록 -> 이벤트 ID를 해시로 만들어(스푼 id가 없으면 내용으로 대체) engine에 전달합니다. 해시 ID로 같은 이벤트가 재전송돼도 한 번만 처리되게 합니다.
@@ -300,6 +302,7 @@ export class Spoon {
               }
             // 입장 알림: 방문 기록 -> 입장 인사(첫 입장 때만, 생일 축하가 나갔으면 생략) 대기열 등록. 조용 모드(quiet)면 쌓아 두기만 하고 즉시 전송은 하지 않습니다.
             }else if(f.event==='presence'){
+              if(f.data.type&&f.data.type!=='JOIN')continue;
               // 입장 인사에는 청취자 이름이 포함될 수 있으므로 고정된 이벤트 종류만 공개합니다.
               try{this.broadcastOverlay?.recordSignal(room,'청취자 입장');}catch{/* 오버레이 오류는 스푼 이벤트 처리를 막지 않습니다. */}
               this.engine.recordSpoonTemperature(room,f.data);
@@ -310,7 +313,10 @@ export class Spoon {
               this.engine.noteSeen(room,f.data.user);const key=`${room}:${f.data.user.id}`;if(!this.greeted.has(key)){this.greeted.add(key);const s=this.store.load(room).settings;
               // 생일 축하를 보냈으면 같은 사람에게 입장 인사를 한 번 더 하지 않습니다.
               welcome??=(s.welcome||'').replaceAll('{name}',f.data.user.nickname||'청취자'); // 방문 기록에 실패해도 기본 인사는 합니다.
-              if(welcome&&!birthday){this.outbox.enqueue(room,'presence:'+createHash('sha256').update(f.id||`${f.data.time}:${f.data.user.id}`).digest('hex'),welcome);if(!s.quiet)this.kickOutbox(room);}}
+              if(s.welcomeEnabled&&welcome&&!birthday){this.outbox.enqueue(room,'presence:'+createHash('sha256').update(f.id||`${f.data.time}:${f.data.user.id}`).digest('hex'),welcome);if(!s.quiet)this.kickOutbox(room);}}
+            }else if(f.event==='follow'){
+              // 승인된 events.follow와 매니저 권한이 있는 방송의 신규 팬 이벤트만 처리한다.
+              if(this.store.transaction(room,r=>greetOnce(this.engine,r,'follow',f.data.user,Date.now())))this.kickOutbox(room);
             // 좋아요 인사: 전송에 성공했을 때만 기록(recordLike)해, 실패한 인사가 "보낸 것"으로 처리되지 않게 합니다.
             }else if(f.event==='like'){
               // 좋아요 수량·보낸 사람을 제외하고 활동 종류만 방송 화면에 표시합니다.
@@ -355,7 +361,7 @@ export class Spoon {
     }}finally{if(this.running.get(room)===controller&&this.store.load(room)){this.setLive(room,false);this.running.delete(room);}}
   }
   // 방의 방송 중 상태를 바꿉니다. 상태가 바뀔 때 청취자 스냅샷·대화 시작 상태를 초기화하고, 방송 시작 시 공지 타이머와 첫 소개 시각을 맞추며, 방송 시간 집계를 열고 닫습니다. 모두 하나의 트랜잭션입니다.
-  setLive(room,live){this.store.transaction(room,r=>{this.engine.syncBuffs(r);if(r.live!==live){r.listenerSnapshot={};this.engine.conversation.resetOpener(room);}if(live&&r.live!==true)for(const key of this.timers.keys())if(key.startsWith(room+':'))this.timers.set(key,Date.now()); /* 방송 시작 때 공지가 한꺼번에 나가지 않도록 */ r.live=live;this.engine.syncBuffs(r);if(live&&!r.introDueAt)r.introDueAt=Date.now()+600000;
+  setLive(room,live){this.store.transaction(room,r=>{this.engine.syncBuffs(r);if(r.live!==live){r.listenerSnapshot={};delete r.departureWatch;this.engine.conversation.resetOpener(room);}if(live&&r.live!==true)for(const key of this.timers.keys())if(key.startsWith(room+':'))this.timers.set(key,Date.now()); /* 방송 시작 때 공지가 한꺼번에 나가지 않도록 */ r.live=live;this.engine.syncBuffs(r);if(live&&!r.introDueAt)r.introDueAt=Date.now()+600000;
     // 방송일수·방송시간 집계: 연결되면 방송 세션을 열고, 끊기면 닫습니다.
     if(live)this.engine.liveStart(r,Date.now());else this.engine.liveEnd(r,Date.now());});}
   // 봇 계정이 DJ를 팔로우해 두면 DJ가 스푼 앱에서 봇을 고정 매니저로 바로 지정할 수 있습니다. (dj.follow 권한이 있을 때 한 번만)
@@ -387,8 +393,9 @@ export class Spoon {
         listeners.push(...page.listeners);cursor=page.nextCursor;
         if(cursor){if(seen.has(cursor)||seen.size>=100)throw Error('청취자 목록 전체를 확인하지 못했습니다.');seen.add(cursor);}
       }while(cursor);
-      this.engine.listenerSnapshot(room,listeners);
-    }catch(error){if(this.store.load(room))this.store.transaction(room,r=>{r.listenerSnapshot={};r.listeningStatus=error.message;});}
+      if(listeners.some(x=>!x||typeof x.id!=='string'||!x.id))throw Error('청취자 목록을 온전히 확인하지 못했습니다.');
+      if(this.store.load(room)?.live&&this.engine.listenerSnapshot(room,listeners))this.kickOutbox(room);
+    }catch(error){if(this.store.load(room))this.store.transaction(room,r=>{r.listenerSnapshot={};delete r.departureWatch;r.listeningStatus=error.message;});}
   }
   // 이번 방송 후원 합계(관리 화면 "이번 방송 후원" 카드): 스푼 GET /v1/live/donations 를 모두 읽어 요약합니다. 권한 donations.read 가 없으면 안내 문장으로 실패합니다.
   // 읽기 전용이라 방 데이터는 바꾸지 않습니다. 방송 중이 아니면(404) 오류 대신 {live:false} 를 돌려줍니다.
@@ -405,7 +412,7 @@ export class Spoon {
     if(this.ticking)return;this.ticking=true;
     try{for(const id of this.store.ids()){try{ // 한 방의 오류가 뒤따르는 다른 방의 처리를 막지 않도록 방마다 격리합니다.
       const listeningRoom=this.store.load(id);if(!listeningRoom)continue;const pollKey='listeners:'+id;
-      if(this.configured()&&listeningRoom.live&&(listeningRoom.settings.listenRewards||listeningRoom.settings.hitRunEnabled)&&Date.now()-(this.timers.get(pollKey)||0)>=60000){this.timers.set(pollKey,Date.now());await this.pollListeners(id);}
+      if(this.configured()&&listeningRoom.live&&(listeningRoom.settings.listenRewards||listeningRoom.settings.hitRunEnabled||listeningRoom.settings.farewellEnabled)&&Date.now()-(this.timers.get(pollKey)||0)>=60000){this.timers.set(pollKey,Date.now());await this.pollListeners(id);}
       let notice=null,isIntro=false,autoChat=null,announcement=null,quiz=null;
       this.store.transaction(id,r=>{
         this.engine.reset(r);

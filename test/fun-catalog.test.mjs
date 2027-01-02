@@ -67,8 +67,9 @@ test('결과가 날짜·사람에 따라 다양하게 나옴(한 가지로 굳�
 
 test('core 연결: 모든 카탈로그 명령이 실제 채팅에서 답함', () => {
   const store=new Store();store.create('a','A');
-  const engine=new Engine(store,{now:()=>new Date('2026-12-10T03:00:00Z'),int:a=>a});
-  let id=0;const say=message=>engine.handle('a',{id:String(++id),user:{id:`u${id}`,nickname:'민지'},message,isDj:false}).text;
+  let now=Date.parse('2026-12-10T03:00:00Z');
+  const engine=new Engine(store,{now:()=>now,int:a=>a});
+  let id=0;const say=message=>{now+=21000;return engine.handle('a',{id:String(++id),user:{id:`u${id}`,nickname:'민지'},message,isDj:false}).text;};
   for(const e of CATALOG_ENTRIES){
     const text=say(`!${e.cmd}`);
     assert.ok(text&&text.startsWith(e.icon),`${e.cmd} → ${text}`);

@@ -97,6 +97,9 @@ import {temperatureEvent,officialTemperature,temperatureSummary} from './public/
 // 곡 영상 저장소 / 페이지 나누기(chatPage) / DJ 상태 / 운세 / 실드·선물 / 말투 훈련 / 응답 대기열(Outbox) / 복권 / 퀴즈 / 쉬운 도움말 / 빠른 설정
 import {savedSongVideo,rememberSongVideo} from './song-library.mjs';
 import {chatPage} from './pagination.mjs';
+import {customGame,quickCommandField} from './public/game-rules.mjs';
+import {gameDefaults,validateGames,cooldownText,changeCooldown,adjustReward,grantSponsorReward,
+  sponsorOdds,spinSponsor,rewardSummary,playArcade,arcadeStats} from './studio-games.mjs';
 import {DJ_STATUS_PRESETS,DJ_STATUS_CLEAR,DJ_STATUS_MAX,setDjStatus,djStatusLine,djElapsed,parseAway} from './dj-status.mjs';
 import {fortuneReply} from './fortune.mjs';
 import {shieldText,parseShield,applyShield,parseGift,giftPt} from './shield-gift.mjs';
@@ -109,6 +112,7 @@ import {quickSetup,setupChecklist} from './quick-setup.mjs';
 // 봇 발언량 상한 / 명령 사용 통계 / 신규 청취자 안내 / 설정 백업 비교 / 요금제(기능 잠금) / 말투 스타일 / 키워드 응답 확장 / 신청곡 문자열 분석
 import {BOT_CAP_MIN,BOT_CAP_MAX,botStats,sentLastHour,capReached,statsText,keepResetWarning,recommendCap,recommendText} from './bot-volume.mjs';
 import {recordUsage,usageText} from './command-usage.mjs';
+import {greetingDefaults,validateGreetings,queueFirstChat,observeDepartures,cancelPendingDeparture} from './broadcast-greetings.mjs';
 import {shouldGuide,markGuided,guideKey,guideText} from './newcomer-guide.mjs';
 import {backupLabel,historyText,diffMessage} from './backup-diff.mjs';
 import {hasFeature,lockedText,planText,trialBlock,startTrial,TRIAL_DAYS} from './plans.mjs';
@@ -144,7 +148,7 @@ export const ITEMS = [
  */
 export function defaults() {
   return {
-    ...extraDefaults(),
+    ...extraDefaults(),...gameDefaults(),...greetingDefaults(),
     pauseItems:false, cooldown:20, responseGap:3, quiet:false, botOff:false, fishing:false, odd:false,
     roulette:false, rouletteRewards:[{id:'miss',name:'꽝',weight:1,miss:true}],
     spoonNotice:DEFAULT_CHARGE_NOTICE,
@@ -242,6 +246,8 @@ export function stampDjRank(prev,next,ms=Date.now()){
  * 던진 메시지는 관리 화면에 그대로 보이므로 DJ가 읽을 수 있는 한국어 문장입니다. 주의: 받은 s를 직접 수정(??=, 대입)합니다.
  */
 export function validateSettings(s) {
+  validateGames(s);
+  validateGreetings(s);
   // 이 기능이 생기기 전에 저장한 설정에는 메뉴판이 없으므로 빈 메뉴판부터 시작합니다.
   s.donationReactions??={};
   // 메뉴판 제목(비어 있으면 '후원 메뉴판')은 한 줄, 40자 이내입니다.
@@ -378,7 +384,7 @@ function tallyDonation(r,hash,amount,user,now){
 // 투표 현황 한 줄 문구: "🗳 제목 · 1.보기 3표 · 2.보기 1표"
 const pollText=poll=>`🗳 ${poll.title?`${poll.title} · `:''}${poll.options.map((o,i)=>`${i+1}.${o.text} ${o.votes}표`).join(' · ')}`;
 // 처음 보는 청취자의 빈 프로필. month는 PT·복권·킵의 월간 초기화 기준 달입니다. (필드 설명은 파일 맨 위 '주요 상태' 참고)
-const freshUser=(id,name,month)=>({id,name,month,exp:0,pt:0,tickets:0,attendance:'',daily:{day:'',fishExp:0,fishPt:0,oddPt:0,totalPt:0},bag:{},buffs:{},book:{},keeps:[],lastCommand:0});
+const freshUser=(id,name,month)=>({id,name,month,exp:0,pt:0,tickets:0,wheelTickets:0,attendance:'',daily:{day:'',fishExp:0,fishPt:0,oddPt:0,totalPt:0},bag:{},buffs:{},book:{},keeps:[],lastCommand:0});
 // 숫자에 천 단위 쉼표(1,234)를 붙입니다. 채팅 문구 전반에서 사용하는 짧은 이름이라 n 이라고 지었습니다.
 const n=x=>Number(x).toLocaleString('ko-KR');
 // 느낌표 뒤 첫 낱말이 이 목록에 있으면 진짜 명령어입니다. "!간호사"처럼 정답만 입력한 말과 구분하는 데 쓰며, 겹치면 명령어가 우선입니다.
@@ -388,10 +394,11 @@ KNOWN_COMMANDS.push('메뉴판','전체','전체애청지수','실드','쉴드',
 // DJ 상태(자리비움·화장실 등)입니다. DJ가 '!화장실'처럼 바로가기로 정하고, 청취자가 같은 말을 입력하면 지금 상태를 알려 줍니다.
 KNOWN_COMMANDS.push('상태','디제이상태','복귀',...Object.keys(DJ_STATUS_PRESETS));
 // 쉬운 도움말: !시작/!처음(3단계 안내), !DJ도움말(DJ 필수 명령)
+KNOWN_COMMANDS.push('보상함','코인','룰렛권','후원룰렛권','후원룰렛','후원돌림판','후원확률','룰렛권지급','쿨타임','게임대기','슬롯','게임전적');
 KNOWN_COMMANDS.push('시작','처음','DJ도움말','디제이도움말','빠른설정','설정점검','봇통계','봇상한','사용현황','신규안내','설정이력','설정되돌리기','플랜','말씨','반말','존댓말','반항','친해지기');
 // 아래 설정은 해당 기능이 생기기 전에 저장된 방에는 없습니다. Store.load가 없는 값을 기본값으로 채워서,
 // 웹 관리 화면에서 설정을 한 번 저장하기 전에도 기능이 정상 동작하게 합니다.
-const NEW_SETTING_KEYS=['donationDonorTicketEvery','djRankDaily','djRankDailyDate','djRankMonthly','djRankMonthlyMonth','djRankPrevMonthly','djRankPrevMonth','battleTargetSpoons','battleTeamGiftSpoons','screenCaptureMin','fishingWho','fishingLuck','donationTicketEnabled','donationTicketMin','donationTicketCount','donationExpEnabled','donationExpMin','donationExpPerSpoon','donationDonorTicketEnabled','donationDonorTicketMin','donationDonorTicketCount','lotteryFirstExp','lotteryFirstPt','lotterySecondExp','lotterySecondPt','lotteryThirdExp','lotteryThirdPt','battleEnabled','battleMinutes','battleGiftSpoons','battleFirstPt','battleFirstExp','battleSecondPt','battleSecondExp','battleThirdPt','battleThirdExp'];
+const NEW_SETTING_KEYS=[...Object.keys(gameDefaults()),...Object.keys(greetingDefaults()),'donationDonorTicketEvery','djRankDaily','djRankDailyDate','djRankMonthly','djRankMonthlyMonth','djRankPrevMonthly','djRankPrevMonth','battleTargetSpoons','battleTeamGiftSpoons','screenCaptureMin','fishingWho','fishingLuck','donationTicketEnabled','donationTicketMin','donationTicketCount','donationExpEnabled','donationExpMin','donationExpPerSpoon','donationDonorTicketEnabled','donationDonorTicketMin','donationDonorTicketCount','lotteryFirstExp','lotteryFirstPt','lotterySecondExp','lotterySecondPt','lotteryThirdExp','lotteryThirdPt','battleEnabled','battleMinutes','battleGiftSpoons','battleFirstPt','battleFirstExp','battleSecondPt','battleSecondExp','battleThirdPt','battleThirdExp'];
 // 명령어(!) 없이 "정규시간", "정규 시간 언제야?", "정규방송 시간 알려줘"처럼 물어봐도 정규시간을 알려 줍니다.
 export function asksRegularSchedule(text){const t=String(text||'').trim();return [...t].length<=25&&/^정규\s*(?:방송\s*)?시간\s*(?:이|은|좀)?\s*(?:언제\S*|몇\s*시\S*|알려\S*|뭐\S*)?\s*[?？!~.ㅎㅋ]*$/u.test(t);}
 // '!봇끄기', '!봇 끄기', '!봇 off' → 'off' / '!봇켜기', '!봇 켜기', '!봇 on' → 'on' / 그 밖은 null
@@ -499,7 +506,7 @@ export class Engine {
   // 생성자: 기본값 now=()=>Date.now() 는 "현재 시각(ms)을 돌려주는 함수"이고, int=(a,b)=>randomInt(a,b+1) 은 a~b(양 끝 포함) 난수 정수입니다.
   // (crypto.randomInt 는 끝값을 포함하지 않아서 b+1 을 넘깁니다.) 시각·난수를 바깥에서 바꿔 끼울 수 있게 해 두면 테스트에서 결과를 고정할 수 있습니다.
   // identityKey 는 32바이트 난수를 16진수 문자열로 바꾼 값입니다(서명 키 용도).
-  constructor(store,{now=()=>Date.now(),int=(a,b)=>randomInt(a,b+1),region='kr',identityKey=randomBytes(32).toString('hex')}={}){this.store=store;this.spam=new SpamGuard();this.now=now;this.int=int;this.region=region;this.identityKey=identityKey;this.diningPrompts=new Map();this.conversation=new Conversation({int});this.aiNotes=new Map();this.bulk=new Map();
+  constructor(store,{now=()=>Date.now(),int=(a,b)=>randomInt(a,b+1),region='kr',identityKey=randomBytes(32).toString('hex')}={}){this.store=store;this.spam=new SpamGuard();this.now=()=>Number(now());this.int=int;this.region=region;this.identityKey=identityKey;this.diningPrompts=new Map();this.conversation=new Conversation({int});this.aiNotes=new Map();this.bulk=new Map();
     // 청취자가 한 말에서 뽑은 짧은 기억(6시간·메모리 전용). 사람처럼 이어 말하기에 씁니다. !내기억 으로 보고 !내기억지우기 로 지울 수 있어요.
     this.notes=new ViewerNotes();}
   // DJ가 입력한 메뉴판 항목을 넣습니다. 같은 금액이면 문구를 바꿉니다. 결과 안내 문장을 돌려줍니다.
@@ -523,14 +530,16 @@ export class Engine {
     this.store.log(r.id,event.user.id,'song-delete-command',{input,scope:scope||'context',result:result.text},now);r.lastResponse=now;return {text:result.text};
   }
   // 인사 없이 나간 청취자 기록(설정에서 켠 경우): 입장 이벤트를 받으면 기다리기 시작합니다.
-  trackJoin(room,user,now=this.now()){return this.store.transaction(room,r=>{r.presenceSeenAt=now;return trackJoin(r,user,now);});}
+  trackJoin(room,user,now=this.now()){return this.store.transaction(room,r=>{r.presenceSeenAt=now;cancelPendingDeparture(r,user.id);return trackJoin(r,user,now);});}
   // 청취자 목록 스냅샷(스푼에서 약 1분마다 받음) 처리: ① 인사 없이 나간 사람 확인 ② 청취 시간 보상·애청지수 계산
   // ③ 애청지수가 오른 사람들을 한 메시지(200자 이내, 넘으면 나눠서)로 묶어 outbox 에 안내. 안내 키에 시각을 넣어 같은 스냅샷이 중복 전송되지 않게 합니다.
   listenerSnapshot(room,listeners,now=this.now()){
-    this.store.transaction(room,r=>{this.reset(r);checkLeavers(r,listeners,now);const rewards=rewardListening(r,listeners,now,(id,name)=>freshUser(id,name,dates(now).month));for(const reward of rewards)this.store.log(room,reward.user,'listening-reward',reward,now);
+    return this.store.transaction(room,r=>{this.reset(r);checkLeavers(r,listeners,now);const rewards=rewardListening(r,listeners,now,(id,name)=>freshUser(id,name,dates(now).month));for(const reward of rewards)this.store.log(room,reward.user,'listening-reward',reward,now);
       const notices=collectAffinityNotices(r,now),header='라디오메이트 자체 애청지수 상승',footer='※ 스푼 공식 애청온도와 별개';let lines=[],batch=0;
       const flush=()=>{if(lines.length)new Outbox(this.store).enqueue(room,'affinity-notice:'+now+':'+batch++,[header,...lines,footer].join('\n'),now);lines=[];};
-      for(const notice of notices){const line=[...notice.name].slice(0,14).join('')+'님 +'+notice.gain+'점 → '+notice.total+'점';if([header,...lines,line,footer].join('\n').length>200)flush();lines.push(line);this.store.log(room,notice.user,'affinity-notice',{gain:notice.gain,total:notice.total},now);}flush();r.listeningStatus='청취자 목록 확인 중 · 1분 간격으로 접속 시간을 추정합니다.';});
+      for(const notice of notices){const line=[...notice.name].slice(0,14).join('')+'님 +'+notice.gain+'점 → '+notice.total+'점';if([header,...lines,line,footer].join('\n').length>200)flush();lines.push(line);this.store.log(room,notice.user,'affinity-notice',{gain:notice.gain,total:notice.total},now);}flush();r.listeningStatus='청취자 목록 확인 중 · 1분 간격으로 접속 시간을 추정합니다.';
+      return observeDepartures(this,r,listeners,now);
+    });
   }
   // 스푼이 입장 때 알려 주는 공식 '애청온도'를 청취자 프로필에 저장합니다. 더 오래된 관측값(observedAt)이면 덮어쓰지 않습니다. 저장했으면 true.
   recordSpoonTemperature(room,data,now=this.now()){
@@ -605,9 +614,15 @@ export class Engine {
     if(u.daily.totalPt===LIMIT.total&&!r.achievers.some(a=>a.day===u.daily.day&&a.user===u.id))r.achievers.push({day:u.daily.day,user:u.id,name:u.name,time:this.now()});
     this.store.log(r.id,u.id,'pt-reward',{source,requested:amount,paid:allowed},this.now());return allowed;
   }
+  ensurePlayer(r,id,name,now=this.now()){
+    let u=r.users[id];
+    if(!u){u=freshUser(id,name||'청취자',dates(now).month);r.users[id]=u;this.reset(r);}
+    else if(typeof name==='string'&&name.trim())u.name=name;
+    return u;
+  }
   // 룰렛 한 번 돌리기: 당첨이면 킵에 넣고, 꽝이면 사용내역에 남깁니다. (!룰렛 과 채팅왕 보상이 함께 씀)
-  spinRoulette(r,u,now,source='command'){
-    const reward=this.weighted(r.settings.rouletteRewards);const name=reward.name.trim().normalize('NFC');
+  spinRoulette(r,u,now,source='command',rewards=r.settings.rouletteRewards){
+    const reward=this.weighted(rewards,source==='sponsor');const name=reward.name.trim().normalize('NFC');
     // 꽝(miss)은 킵 보유 목록에 넣지 않고 사용내역(keepHistory)에 kind:'miss' 로만 남기며, 꽝 기록은 최근 100개까지만 보관합니다(오래된 것부터 삭제).
     if(reward.miss){u.keepHistory??=[];u.keepHistory.push({id:randomUUID(),text:name,kind:'miss',time:now,actor:u.id});{const misses=u.keepHistory.filter(k=>k.kind==='miss');if(misses.length>100){const drop=new Set(misses.slice(0,misses.length-100));u.keepHistory=u.keepHistory.filter(k=>!drop.has(k));}}}
     else u.keeps.push(name);
@@ -638,7 +653,13 @@ export class Engine {
   // 가중치 추첨: 각 항목의 weight 비율대로 하나를 고릅니다. (낚시 물고기·룰렛 보상) this.int 를 쓰므로 테스트에서 결과를 고정할 수 있습니다.
   // 동작 원리: 0~0.999999 난수에 총 가중치를 곱해 "룰렛 바늘 위치"를 만든 뒤, 항목을 차례로 지나가며 가중치를 빼서 처음 음수가 되는 항목을 고릅니다.
   // (예: 35·25·20 중 바늘이 40이면 35를 지나고 25 구간에서 멈춤) 부동소수점 오차로 끝까지 못 찾으면 마지막 항목을 돌려줍니다.
-  weighted(list){const total=list.reduce((s,f)=>s+f.weight,0);let pick=this.int(0,999999)/1000000*total;for(const f of list){pick-=f.weight;if(pick<0)return f;}return list.at(-1);}
+  weighted(list,integerWeights=false){
+    const total=list.reduce((s,f)=>s+f.weight,0);
+    // 정수 가중치인 후원 룰렛은 모든 티켓에 동등한 확률을 준다. 기존 소수 가중치 게임도 지원한다.
+    let pick=integerWeights?this.int(0,total-1):this.int(0,999999)/1000000*total;
+    for(const f of list){pick-=f.weight;if(pick<0)return f;}
+    return list.at(-1);
+  }
   /**
    * 채팅 한 건의 "사전 처리 + 위임" 입구입니다. 외부 호출(AI 대화·날씨·맛집·음원 검색)은 DB 트랜잭션 밖에서 해야 하므로
    * 비동기(await)로 먼저 결과를 만들어 두고, 마지막에 동기 함수 handle()에 {assistantText 등} 형태로 넘겨 확정합니다.
@@ -866,6 +887,7 @@ export class Engine {
       if(this.store.db.prepare('SELECT 1 FROM events WHERE room=? AND id=?').get(roomId,event.id))return {text:null,duplicate:true};
       // 신규 청취자 안내(!신규안내)용: 이 메시지를 처리하기 "전"에 프로필이 있었는지 기억해 둡니다.
       const hadProfile=Object.hasOwn(r.users,event.user?.id);
+      if(event.delivery&&event.user?.id)cancelPendingDeparture(r,event.user.id);
       if(Object.hasOwn(r.users,event.user?.id)){
         const actor=r.users[event.user.id];if(typeof event.user.nickname==='string'&&event.user.nickname.trim())actor.name=event.user.nickname;
         if(String(event.message||'').trim()&&creditChat(r,actor,now))this.store.log(r.id,actor.id,'affinity-chat',{points:5},now);
@@ -893,7 +915,9 @@ export class Engine {
       // 명령어 사용 현황(!사용현황): 봇이 실제로 답한 "알려진 명령어"만 센다. 키워드 응답·모르는 말·막힌 요청은 제외.
       {const used=normalizeCommand(event.message);if(result.text&&used.startsWith('!')){const word=used.slice(1).trim().split(/\s+/u)[0];if(word&&KNOWN_COMMANDS.includes(word))recordUsage(r,word,now);}}
       // 신규 청취자 안내: 켜져 있고(!신규안내 켜기) 처음 채팅한 청취자에게 !시작 안내를 한 번만 쌓습니다. 스푼 실채팅(delivery)에서만 동작합니다.
-      if(event.delivery&&hasFeature(r,'newcomer',now)&&shouldGuide(r,{userId:event.user?.id,message:event.message,isDj:event.isDj===true||String(event.user?.id)===String(roomId),hadProfile})){markGuided(r,event.user.id,dates(now).day);new Outbox(this.store).enqueue(roomId,guideKey(event.user.id),guideText(),now);}
+      const firstChat=!result.suppressed&&queueFirstChat(this,r,event,now);
+      if(firstChat)result.queuedGreeting=true;
+      if(!firstChat&&event.delivery&&hasFeature(r,'newcomer',now)&&shouldGuide(r,{userId:event.user?.id,message:event.message,isDj:event.isDj===true||String(event.user?.id)===String(roomId),hadProfile})){markGuided(r,event.user.id,dates(now).day);new Outbox(this.store).enqueue(roomId,guideKey(event.user.id),guideText(),now);}
       if(result.text&&!preparedLottery?.assistantRequest&&normalizeCommand(event.message).startsWith('!'))this.diningPrompts.delete(JSON.stringify([roomId,event.user?.id]));
       // 실제 스푼 채팅(delivery)이면 응답을 outbox 에 쌓습니다. 키=event.id 라서 같은 이벤트가 다시 와도 중복 전송되지 않으며,
       // 여러 쪽 답(more)은 'event.id:2', ':3' … 키로 따로 쌓아 차례로 보냅니다. 봇 전원 명령은 별도 키 접두어('bot-power:')를 씁니다.
@@ -1073,6 +1097,18 @@ export class Engine {
       this.store.log(r.id,e.user.id,'auto-quiz-settings',{enabled:s.autoQuizEnabled,minutes},now);
       return answer(s.autoQuizEnabled?'자동 퀴즈 ON · '+minutes+'분 간격 · 방송 중 다음 출제부터 자동으로 진행합니다.':'자동 퀴즈 OFF · 진행 중인 자동 문제도 종료했습니다.');
     }
+    if(cmd==='룰렛권지급'){
+      if(!dj)fail('후원 룰렛권 지급·회수는 DJ 전용입니다.');
+      const qty=bits.at(-1),target=bits.slice(0,-1).join(' ');
+      if(!target||target==='전체'||!/^[-+]?[1-9]\d*$/.test(qty))fail('사용법: !룰렛권지급 닉네임 3 · 회수는 -3 · 한 명씩 지정');
+      const user=r.users[this.target(r,target)];
+      return answer(rule(()=>adjustReward(this,r,user,{kind:'wheelTickets',amount:Number(qty),
+        reason:'DJ 채팅 명령',source:'chat',actor:e.user.id},now)).text);
+    }
+    if((cmd==='쿨타임'||cmd==='게임대기')&&arg&&arg!=='상태'){
+      if(!dj)fail('게임 대기 시간 변경은 DJ 전용입니다.');
+      return answer(rule(()=>changeCooldown(this,r,e.user.id,bits,now)));
+    }
     // ── 복권 초기화 (DJ 전용) ── 예: !복권 초기화 닉네임 · !복권초기화 @고유ID   (EXP·PT는 유지, 복권만 0장)
     const ticketReset=cmd==='복권초기화'||cmd==='복권'&&bits[0]==='초기화';
     if(ticketReset){
@@ -1158,7 +1194,8 @@ export class Engine {
 
     // ── 게임 켜기/끄기/상태 ── 예: !게임 on · !낚시 off · !홀짝 on · !게임 상태
     // 코드 기준: 끄기(off)는 DJ 전용, 켜기(on)·상태 조회는 누구나(개인 쿨다운 적용). !게임 on 은 낚시·홀짝·가위바위보·주사위·숫자맞히기·(문제가 있으면)퀴즈를 한꺼번에 켭니다.
-    const gameToggle=['게임','낚시','홀짝'].includes(cmd)&&['on','off'].includes(arg),gameStatus=cmd==='게임'&&arg==='상태';
+    const gameToggle=['게임','낚시','홀짝','주사위','슬롯'].includes(cmd)&&['on','off'].includes(arg),gameStatus=cmd==='게임'&&arg==='상태';
+    if(gameToggle&&!dj&&(s.gameControlDjOnly||['슬롯','주사위'].includes(cmd)))fail('게임 설정 변경은 DJ 전용입니다.');
     if(gameToggle&&arg==='off'&&!dj)fail('게임을 끄는 OFF 명령은 DJ 전용입니다.');
     if(gameToggle||gameStatus){
       if(!e.user?.id)fail('청취자 식별 정보가 없습니다.');
@@ -1166,8 +1203,10 @@ export class Engine {
       const wait=Math.max(0,r.lastResponse+s.responseGap*1000-now,actor?actor.lastCommand+s.cooldown*1000-now:0);
       if(!dj&&wait>0)return {text:null,suppressed:'cooldown',retryAfterMs:wait};
       if(actor){actor.name=e.user.nickname||actor.name;actor.lastCommand=now;}
-      if(gameStatus)return answer(`낚시 ${s.fishing?'ON':'OFF'} / 홀짝 ${s.odd?'ON':'OFF'} / 가위바위보 ${s.rps?'ON':'OFF'} / 주사위 ${s.dice?'ON':'OFF'} / 숫자맞히기 ${s.numberGuess?'ON':'OFF'} / 퀴즈 ${s.quiz?'ON':'OFF'} / 조용 모드 ${s.quiet?'ON':'OFF'}`);
+      if(gameStatus)return answer(`낚시 ${s.fishing?'ON':'OFF'} / 홀짝 ${s.odd?'ON':'OFF'} / 가위바위보 ${s.rps?'ON':'OFF'} / 주사위 ${s.dice?'ON':'OFF'} / 슬롯 ${s.slots?'ON':'OFF'} / 후원룰렛 ${s.sponsorWheel?'ON':'OFF'} / 숫자맞히기 ${s.numberGuess?'ON':'OFF'} / 퀴즈 ${s.quiz?'ON':'OFF'} / 조용 모드 ${s.quiet?'ON':'OFF'}`);
       if(cmd==='게임'||cmd==='낚시')s.fishing=arg==='on';if(cmd==='게임'||cmd==='홀짝')s.odd=arg==='on';
+      if(cmd==='주사위')s.dice=arg==='on';
+      if(cmd==='슬롯'||(cmd==='게임'&&(arg==='off'||dj)))s.slots=arg==='on';
       if(cmd==='게임')for(const key of ['rps','dice','numberGuess','quiz'])s[key]=arg==='on'&&(key!=='quiz'||s.quizQuestions.length>0);
       r.settingsRevision=(r.settingsRevision||0)+1;
       this.store.log(r.id,e.user.id,'game-control',{command:cmd,enabled:arg==='on'},now);
@@ -1179,7 +1218,7 @@ export class Engine {
     // ③ 응답 간격(responseGap, 기본 3초): 봇이 너무 자주 말하지 않게 함. DJ·이어 말하기는 면제. 실제 스푼 채팅은 버리지 않고 outbox 대기열로 보냄(대기열 8개 이상이면 건너뜀)
     // 룰렛 게임이 꺼져 있으면 !룰렛은 게임이 아니라 메뉴판 보기이므로 조용 모드에서도 답합니다.
     // !복권(자동 포함)은 이 목록에서 뺐습니다: 내가 가진 복권을 쓰는 개인 명령이라 조용 모드에서도 바로 답해야 "반응이 없다"는 오해가 없습니다.
-    if(s.quiet&&['낚시','홀','짝','홀짝','룰렛','가위바위보','묵찌빠','주사위','숫자맞히기','퀴즈','정답','초성'].includes(cmd)&&!(cmd==='룰렛'&&!s.roulette))return {text:null,suppressed:'quiet'};
+    if(s.quiet&&['낚시','홀','짝','홀짝','슬롯','후원룰렛','후원돌림판','룰렛','가위바위보','묵찌빠','주사위','숫자맞히기','퀴즈','정답','초성'].includes(cmd)&&!(cmd==='룰렛'&&!s.roulette))return {text:null,suppressed:'quiet'};
     if(cmd==='낚시'&&!s.fishing||['홀','짝','홀짝'].includes(cmd)&&!s.odd)return {text:null,suppressed:'disabled'};
     // 스푼 채팅(delivery)은 응답 간격 안에 들어온 명령도 버리지 않고 대기열에서 차례로 보냅니다. (대기열이 가득 찼을 때만 건너뜀)
     if(!dj&&!preparedLottery?.followup&&(e.delivery?this.replyQueueFull(r.id):now-r.lastResponse<s.responseGap*1000))return {text:null,suppressed:'cooldown',retryAfterMs:Math.max(0,r.lastResponse+s.responseGap*1000-now)};
@@ -1196,8 +1235,13 @@ export class Engine {
     let u=r.users[e.user.id];
     // 개인 쿨다운(cooldown초, 기본 20초): 한 사람이 명령을 연달아 치지 못하게 합니다. DJ·이어 말하기(followup)는 면제.
     // 킵·아이템 계열은 상점·보관함을 연달아 조작하는 일이 많아 별도 키(interactionKey)로 1초 쿨다운만 적용합니다.
-    const interactionKey=cmd==='킵'?'lastKeepCommand':['아이템','가방','버프'].includes(cmd)?'lastItemCommand':null;
-    if(u&&!dj&&!preparedLottery?.followup&&!interactionKey&&now-u.lastCommand<s.cooldown*1000)return {text:null,suppressed:'cooldown',retryAfterMs:Math.max(u.lastCommand+s.cooldown*1000-now,r.lastResponse+s.responseGap*1000-now)};
+    const game=customGame(s,cmd);
+    const interactionKey=quickCommandField(cmd);
+    if(u&&game&&!dj&&u.gameTimes?.[game]!=null){
+      const left=u.gameTimes[game]+s.gameCooldowns[game]*1000-now;
+      if(left>0)return {text:null,suppressed:'cooldown',retryAfterMs:left};
+    }
+    if(u&&!game&&!dj&&!preparedLottery?.followup&&!interactionKey&&now-u.lastCommand<s.cooldown*1000)return {text:null,suppressed:'cooldown',retryAfterMs:Math.max(u.lastCommand+s.cooldown*1000-now,r.lastResponse+s.responseGap*1000-now)};
     if(u&&!dj&&interactionKey&&now-(u[interactionKey]||0)<1000)return {text:null,suppressed:'cooldown',retryAfterMs:1000-(now-u[interactionKey])};
     // !내정보 생성 (누구나): 프로필을 직접 만드는 명령. 프로필이 없는 사람은 이 명령이나 !출석 등으로 시작합니다.
     if(cmd==='내정보'&&arg==='생성'){
@@ -1205,7 +1249,14 @@ export class Engine {
       u.lastCommand=now;return answer(`${u.name}님 프로필이 준비되었습니다. !출석으로 복권을 받으세요.`);
     }
     // 닉네임이 바뀌었으면 갱신하고, 쿨다운 기준 시각(lastCommand)을 지금으로 기록합니다.
-    if(u){u.name=e.user.nickname||u.name;if(interactionKey)u[interactionKey]=now;else u.lastCommand=now;}
+    const markCommand=user=>{
+      if(game)(user.gameTimes??={})[game]=now;
+      else if(interactionKey)user[interactionKey]=now;
+      else user.lastCommand=now;
+    };
+    if(u){u.name=e.user.nickname||u.name;markCommand(u);}
+    if(cmd==='쿨타임'||cmd==='게임대기')return answer(cooldownText(s));
+    if(cmd==='후원확률')return answer(sponsorOdds(s,arg));
     // 어시스턴트 요청(날씨·맛집·대화 등)의 응답 확정: handleAsync 가 미리 받아 둔 답(assistantText)을 200자 단위로 돌려줍니다.
     // 지역을 되묻는 경우 diningPrompts 에 2분짜리 대기 상태를 등록해 다음 말을 이어받습니다.
     if(request){
@@ -1996,11 +2047,16 @@ ${top===0?'참여한 사람이 없어요.':winners.length>1?`동점: ${winners.m
       ...s.items.flatMap((i,index)=>i.enabled?[`${index+1}. ${i.name.slice(0,28)} ${n(i.price)} PT${i.stock===0?' · 품절':''}`]:[])
     ],bits.slice(1).join(' '),'아이템 상점','판매 중인 아이템이 없습니다.'));
     // ── [8] 프로필이 필요한 명령 ──
-    // !내정보·!애청지수·!킵·!아이템 구매·자동퀴즈 정답이거나 DJ라면 프로필을 자동으로 만들어 줍니다. 그 밖에는 "먼저 !내정보" 안내.
-    if(!u&&(cmd==='내정보'||cmd==='애청지수'||cmd==='킵'||cmd==='아이템'&&bits[0]==='구매'||cmd==='정답'&&r.autoQuizRound||dj)){
-      u=freshUser(e.user.id,e.user.nickname||'청취자',dates(now).month);r.users[u.id]=u;this.reset(r);if(interactionKey)u[interactionKey]=now;else u.lastCommand=now;
+    // 첫 신청곡·출석·게임과 보상 조회 등의 명령은 내정보 생성 단계를 자동으로 처리한다.
+    if(!u&&(['내정보','애청지수','킵','보상함','코인','후원룰렛권','룰렛권','게임전적','후원룰렛','후원돌림판','주사위','슬롯','낚시','출석','신청곡'].includes(cmd)||cmd==='아이템'&&bits[0]==='구매'||cmd==='정답'&&r.autoQuizRound||dj)){
+      u=this.ensurePlayer(r,e.user.id,e.user.nickname,now);markCommand(u);
     }
     if(!u)fail('먼저 !내정보 를 입력하면 프로필이 자동으로 만들어집니다.');
+    if(['보상함','코인','룰렛권','후원룰렛권'].includes(cmd))return answer(rewardSummary(u));
+    if(cmd==='게임전적')return answer(arcadeStats(u));
+    if(cmd==='후원룰렛'||cmd==='후원돌림판')return answer(spinSponsor(this,r,u,arg,now,fail));
+    const arcade=playArcade(this,r,u,cmd,arg,now,LIMIT,fail);
+    if(arcade!==null)return answer(arcade);
     // ── 선물 (누구나) ── 예: !선물 닉네임 100  (내 PT를 다른 청취자에게, 한도는 giftPt 규칙: 1회·하루 상한)
     // !선물 닉네임 100 → 내 PT를 다른 청취자에게 (한 번 1만 · 하루 1만PT까지)
     if(cmd==='선물'){
@@ -2023,7 +2079,7 @@ ${top===0?'참여한 사람이 없어요.':winners.length>1?`동점: ${winners.m
       if(!s.attendance)fail('출석 기능이 꺼져 있습니다.');if(u.attendance===dates(now).day)fail(`오늘은 이미 출석했습니다. (연속 ${attendanceStreak(u,now)}일)`);
       if(!Number.isSafeInteger(u.tickets+20))fail('복권 보유량이 정확히 처리 가능한 정수 범위를 초과합니다.');
       const streak=attendanceStreak(u,now)>0?Math.min(99999,Math.max(1,u.attendStreak||0)+1):1;u.attendStreak=streak;u.attendBest=Math.max(u.attendBest||0,streak);
-      u.attendance=dates(now).day;u.tickets+=20;u.ticketRevision=(u.ticketRevision||0)+1;this.store.log(r.id,u.id,'attendance',{tickets:20,streak},now);return answer(`${u.name}님 출석! 복권 20장 지급 · 연속 ${streak}일${attendanceMilestone(streak)}`);
+      u.attendance=dates(now).day;u.tickets+=20;u.ticketRevision=(u.ticketRevision||0)+1;this.store.log(r.id,u.id,'attendance',{tickets:20,streak},now);return answer(`${u.name}님 출석! 복권 20장 지급 · 연속 ${streak}일${attendanceMilestone(streak)||'째예요'}`);
     }
     // ── 복권 ── !복권 자동 · !복권 3 6 9 (누구나). 1~9 중 중복 없는 3개를 고르고 당첨 숫자 3개와 비교합니다.
     //   일치 3개=1등(EXP+PT) · 2개=2등(EXP) · 1개=3등(PT) · 0개=꽝. 보상은 설정(lottery*)에서 바꿈.
@@ -2136,6 +2192,8 @@ ${top===0?'참여한 사람이 없어요.':winners.length>1?`동점: ${winners.m
         this.store.log(r.id,u.id,'keep-update',{action:'use',text:selected.name,actor:u.id,source:'chat'},now);
         return answer(`${u.name}님 킵 사용 완료: ${selected.name} · 남은 수량 ${selected.count-1}개\n완료 내역으로 옮겼습니다. !킵 완료 · 되돌리기: !킵 취소`);
       }
+      if(bits[0]==='꽝')return answer(chatPage('룰렛 꽝 기록',[...(u.keepHistory||[])].filter(k=>k.kind==='miss').reverse()
+        .map(k=>k.text+' · '+new Date(k.time).toLocaleString('ko-KR',{timeZone:'Asia/Seoul'})),bits.slice(1).join(' '),'킵 꽝','이번 달 꽝 기록이 없습니다.'));
       if(bits[0]==='완료')return answer(chatPage('킵 사용 완료', [...(u.keepHistory||[])].filter(k=>k.kind==='used').reverse().map((k,i)=>`${i+1}. ${k.text} · ${new Date(k.time).toLocaleString('ko-KR',{timeZone:'Asia/Seoul'})}`),bits.slice(1).join(' '),'킵 완료','사용 완료한 킵이 없습니다.'));
       // 말일 3일 전부터는 "곧 초기화" 경고를 맨 앞에 붙입니다. (bot-volume.mjs keepResetWarning)
       const expiry=(keepResetWarning(now)?keepResetWarning(now)+'\n':'')+'유효: '+keepExpiryLabel(now)+' · 말일이 지나면 보유 킵과 사용 내역 모두 초기화';
@@ -2247,7 +2305,7 @@ ${top===0?'참여한 사람이 없어요.':winners.length>1?`동점: ${winners.m
   // 방문을 기록하고 입장 인사 문구를 돌려줍니다. (DJ 본인은 기록하지 않음) greet=false면 기록만 합니다.
   visit(roomId,user,now=this.now(),{greet=true}={}){
     if(!user?.id||String(user.id)===String(roomId)||!this.store.load(roomId))return '';
-    return this.store.transaction(roomId,r=>{const info=recordVisit(r,user,now);return greet?welcomeText(r.settings,info,user.nickname||'청취자'):'';});
+    return this.store.transaction(roomId,r=>{const info=recordVisit(r,user,now);return greet&&r.settings.welcomeEnabled?welcomeText(r.settings,info,user.nickname||'청취자'):'';});
   }
   // 오늘 생일인 청취자가 오늘 처음 채팅·입장하면 축하 문구를 돌려줍니다. (방송 중 · 조용 모드·봇 끄기가 아닐 때만, 하루 한 번)
   birthdayGreeting(roomId,user,now=this.now()){
@@ -2297,7 +2355,13 @@ ${top===0?'참여한 사람이 없어요.':winners.length>1?`동점: ${winners.m
     if(reward)messages.push({key:'donation-reward:'+hash,text:reward});
     // 후원 집계(후원 순위·내후원용)와 스푼 목표(!목표) 누적을 한 번에 저장하고, 목표 알림이 있으면 받아 둡니다.
     let goalNotice=null;
-    this.store.transaction(roomId,rr=>{tallyDonation(rr,hash,Number(data.amount),data.user,this.now());goalNotice=addGoalDonation(rr,hash,Number(data.amount),data.user);});
+    const wheel=this.store.transaction(roomId,rr=>{
+      const now=this.now(),value=Number(data.amount);
+      tallyDonation(rr,hash,value,data.user,now);
+      goalNotice=addGoalDonation(rr,hash,value,data.user);
+      return grantSponsorReward(this,rr,hash,value,data.user,now);
+    });
+    if(wheel)messages.push({key:'wheel-grant:'+hash,text:wheel.text+' · !후원룰렛 1'});
     // 스푼 목표(!목표)의 절반·달성 알림
     if(goalNotice)messages.push({key:'goal:'+hash,text:goalNotice});
     // 큰 후원이면 등록된 모든 청취자에게 복권을 지급합니다. (설정에서 켠 경우에만)
@@ -2404,7 +2468,7 @@ ${top===0?'참여한 사람이 없어요.':winners.length>1?`동점: ${winners.m
   liveStart(r,now){
     // 이전 세션이 아직 열려 있거나, 닫힌 지 2분(120000ms) 안이면 "끊겼다 다시 연결"로 보고 같은 방송으로 이어 갑니다(새 세션을 만들지 않음).
     const session=r.liveSession;
-    if(session&&(session.open||now-session.last<=120000)){session.open=true;session.touched=now;if(r.report)delete r.report.end;return;}
+    if(session&&!session.ended&&(session.open||now-session.last<=120000)){session.open=true;session.touched=now;if(r.report)delete r.report.end;return;}
     this.liveFlush(r,now,true);
     r.liveSession={start:now,last:now,touched:now,open:true};
     r.report=newReport(now); // 새 방송이 시작되면 !방송요약 집계를 처음부터 다시 합니다.

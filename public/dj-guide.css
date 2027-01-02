@@ -122,9 +122,9 @@ body:has(#login:not([hidden])) .app-tools{background:transparent;border:0;max-wi
 @media(max-width:780px){
   .dj-setup,#login.dj-setup{max-width:560px;padding:0 18px 26px}
   .dj-bar{padding:14px 0}
-  .dj-logo{font-size:18px;gap:7px}
+  .dj-logo{font-size:18px;gap:7px;flex:none;white-space:nowrap}
   .dj-logo svg{width:28px;height:28px}
-  .dj-links{font-size:12px;gap:10px}
+  .dj-links{font-size:14px;gap:6px 12px;justify-content:flex-end}
   .dj-links a:last-child{display:none}
   .dj-layout{grid-template-columns:100%;gap:22px;margin:26px 0}
   .dj-setup h1{font-size:28px}
@@ -195,8 +195,8 @@ body:has(#login:not([hidden])) .app-tools{background:transparent;border:0;max-wi
 @media(max-width:780px){.dj-setup .dj-now-playing{min-height:52px}.dj-setup .dj-now-playing h2{font-size:17px}.dj-setup .dj-artist{font-size:13px}.dj-setup .dj-playlist h3{font-size:15px}}
 
 /* Large libraries: only one page of the catalog is mounted at a time. */
-.dj-library-summary{display:flex;gap:8px;align-items:center;justify-content:space-between;margin:3px 0 10px;font-size:13px;color:var(--muted)}
-.dj-setup .dj-library-summary button{border:0;background:none;color:var(--accent);font-size:12px;padding:2px;min-height:28px;white-space:nowrap}
+.dj-library-summary{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin:3px 0 10px;font-size:13px;color:var(--muted)}
+.dj-setup .dj-library-summary button{flex:none;border:0;background:none;color:var(--accent);font-size:12px;padding:2px;min-height:28px;white-space:nowrap}
 .dj-bulk-actions{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:center}
 .dj-bulk-actions:not(:has([data-add-folder]:not([hidden]))){grid-template-columns:1fr}
 .dj-setup .dj-bulk-actions button{font-size:14px;white-space:nowrap;padding:10px}
@@ -285,7 +285,7 @@ body.invite-page:has(.dj-caption-bar){padding-bottom:100px}
 .rm-image-dialog img[src$="demo-mobile.webp"]{max-width:390px}
 @media(max-width:780px){
  .rm-quicknav{gap:6px;margin:10px 0}
- .dj-setup .rm-quicknav a{font-size:12px;padding:7px 9px}
+ .dj-setup .rm-quicknav a{font-size:14px;padding:8px 10px}
  .rm-notice-banner{padding:10px 11px;gap:9px;border-radius:14px}
  .rm-notice-icon{width:34px;height:34px;font-size:19px}
  .rm-notice-banner strong{font-size:14px}.rm-notice-sub{font-size:12px}

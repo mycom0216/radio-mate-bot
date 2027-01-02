@@ -1,3 +1,4 @@
+import {customGame,quickCommandField} from './game-rules.mjs';
 // public/studio-state.mjs — 관리 화면 상태 계산용 순수 함수(레벨 진행도, 동기화 판단, 쿨다운, 테스트 기록)
 // DOM·서버 호출 없이 입력 -> 결과만 계산하므로 단위 테스트가 쉽습니다. 연결: app.js
 // 경험치(exp)와 레벨당 필요량(step)으로 {level,current,required,remaining,percent} 를 계산합니다. 잘못된 숫자면 오류.
@@ -20,17 +21,23 @@ export function sharedSettingsAction(current,next,{dirty=false,busy=false,editin
 // 명령어 테스트에서 이 사용자가 다시 명령을 쓸 수 있을 때까지 남은 초(방 전체 응답 간격 vs 사용자 쿨다운 중 큰 값). DJ 는 0.
 // 계산: (마지막 방 응답 시각 + responseGap 초) 와 (이 사용자의 마지막 명령 시각 + cooldown 초) 중 더 늦은 시각까지 남은 시간을 올림한 초 단위로 돌려줍니다. now 는 ms(기본 Date.now(), 테스트에서 주입 가능).
 // room.users 는 Object.hasOwn 으로 조회해 '__proto__' 같은 사용자 id 가 프로토타입을 건드리지 못하게 합니다. 사용자 기록이 없으면 방 전체 간격만 적용합니다.
-export function commandWait(room,userId,dj,now=Date.now()){
+export function commandWait(room,userId,dj,now=Date.now(),message=''){
   if(dj)return 0;
   const user=Object.hasOwn(room.users,userId)?room.users[userId]:null,settings=room.settings;
-  return Math.ceil(Math.max(0,(room.lastResponse||0)+settings.responseGap*1000-now,user?(user.lastCommand||0)+settings.cooldown*1000-now:0)/1000);
+  const [cmd,arg]=String(message).trim().replace(/^[!！]/,'').split(/\s+/);
+  const game=['on','off'].includes(arg)?null:customGame(settings,cmd);
+  const field=quickCommandField(cmd);
+  let end=user?(user.lastCommand||0)+settings.cooldown*1000:0;
+  if(game)end=user?.gameTimes?.[game]==null?0:user.gameTimes[game]+settings.gameCooldowns[game]*1000;
+  if(field)end=user?.[field]?user[field]+1000:0;
+  return Math.ceil(Math.max(0,(room.lastResponse||0)+settings.responseGap*1000-now,end-now)/1000);
 }
 // 서버가 응답을 안 낸 이유(quiet/disabled/cooldown)를 안내 문구로 바꿉니다.
 // out.suppressed: 서버가 응답을 내지 않은 이유. cooldown 일 때 out.retryAfterMs(ms)를 초로 올림하며 최소 1초로 표시합니다. 알 수 없는 이유는 일반 안내를 돌려줍니다.
-export function suppressionMessage(out){
+export function suppressionMessage(out,djOnly=false){
   if(out.suppressed==='quiet')return '조용 모드가 켜져 있어 게임 응답을 잠시 멈췄습니다. DJ가 조용 모드를 끄면 이용할 수 있어요.';
-  if(out.suppressed==='disabled')return '이 게임이 꺼져 있습니다. 청취자도 !게임 on으로 게임을 켤 수 있어요.';
-  if(out.suppressed==='cooldown')return `명령어 대기 중입니다. ${Math.max(1,Math.ceil(out.retryAfterMs/1000))}초 후 다시 보내 주세요. !게임 on은 청취자도 사용할 수 있습니다.`;
+  if(out.suppressed==='disabled')return djOnly?'이 게임이 꺼져 있습니다. DJ에게 게임을 켜 달라고 요청해 주세요.':'이 게임이 꺼져 있습니다. 기본 게임은 청취자도 !게임 on으로 켤 수 있어요.';
+  if(out.suppressed==='cooldown')return `명령어 대기 중입니다. ${Math.max(1,Math.ceil(out.retryAfterMs/1000))}초 후 다시 보내 주세요.`;
   return '응답이 없습니다. 명령어 안내에서 입력 형식과 사용 조건을 확인해 주세요.';
 }
 // sessionStorage 에 저장한 테스트 기록 JSON 을 검증하며 복원합니다(최근 100개, 글자 수 제한). 깨졌으면 null.

@@ -29,6 +29,9 @@ export function deleteListener(store,room,user){
     if(r.lastRequester===user)r.lastRequester=null;
     // 접속 기록·후원 대결·곡 기록에 남은 ID와 닉네임도 함께 지웁니다.
     if(r.seen)delete r.seen[user];
+    if(r.departureWatch)r.departureWatch.members=r.departureWatch.members.filter(x=>x.id!==user);
+    if(r.listenerSnapshot)delete r.listenerSnapshot[user];
+    if(r.guided)delete r.guided[user];
     if(r.birthdays)delete r.birthdays[user];
     if(r.visits)delete r.visits[user];
     // 아래 forget* 함수들은 각 기능 모듈(사연/복권·추첨/히트앤런/채팅 레이스)이 가진 청취자 흔적을 지웁니다.
@@ -65,7 +68,7 @@ export function deleteRoom(store,voice,room){
   try{
     // 방에 딸린 모든 테이블 정리. 새 테이블에 room 컬럼으로 방 데이터를 저장하게 되면 이 목록에도 추가해야 합니다(빠뜨리면 삭제 후에도 데이터가 남음).
     for(const table of ['voice_cards','voice_links','tokens','outbox','events','audit','backups'])store.db.prepare(`DELETE FROM ${table} WHERE room=?`).run(room);
-    for(const table of ['community_posts','community_directory'])if(store.db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(table))store.db.prepare(`DELETE FROM ${table} WHERE room=?`).run(room);
+    for(const table of ['community_posts','community_directory','member_team','member_reviews','member_renewals'])if(store.db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(table))store.db.prepare(`DELETE FROM ${table} WHERE room=?`).run(room);
     store.db.prepare('DELETE FROM rooms WHERE id=?').run(room);store.db.exec('COMMIT');
   }catch(e){store.db.exec('ROLLBACK');throw e;}
 }

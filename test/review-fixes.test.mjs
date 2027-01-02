@@ -41,14 +41,16 @@ test('꽝 기록은 100개까지만 보관하고 사용 완료 기록은 지우�
 });
 
 test('청취자 삭제는 접속 기록과 대결 참가 기록에서도 ID를 지운다',()=>{
-  const f=setup();f.say('!내정보 생성');
-  f.store.transaction('own',r=>{r.seen={fan:{id:'fan',nickname:'팬'},keep:{id:'keep',nickname:'남음'}};r.battle={id:'b',status:'open',participants:{fan:{name:'팬',total:5},keep:{name:'남음',total:3}}};r.lastBattle={ranking:[{id:'fan',name:'팬',total:5},{id:'keep',name:'남음',total:3}]};});
+  // '팬'은 기본 새 팬 인사 문구에도 등장한다. 실제로 지울 청취자의 고유 닉네임을 검사한다.
+  const f=setup();f.say('!내정보 생성',{name:'초록별_1287'});
+  f.store.transaction('own',r=>{r.seen={fan:{id:'fan',nickname:'초록별_1287'},keep:{id:'keep',nickname:'남음'}};r.battle={id:'b',status:'open',participants:{fan:{name:'초록별_1287',total:5},keep:{name:'남음',total:3}}};r.lastBattle={ranking:[{id:'fan',name:'초록별_1287',total:5},{id:'keep',name:'남음',total:3}]};});
+  assert.match(JSON.stringify(f.room()),/초록별_1287/);
   deleteListener(f.store,'own','fan');
   const r=f.room();
   assert.equal(r.seen.fan,undefined);assert.ok(r.seen.keep);
   assert.equal(r.battle.participants.fan,undefined);assert.ok(r.battle.participants.keep);
   assert.deepEqual(r.lastBattle.ranking.map(x=>x.id),['keep']);
-  assert.ok(!JSON.stringify(r).includes('팬'));
+  assert.ok(!JSON.stringify(r).includes('초록별_1287'));
 });
 
 test('전체 백업은 이미 지워진 음성 파일 때문에 실패하지 않는다',async()=>{

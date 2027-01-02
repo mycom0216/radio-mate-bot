@@ -45,8 +45,9 @@ test('꿈 풀이: 아는 소재는 그 풀이, 모르거나 없으면 오늘의 
 
 test('core 연결: !오늘의영화 · !오늘의취미 · !꿈풀이', () => {
   const store=new Store();store.create('a','A');
-  const engine=new Engine(store,{now:()=>new Date('2026-12-10T03:00:00Z'),int:a=>a});
-  const say=(message,id)=>engine.handle('a',{id,user:{id:'u1',nickname:'민지'},message,isDj:false}).text;
+  let now=Date.parse('2026-12-10T03:00:00Z');
+  const engine=new Engine(store,{now:()=>now,int:a=>a});
+  const say=(message,id)=>{now+=21000;return engine.handle('a',{id,user:{id:'u1',nickname:'민지'},message,isDj:false}).text;};
   assert.match(say('!오늘의영화','1'),/민지님은 오늘/u);
   assert.match(say('!오늘의영화 철수','2'),/철수님은 오늘/u);
   assert.match(say('!오늘의취미','3'),/🎨 오늘의 취미/u);
